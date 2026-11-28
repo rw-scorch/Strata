@@ -1,10 +1,11 @@
-import { XB, XV, SB, B, BLOCKS, COLORS, DyeColor, woolId, terracottaId, powderId, stainedGlassId, SHAPE_MATS, slabItem, stairsItem, TRAPDOOR_WOODS, CB, NB, WOODS, WALL_MATS, FENCE_BASE, GATE_BASE, WALL_BASE, GLASS_PANE, STAINED_PANE_BASE, WOOD_KINDS, STRIPPED_LOG_BASE, WOOD_BASE, STRIPPED_WOOD_BASE, DEEPSLATE_ORE_BASE, STARSHARD_BLOCK } from './blocks';
+import { XB, XV, SB, B, BLOCKS, COLORS, DyeColor, woolId, terracottaId, powderId, stainedGlassId, SHAPE_MATS, slabItem, stairsItem, TRAPDOOR_WOODS, CB, NB, WOODS, WALL_MATS, FENCE_BASE, GATE_BASE, WALL_BASE, GLASS_PANE, STAINED_PANE_BASE, WOOD_KINDS, STRIPPED_LOG_BASE, WOOD_BASE, STRIPPED_WOOD_BASE, DEEPSLATE_ORE_BASE, STARSHARD_BLOCK, shulkerId } from './blocks';
 import { I, toolId, armorId, dyeId, SPEAR_MATS, getItem } from './items';
 import type { ItemStack } from './inventory';
 
 export type Ingredient = number | string | number[];
 
 export const TAGS: Record<string, number[]> = {
+  shulker_boxes: [CB.SHULKER_BOX, ...COLORS.map((c) => shulkerId(c))],
   planks: [B.OAK_PLANKS, B.BIRCH_PLANKS, B.SPRUCE_PLANKS, B.JUNGLE_PLANKS, SB.ACACIA_PLANKS, SB.DARK_OAK_PLANKS, SB.CHERRY_PLANKS, SB.MANGROVE_PLANKS, XB + XV.CRIMSON_PLANKS, XB + XV.WARPED_PLANKS],
   logs: [B.OAK_LOG, B.BIRCH_LOG, B.SPRUCE_LOG, B.JUNGLE_LOG, SB.ACACIA_LOG, SB.DARK_OAK_LOG, SB.CHERRY_LOG, SB.MANGROVE_LOG, ...Array.from({ length: 24 }, (_, i) => STRIPPED_LOG_BASE + i)],
   coals: [I.COAL, I.CHARCOAL],
@@ -225,6 +226,7 @@ shaped('end_stone_bricks', 'building', CB.END_STONE_BRICKS, 4, ['EE', 'EE'], { E
 shaped('purpur_block', 'building', CB.PURPUR_BLOCK, 4, ['PP', 'PP'], { P: I.POPPED_CHORUS_FRUIT });
 shaped('end_rod', 'decor', CB.END_ROD, 4, ['B', 'P'], { B: I.BLAZE_ROD, P: I.POPPED_CHORUS_FRUIT });
 shaped('shulker_box', 'decor', CB.SHULKER_BOX, 1, ['S', 'C', 'S'], { S: I.SHULKER_SHELL, C: B.CHEST });
+for (const c of COLORS) shapeless(`${c}_shulker_box`, 'decor', shulkerId(c), 1, ['shulker_boxes', dyeId(c)]);
 shapeless('firework_rocket', 'basics', I.FIREWORK_ROCKET, 3, [I.PAPER, I.GUNPOWDER]);
 R.push({ id: 'firework_rocket_2', group: 'basics', result: I.FIREWORK_ROCKET, count: 3, fl: 2, shapeless: [I.PAPER, I.GUNPOWDER, I.GUNPOWDER] });
 R.push({ id: 'firework_rocket_3', group: 'basics', result: I.FIREWORK_ROCKET, count: 3, fl: 3, shapeless: [I.PAPER, I.GUNPOWDER, I.GUNPOWDER, I.GUNPOWDER] });

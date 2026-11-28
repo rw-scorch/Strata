@@ -105,6 +105,7 @@ export type S2C =
   | { t: 'eco'; k: 'stats'; money: number; kills: number; deaths: number; playtime: number }
   | { t: 'eco'; k: 'prices'; sell: Record<number, number>; shop: Record<string, number>; cat?: import('./economy').ShopCategory[]; on?: boolean }
   | { t: 'eco'; k: 'view'; view: EcoView }
+  | { t: 'eco'; k: 'shards'; n: number; exempt?: boolean }
   | { t: 'rtc'; from: string; d: unknown }
   | { t: 'welcome'; you: YouState; room: RoomMeta; players: PublicPlayer[]; time: number; cycle: boolean; weather: string; wd?: number; worldSpawn: { x: number; y: number; z: number }; rules?: RuleSet; recipes?: DataRecipes[] }
   | { t: 'err'; code: 'invalid' | 'full' | 'version' | 'auth' | 'kicked' | 'banned' | 'unavailable' | 'duplicate' | 'unpaid'; msg: string }

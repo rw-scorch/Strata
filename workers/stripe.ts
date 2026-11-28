@@ -189,11 +189,12 @@ export async function hostingRoute(req: Request, env: StripeEnv, path: string, r
   const found = await rooms(code);
   if (!found) return json({ error: 'No world uses that code.' }, 404);
   const or = await found.stub.fetch('https://room/host/owner', { method: 'POST', body: JSON.stringify({ ownerId: body.ownerId, ownerSecret: body.ownerSecret }) });
-  const owner = (await or.json()) as { ok?: boolean; error?: string; name: string; ownerId: string; customer: string | null; view: { renewing: boolean } };
+  const owner = (await or.json()) as { ok?: boolean; error?: string; name: string; ownerId: string; customer: string | null; view: { renewing: boolean; phase?: string } };
   if (!owner.ok) return json({ error: owner.error ?? 'Only the world owner can manage hosting.' }, or.status);
   const origin = new URL(req.url).origin;
   try {
     if (path === '/api/hosting/checkout') {
+      if (owner.view.phase === 'comp') return json({ error: 'This world is hosted for free and never expires.' }, 409);
       if (owner.view.renewing) return json({ error: 'Hosting for this world is already active. Use Manage billing to change it.' }, 409);
       const meta = { kind: 'hosting', room: found.target, code, name: owner.name.slice(0, 60) };
       const session = await stripe<{ url: string }>(env, 'POST', '/checkout/sessions', {

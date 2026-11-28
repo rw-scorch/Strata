@@ -9,6 +9,7 @@ import { COS_BY_ID, cleanEquipped, type CapeLook, type Equipped, type TitleLook,
 import { capeCanvas } from './CapeArt';
 import type { Particles } from './Particles';
 import type { TextureAtlas } from '../resources/TextureAtlas';
+import { opaqueBaseLayer } from '../resources/skins';
 import { FACE_SLOTS } from '../resources/TextureAtlas';
 import type { WorldUniforms } from './ChunkMaterial';
 import { VANILLA, buildVanilla, animateVanilla, cubesGeometry, PLAYER_ARM_CUBES, PLAYER_ARM_CUBES_SLIM, playerSpec, VanillaSpec, RigPart, MAGMA_OLD, SHIELD_CUBES, type HeldKind, type VCube } from './VanillaModels';
@@ -386,10 +387,12 @@ export class EntityRenderer {
     let t = this.skinTex.get(png);
     if (t) return t;
     const img = new Image();
-    t = new THREE.Texture(img);
-    t.magFilter = THREE.NearestFilter; t.minFilter = THREE.NearestFilter; t.generateMipmaps = false; t.flipY = false;
+    const cv = document.createElement('canvas');
+    cv.width = 64; cv.height = 64;
+    t = new THREE.CanvasTexture(cv);
+    t.magFilter = THREE.NearestFilter; t.minFilter = THREE.NearestFilter; t.generateMipmaps = false; t.flipY = false; t.colorSpace = THREE.NoColorSpace;
     const tex = t;
-    img.onload = () => { tex.needsUpdate = true; };
+    img.onload = () => { const g = cv.getContext('2d')!; g.clearRect(0, 0, 64, 64); g.drawImage(img, 0, 0); opaqueBaseLayer(cv); tex.needsUpdate = true; };
     img.src = png;
     if (this.skinTex.size > 80) { const first = this.skinTex.keys().next().value!; this.skinTex.get(first)?.dispose(); this.skinTex.delete(first); }
     this.skinTex.set(png, t);

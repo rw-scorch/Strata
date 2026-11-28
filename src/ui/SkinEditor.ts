@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { h, clear } from './dom';
 import { buildVanilla, playerSpec, animateVanilla } from '../rendering/VanillaModels';
-import { canvas64, detectSlim, readSkinFile, skinImage } from '../resources/skins';
+import { canvas64, detectSlim, readSkinFile, skinImage, opaqueBaseLayer } from '../resources/skins';
 
 interface Region { name: string; x: number; y: number; w: number; h: number; outer?: boolean }
 
@@ -245,7 +245,7 @@ export function openSkinEditor(start: HTMLCanvasElement, startSlim: boolean, onS
             h('div', { class: 'row', style: 'gap:6px;justify-content:flex-end' },
               h('button', { class: 'btn ghost', onclick: close }, 'Cancel'),
               h('button', { class: 'btn primary', onclick: () => {
-                const png = c.toDataURL('image/png');
+                const png = opaqueBaseLayer(c).toDataURL('image/png');
                 if (png.length > 12000) { alert('This skin has too much detail to share in multiplayer (over 12 KB). Simplify it a little, for example by clearing unused areas.'); return; }
                 onSave(png, slim); close();
               } }, 'Save skin'))))),

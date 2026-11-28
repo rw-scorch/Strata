@@ -1,4 +1,4 @@
-import { I } from './items';
+import { I, isSpecial } from './items';
 import type { ItemStack } from './inventory';
 
 export type Cat = 'sword' | 'axe' | 'pick' | 'shovel' | 'hoe' | 'head' | 'chest' | 'legs' | 'feet' | 'bow' | 'crossbow' | 'mace' | 'spear' | 'shears' | 'flint' | 'book';
@@ -215,11 +215,8 @@ export function repairMaterial(id: number): number | null {
 export function anvilResult(left: ItemStack | null, right: ItemStack | null, name: string | null, maxDur: (id: number) => number, creative: boolean, planks: (id: number) => boolean = () => false): AnvilResult {
   const fail: AnvilResult = { stack: null, cost: 0, tooExpensive: false, useMaterial: 0 };
   if (!left) return fail;
-  const out: ItemStack = { id: left.id, count: left.count };
-  if (left.dmg) out.dmg = left.dmg;
-  if (left.ld) out.ld = left.ld;
-  if (left.en) out.en = { ...left.en };
-  if (left.nm) out.nm = left.nm;
+  if (right && isSpecial(left.id)) return fail;
+  const out: ItemStack = JSON.parse(JSON.stringify(left)) as ItemStack;
   let cost = 0, useMaterial = 0;
   const base = (left.rc ?? 0) + (right?.rc ?? 0);
   let renameCost = 0;

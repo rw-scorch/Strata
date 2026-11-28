@@ -1,3 +1,4 @@
+import { SHARD_EVERY_MS } from '../../src/core/special';
 import { Duels } from '../../src/core/labs/duels/Duels';
 import { cleanEquipped, type Equipped } from '../../src/core/shop';
 import type { BlockArray } from '../../src/core/chunk';
@@ -143,6 +144,8 @@ export class WorldRoom extends DurableObject<Env> {
       chat: (pid, text, kind = 'info') => { const ss = this.sessionFor(pid); if (ss) this.systemChat(text, kind, ss); },
       enabled: () => this.meta?.settings.economy !== false,
       playtime: (pp) => (pp.playtime ?? 0) + (Date.now() - (this.playStart.get(pp.id) ?? Date.now())) / 1000,
+      specialOn: () => this.meta?.official === 'smp',
+      spendShards: (pid, n) => this.spendShards(pid, n),
     });
     for (const ws of this.ctx.getWebSockets()) {
       const a = ws.deserializeAttachment() as Attachment | null;
@@ -1234,6 +1237,7 @@ export class WorldRoom extends DurableObject<Env> {
           const c = cleanEquipped(await (await acc.fetch(`https://accounts/cosmetics?pid=${encodeURIComponent(id)}`)).json());
           if (c.title || c.trail || c.cape) cos = c;
           if (v.role === 'owner' || v.role === 'admin' || v.role === 'mod') staff = v.role;
+          this.verified.add(id);
         } else {
           const r = (await (await acc.fetch(`https://accounts/check?name=${encodeURIComponent(name)}&pid=`)).json()) as { registered: boolean };
           if (r.registered) name = `~${name}`.slice(0, 16);
@@ -1285,7 +1289,7 @@ export class WorldRoom extends DurableObject<Env> {
     if (cdNow) this.send(s, { t: 'cd', ms: Math.max(0, cdNow.end - Date.now()), l: cdNow.label });
     const cru = sim.crucible.view();
     if (cru) this.send(s, { t: 'cru', s: cru });
-    if (!spectate) this.eco.joined(p);
+    if (!spectate) { this.eco.joined(p); void this.sendShards(id); }
     if (spectate) { this.systemChat('You are spectating as a server admin. Other players cannot see you.', 'info', s); this.report(true); return; }
     this.broadcast({ t: 'pj', p: this.publicPlayer(p) }, s);
     this.systemChat(`${name} joined the world.`, 'join');
@@ -1523,12 +1527,13 @@ export class WorldRoom extends DurableObject<Env> {
       if (prev && prev !== m.official) await stub.fetch('https://registry/official', { method: 'POST', body: JSON.stringify({ kind: prev, code: null }) }).catch(() => undefined);
       if (m.official) await stub.fetch('https://registry/official', { method: 'POST', body: JSON.stringify({ kind: m.official, code: m.code }) }).catch(() => undefined);
     }
-    this.applyOfficial();
+    this.applyOfficial(true);
     this.systemChat(m.official ? `${m.name} is now the official Strata ${m.official === 'smp' ? 'SMP' : 'PvP'} world. It has a button on the title screen and never expires.${m.official === 'smp' ? ' Starfall is now active here.' : ''}` : `${m.name} is no longer an official world.`);
   }
 
-  private applyOfficial(): void {
+  private applyOfficial(broadcast = false): void {
     if (this.sim) this.sim.starfallOn = this.meta?.official === 'smp';
+    if (broadcast && this.sim) { this.eco.broadcastPrices(); for (const pid of this.sim.players.keys()) void this.sendShards(pid); }
   }
 
   private keepAlive(s: Session, p: SimPlayer, on: boolean): void {
@@ -1540,6 +1545,61 @@ export class WorldRoom extends DurableObject<Env> {
     this.saveMeta();
     this.armHostAlarm();
     this.systemChat(on ? `${m.name} is kept alive by the server staff and will not expire.` : `${m.name} is back on normal hosting.`, 'info', s);
+  }
+
+  private verified = new Set<string>();
+  private shardClock = new Map<string, { mins: number; last: string }>();
+
+  private accStub(): DurableObjectStub | null {
+    const acc = this.env.ACCOUNTS;
+    return acc ? acc.get(acc.idFromName('global')) : null;
+  }
+
+  private async spendShards(pid: string, n: number): Promise<{ ok: boolean; shards?: number; exempt?: boolean; error?: string }> {
+    const stub = this.accStub();
+    if (!stub) return { ok: false, error: 'Accounts are not enabled on this server.' };
+    if (!this.verified.has(pid)) return { ok: false, error: 'Sign in to your account to spend shards.' };
+    try {
+      const r = await stub.fetch('https://accounts/shop/spend', { method: 'POST', body: JSON.stringify({ pid, shards: n }) });
+      const j = (await r.json()) as { ok?: boolean; shards?: number; exempt?: boolean; error?: string };
+      return r.ok && j.ok ? { ok: true, shards: j.shards, exempt: j.exempt } : { ok: false, error: j.error ?? 'Could not take the shards.' };
+    } catch { return { ok: false, error: 'The shard bank is not answering. Try again in a moment.' }; }
+  }
+
+  private async sendShards(pid: string): Promise<void> {
+    const stub = this.accStub();
+    if (!stub || !this.verified.has(pid) || this.meta?.official !== 'smp') return;
+    try {
+      const j = (await (await stub.fetch(`https://accounts/shop/balance?pid=${encodeURIComponent(pid)}`)).json()) as { shards?: number; exempt?: boolean };
+      const s = this.sessionFor(pid);
+      if (s && typeof j.shards === 'number') this.send(s, { t: 'eco', k: 'shards', n: j.shards, exempt: j.exempt });
+    } catch { /* bank offline */ }
+  }
+
+  private shardTick(sim: WorldSim): void {
+    if (this.meta?.official !== 'smp') return;
+    const stub = this.accStub();
+    if (!stub) return;
+    for (const p of sim.players.values()) {
+      if (p.bot || p.vanished || p.dead || !this.verified.has(p.id)) continue;
+      const mark = `${Math.round(p.x)},${Math.round(p.z)},${p.yaw.toFixed(2)},${p.pitch.toFixed(2)}`;
+      const c = this.shardClock.get(p.id) ?? { mins: 0, last: '' };
+      if (mark !== c.last) c.mins++;
+      c.last = mark;
+      if (c.mins >= SHARD_EVERY_MS / 60_000) {
+        c.mins = 0;
+        const pid = p.id;
+        void stub.fetch('https://accounts/shop/earn', { method: 'POST', body: JSON.stringify({ pid, shards: 1 }) }).then(async (r) => {
+          const j = (await r.json()) as { ok?: boolean; shards?: number };
+          if (!j.ok) return;
+          const s = this.sessionFor(pid);
+          if (!s) return;
+          this.send(s, { t: 'eco', k: 'shards', n: j.shards ?? 0 });
+          this.systemChat(`+1 Amethyst Shard for playing on the official SMP. You have ${j.shards ?? 0}. Spend them with /special.`, 'info', s);
+        }).catch(() => { /* bank offline */ });
+      }
+      this.shardClock.set(p.id, c);
+    }
   }
 
   private async verifiedRole(id: string, secret: string): Promise<string | null> {
@@ -1983,6 +2043,7 @@ export class WorldRoom extends DurableObject<Env> {
     if (this.ticks % 20 === 7) this.sendSharedPositions(sim);
     if (this.hasWork()) this.schedulePump();
     if (this.ticks % 200 === 0) this.eco.tick(now);
+    if (this.ticks % 1200 === 300) this.shardTick(sim);
     if (this.ticks % 1200 === 600) for (const pp of sim.players.values()) if (!pp.vanished && !pp.bot) this.eco.stats(pp);
     sim.setNow(now);
     sim.tick();

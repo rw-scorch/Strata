@@ -1,9 +1,9 @@
 import { ENCH } from './enchants';
 import { getItem, maxStack, fuelSeconds } from './items';
-import { CB } from './blocks';
+import { CB, isShulker, shulkerId, COLORS } from './blocks';
 import { findRecipe, findSmelt, ingredientMatches, Recipe, RecipeBook, BASE_BOOK, Ingredient } from './crafting';
 
-export interface ItemStack { id: number; count: number; dmg?: number; ld?: number; en?: Record<string, number>; rc?: number; nm?: string; box?: (ItemStack | null)[]; lt?: number[]; fl?: number; }
+export interface ItemStack { id: number; count: number; dmg?: number; ld?: number; en?: Record<string, number>; rc?: number; nm?: string; box?: (ItemStack | null)[]; lt?: number[]; fl?: number; wt?: number; }
 
 export const INV_SIZE = 36;
 export const CHEST_SIZE = 27;
@@ -73,6 +73,7 @@ export function cloneStack(s: ItemStack | null): ItemStack | null {
   if (s.box) c.box = s.box.map(cloneStack);
   if (s.lt) c.lt = [...s.lt];
   if (s.fl) c.fl = s.fl;
+  if (s.wt) c.wt = s.wt;
   return c;
 }
 
@@ -89,7 +90,7 @@ export function cloneInv(inv: PlayerInv): PlayerInv {
 }
 
 export function sameKind(a: ItemStack | null, b: ItemStack | null): boolean {
-  return !!a && !!b && a.id === b.id && (a.dmg ?? 0) === (b.dmg ?? 0) && (a.ld ?? 0) === (b.ld ?? 0) && enKey(a) === enKey(b) && (a.rc ?? 0) === (b.rc ?? 0) && (a.nm ?? '') === (b.nm ?? '') && !a.box && !b.box && (a.lt ?? []).join() === (b.lt ?? []).join() && (a.fl ?? 1) === (b.fl ?? 1);
+  return !!a && !!b && a.id === b.id && (a.dmg ?? 0) === (b.dmg ?? 0) && (a.ld ?? 0) === (b.ld ?? 0) && enKey(a) === enKey(b) && (a.rc ?? 0) === (b.rc ?? 0) && (a.nm ?? '') === (b.nm ?? '') && !a.box && !b.box && (a.lt ?? []).join() === (b.lt ?? []).join() && (a.fl ?? 1) === (b.fl ?? 1) && (a.wt ?? 0) === (b.wt ?? 0);
 }
 
 function enKey(s: ItemStack): string {
@@ -106,6 +107,7 @@ export function validStack(s: unknown): s is ItemStack {
     && (o.nm === undefined || (typeof o.nm === 'string' && o.nm.length > 0 && o.nm.length <= 50 && !/[\u0000-\u001f<>]/.test(o.nm)))
     && (o.box === undefined || validBox(o.box))
     && (o.fl === undefined || (Number.isInteger(o.fl) && o.fl >= 1 && o.fl <= 3))
+    && (o.wt === undefined || (Number.isInteger(o.wt) && o.wt >= 0 && o.wt <= 27))
     && (o.lt === undefined || (Array.isArray(o.lt) && o.lt.length === 3 && o.lt.every((n: unknown) => typeof n === 'number' && Number.isInteger(n) && Math.abs(n) < 1e7)));
 }
 
@@ -113,7 +115,7 @@ export const BOX_SIZE = 27;
 
 function validBox(b: unknown): boolean {
   if (!Array.isArray(b) || b.length > BOX_SIZE) return false;
-  return b.every((x) => x === null || (validStack(x) && x.id !== CB.SHULKER_BOX && !(x as ItemStack).box));
+  return b.every((x) => x === null || (validStack(x) && !isShulker(x.id) && !(x as ItemStack).box));
 }
 
 function validEn(en: unknown): boolean {
@@ -161,7 +163,7 @@ function slotCount(ctx: InvContext, g: SlotGroup): number {
 
 export function canPlaceIn(ctx: InvContext, s: SlotRef, stack: ItemStack): boolean {
   if (s.c === 'out') return false;
-  if (s.c === 'cont' && ctx.sealed && (stack.id === CB.SHULKER_BOX || stack.box)) return false;
+  if (s.c === 'cont' && ctx.sealed && (isShulker(stack.id) || stack.box)) return false;
   if (s.c === 'armor') return getItem(stack.id)?.armor?.slot === s.i;
   if (s.c === 'cont' && ctx.containerKind === 'enchant' && s.i === 1) return stack.id === 389;
   if (s.c === 'cont' && ctx.containerKind === 'furnace') {
@@ -185,7 +187,13 @@ export function craftGrid(inv: PlayerInv): (ItemStack | null)[] {
 export function craftResult(inv: PlayerInv, book: RecipeBook = BASE_BOOK): { recipe: Recipe; stack: ItemStack } | null {
   const r = findRecipe(craftGrid(inv), inv.craftSize, book);
   if (!r) return null;
-  return { recipe: r, stack: r.fl ? { id: r.result, count: r.count, fl: r.fl } : { id: r.result, count: r.count } };
+  const stack: ItemStack = r.fl ? { id: r.result, count: r.count, fl: r.fl } : { id: r.result, count: r.count };
+  if (isShulker(r.result)) {
+    const src = craftGrid(inv).find((s) => s && isShulker(s.id));
+    if (src?.box) stack.box = src.box.map((x) => (x ? cloneStack(x) : null));
+    if (src?.nm) stack.nm = src.nm;
+  }
+  return { recipe: r, stack };
 }
 
 function consumeCraft(inv: PlayerInv): void {
@@ -349,7 +357,7 @@ function quickMove(ctx: InvContext, s: SlotRef, one = false): boolean {
   let left = total;
   if (s.c === 'inv') {
     if (ctx.container) {
-      if (ctx.sealed && (moving.id === CB.SHULKER_BOX || moving.box)) return false;
+      if (ctx.sealed && (isShulker(moving.id) || moving.box)) return false;
       if (ctx.containerKind === 'furnace') {
         const target = findSmelt(moving.id, ctx.book) ? 0 : fuelSeconds(moving.id) > 0 ? 1 : -1;
         if (target < 0) return false;

@@ -1,35 +1,53 @@
-import { h, clear, toast, modal, confirmDialog, segmented } from './dom';
+import { h, clear, toast, modal, confirmDialog } from './dom';
 import { shopRequest, type ShopState } from '../storage/Settings';
 import { COSMETICS, COS_BY_ID, CRATES, KEY_CAP, RARITY_COLOR, priceOf, type Cosmetic, type CosKind, type CapeLook, type TitleLook, type TrailLook, type CrateDef } from '../core/shop';
 import { capePreview } from '../rendering/CapeArt';
 
-const KIND_LABEL: Record<CosKind, string> = { title: 'Titles', trail: 'Trails', cape: 'Capes' };
+type Tab = 'caches' | CosKind | 'shards';
+const TABS: [Tab, string][] = [['caches', 'Caches'], ['cape', 'Capes'], ['trail', 'Trails'], ['title', 'Titles'], ['shards', 'Get Shards']];
 const fmt = (n: number) => n.toLocaleString('en-US');
 
+function until(t: number): string {
+  const s = Math.max(0, Math.floor((t - Date.now()) / 1000)), hr = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60);
+  return hr ? `${hr}h ${m}m` : m ? `${m}m` : `${s % 60}s`;
+}
+
 function preview(c: Cosmetic): HTMLElement {
-  if (c.kind === 'title') { const l = c.look as TitleLook; return h('div', { class: 'cos-prev title', style: `color:${l.color}` }, `[${l.text}]`); }
+  if (c.kind === 'title') { const l = c.look as TitleLook; return h('div', { class: 'sx-prev title', style: `color:${l.color}` }, `[${l.text}]`); }
   if (c.kind === 'trail') {
     const l = c.look as TrailLook;
-    return h('div', { class: 'cos-prev trail' }, ...l.colors.slice(0, 6).map((col, i) => h('span', { style: `background:${col};transform:translateY(${Math.round(Math.sin(i * 1.3) * 6 - l.rise * 3)}px)` })));
+    return h('div', { class: 'sx-prev trail' }, ...l.colors.slice(0, 6).map((col, i) => h('span', { style: `background:${col};color:${col};transform:translateY(${Math.round(Math.sin(i * 1.3) * 6 - l.rise * 3)}px)` })));
   }
   const cv = capePreview(c.look as CapeLook, 4);
-  cv.className = 'cos-prev cape';
+  cv.className = 'sx-prev cape';
   return cv;
 }
 
 function tile(c: Cosmetic, foot: Node | null, onClick?: () => void): HTMLElement {
-  return h('div', { class: `cos-tile${onClick ? ' pick' : ''}`, style: `--rar:${RARITY_COLOR[c.rarity]}`, onclick: onClick ?? null, title: c.desc },
+  return h('div', { class: `sx-tile${onClick ? ' pick' : ''}`, style: `--rar:${RARITY_COLOR[c.rarity]}`, onclick: onClick ?? null, title: c.desc },
     preview(c),
-    h('div', { class: 'cos-name' }, c.name),
-    h('div', { class: 'cos-rar' }, `${c.rarity[0].toUpperCase()}${c.rarity.slice(1)} ${c.kind}`),
+    h('div', { class: 'sx-name' }, c.name),
+    h('div', { class: 'sx-rar' }, `${c.rarity[0].toUpperCase()}${c.rarity.slice(1)} ${c.kind}`),
+    h('div', { class: 'sx-desc' }, c.desc),
     foot);
 }
 
-export function buildShop(): HTMLElement {
-  const root = h('div', { class: 'shop' }, h('div', { class: 'small muted' }, 'Loading the shop...'));
+export function buildShop(onBack: () => void): HTMLElement {
+  const body = h('div', { class: 'sx-body' }, h('div', { class: 'sx-note' }, 'Loading the shop...'));
+  const wallet = h('div', { class: 'sx-wallet' });
+  const tabsEl = h('div', { class: 'sx-tabs', role: 'tablist' });
+  let timer = 0;
+  const root = h('div', { class: 'sx-screen' },
+    h('div', { class: 'sx-top' },
+      h('button', { class: 'sx-back', 'aria-label': 'Back', onclick: () => { clearInterval(timer); onBack(); } }, '←'),
+      h('div', { class: 'sx-title' }, 'Shard Shop'),
+      wallet),
+    tabsEl,
+    body);
   let st: ShopState | null = null;
-  let tab: CosKind = 'cape';
+  let tab: Tab = 'caches';
   let busy = false;
+  const free = () => !!st?.exempt;
 
   const act = async (op: Parameters<typeof shopRequest>[0], extra: Record<string, unknown>, okMsg?: (d: ShopState) => string) => {
     if (busy) return;
@@ -43,63 +61,80 @@ export function buildShop(): HTMLElement {
     draw();
   };
 
+  const btn = (label: string, on: (e: Event) => void, kind = '') => h('button', { class: `sx-btn ${kind}`, onclick: (e: Event) => { e.stopPropagation(); on(e); } }, label);
+
   const crateBox = (c: CrateDef) => {
     const offer = st!.offers[c.id] ?? [];
-    const cost = `${fmt(c.shards)} shards${c.keys ? ` or ${c.keys} keys` : ''}`;
+    const cost = free() ? 'Free for the owner' : `${fmt(c.shards)} shards${c.keys ? ` or ${c.keys} keys` : ''}`;
     const choose = (id: string) => {
       const it = COS_BY_ID.get(id)!;
       const buttons: { label: string; kind?: 'primary' | 'ghost' | 'danger'; onClick: () => void }[] = [{ label: 'Cancel', kind: 'ghost', onClick: () => {} }];
-      if (c.keys) buttons.push({ label: `Use ${c.keys} keys`, kind: 'primary', onClick: () => void act('crate', { crate: c.id, item: id, pay: 'keys' }, () => `${it.name} is yours.`) });
-      buttons.push({ label: `Pay ${fmt(c.shards)} shards`, kind: 'primary', onClick: () => void act('crate', { crate: c.id, item: id, pay: 'shards' }, () => `${it.name} is yours.`) });
-      modal(`Take ${it.name}?`, h('div', { class: 'stack' }, tile(it, null), h('p', { class: 'small' }, `Open ${c.name} and keep ${it.name}. The other two choices go back, and a new set appears.`)), buttons);
+      if (free()) buttons.push({ label: 'Take it', kind: 'primary', onClick: () => void act('crate', { crate: c.id, item: id, pay: 'shards' }, () => `${it.name} is yours.`) });
+      else {
+        if (c.keys) buttons.push({ label: `Use ${c.keys} keys`, kind: 'primary', onClick: () => void act('crate', { crate: c.id, item: id, pay: 'keys' }, () => `${it.name} is yours.`) });
+        buttons.push({ label: `Pay ${fmt(c.shards)} shards`, kind: 'primary', onClick: () => void act('crate', { crate: c.id, item: id, pay: 'shards' }, () => `${it.name} is yours.`) });
+      }
+      modal(`Take ${it.name}?`, h('div', { class: 'stack' }, tile(it, null), h('p', { class: 'small' }, `Open ${c.name} and keep ${it.name}. The other two go back, and a new set appears.`)), buttons);
     };
-    return h('div', { class: 'crate-box' },
-      h('div', { class: 'row', style: 'justify-content:space-between' }, h('b', {}, c.name), h('span', { class: 'small' }, cost)),
-      h('div', { class: 'small muted' }, `${c.desc} You see exactly what is inside before you pay, and you choose.`),
+    return h('section', { class: 'sx-crate' },
+      h('div', { class: 'sx-crate-head' }, h('div', {}, h('div', { class: 'sx-h2' }, c.name), h('div', { class: 'sx-note' }, c.desc)), h('div', { class: 'sx-cost' }, cost)),
       offer.length
-        ? h('div', { class: 'cos-grid' }, ...offer.map((id) => tile(COS_BY_ID.get(id)!, h('div', { class: 'cos-foot' }, 'Choose'), () => choose(id))))
-        : h('div', { class: 'small muted' }, 'You own everything this cache can hold.'));
+        ? h('div', { class: 'sx-grid three' }, ...offer.map((id) => tile(COS_BY_ID.get(id)!, h('div', { class: 'sx-foot' }, 'Choose'), () => choose(id))))
+        : h('div', { class: 'sx-note' }, 'You own everything this cache can hold.'));
   };
 
-  const wardrobe = () => {
+  const caches = () => h('div', { class: 'sx-stack' },
+    h('div', { class: 'sx-banner' },
+      h('div', {}, h('b', {}, "Today's picks"), h('span', { class: 'sx-note' }, ' Every cache shows three random cosmetics. They change every day, and a fresh set appears after you open one.')),
+      h('div', { class: 'sx-refresh' }, 'New picks in ', h('b', { class: 'sx-count' }, st!.refreshAt ? until(st!.refreshAt) : '--'))),
+    ...CRATES.map(crateBox));
+
+  const wardrobe = (kind: CosKind) => {
     const owned = new Set(st!.owned);
-    const tabs = segmented((['cape', 'trail', 'title'] as CosKind[]).map((k) => [k, KIND_LABEL[k]] as [CosKind, string]), tab, (k) => { tab = k; draw(); });
-    const items = COSMETICS.filter((c) => c.kind === tab);
-    const grid = h('div', { class: 'cos-grid' }, ...items.map((c) => {
+    return h('div', { class: 'sx-grid' }, ...COSMETICS.filter((c) => c.kind === kind).map((c) => {
       const worn = st!.equipped[c.kind] === c.id;
       const foot = owned.has(c.id)
-        ? h('button', { class: `btn small${worn ? '' : ' primary'}`, onclick: (e: Event) => { e.stopPropagation(); void act('equip', { kind: c.kind, item: worn ? '' : c.id }, () => (worn ? `${c.name} taken off.` : `${c.name} equipped. It shows the next time you join a world.`)); } }, worn ? 'Take off' : 'Equip')
-        : h('button', { class: 'btn small', onclick: async (e: Event) => {
-          e.stopPropagation();
-          if (st!.shards < priceOf(c)) { toast(`You need ${fmt(priceOf(c) - st!.shards)} more shards.`, 'error'); return; }
-          if (await confirmDialog(`Buy ${c.name}?`, `${c.name} costs ${fmt(priceOf(c))} shards. You have ${fmt(st!.shards)}.`, 'Buy')) void act('buy', { item: c.id }, () => `${c.name} is yours.`);
-        } }, `${fmt(priceOf(c))} shards`);
+        ? btn(worn ? 'Take off' : 'Equip', () => void act('equip', { kind: c.kind, item: worn ? '' : c.id }, () => (worn ? `${c.name} taken off.` : `${c.name} equipped. It shows the next time you join a world.`)), worn ? '' : 'go')
+        : btn(free() ? 'Claim free' : `${fmt(priceOf(c))} shards`, async () => {
+          if (!free() && st!.shards < priceOf(c)) { toast(`You need ${fmt(priceOf(c) - st!.shards)} more shards.`, 'error'); return; }
+          if (free() || await confirmDialog(`Buy ${c.name}?`, `${c.name} costs ${fmt(priceOf(c))} shards. You have ${fmt(st!.shards)}.`, 'Buy')) void act('buy', { item: c.id }, () => `${c.name} is yours.`);
+        }, 'buy');
       return tile(c, foot);
     }));
-    return h('div', { class: 'stack' }, h('div', { class: 'section-title' }, 'Wardrobe'), tabs, grid);
   };
 
+  const shards = () => h('div', { class: 'sx-stack' },
+    free() ? h('div', { class: 'sx-banner' }, h('b', {}, 'Owner account: everything is free for you.')) : null,
+    h('div', { class: 'sx-packs' }, ...(st!.packs ?? []).map((p) => h('button', { class: 'sx-pack', disabled: free() ? 'true' : null, onclick: () => void act('checkout', { pack: p.i }) }, h('span', { class: 'shard-ico big' }), h('b', {}, `${fmt(p.shards)} shards`), h('span', {}, p.label)))),
+    h('div', { class: 'sx-note' }, 'Shards buy cosmetics here: titles, trails and capes. On the official SMP you also earn a shard every 10 minutes you play, and can spend them on Special items with /special. Payments go through Stripe, and shards arrive as soon as the payment is confirmed.'),
+    h('div', { class: 'sx-daily' },
+      h('div', {}, h('span', { class: 'key-ico' }), h('b', {}, `${st!.keys} / ${KEY_CAP}`), ' cache keys. Claim one free key a day.'),
+      btn(st!.canClaim ? 'Claim daily key' : 'Next key tomorrow', () => { if (st!.canClaim) void act('daily', {}, () => 'Daily key claimed.'); }, st!.canClaim ? 'go' : 'off')));
+
   const draw = () => {
-    clear(root);
     if (!st) return;
-    const s = st;
-    root.append(
-      h('div', { class: 'shop-wallet' },
-        h('div', {}, h('span', { class: 'shard-ico' }), h('b', {}, fmt(s.shards)), ' Amethyst Shards'),
-        h('div', {}, h('span', { class: 'key-ico' }), h('b', {}, String(s.keys)), ` / ${KEY_CAP} cache keys`),
-        h('button', { class: `btn small${s.canClaim ? ' primary' : ''}`, disabled: s.canClaim ? null : 'true', onclick: () => void act('daily', {}, () => 'Daily key claimed.') }, s.canClaim ? 'Claim daily key' : 'Next key tomorrow')),
-      h('div', { class: 'section-title' }, 'Get shards'),
-      h('div', { class: 'pack-row' }, ...(s.packs ?? []).map((p) => h('button', { class: 'pack', onclick: () => void act('checkout', { pack: p.i }) }, h('span', { class: 'shard-ico big' }), h('b', {}, `${fmt(p.shards)} shards`), h('span', { class: 'small' }, p.label)))),
-      h('div', { class: 'small muted' }, 'Shards only buy cosmetics: titles, trails and capes. They never give an advantage in a game. Payments go through Stripe, and shards arrive as soon as the payment is confirmed.'),
-      h('div', { class: 'section-title' }, 'Caches'),
-      ...CRATES.map(crateBox),
-      wardrobe(),
-    );
+    clear(wallet);
+    wallet.append(
+      h('div', { class: 'sx-chip' }, h('span', { class: 'shard-ico' }), h('b', {}, free() ? 'Unlimited' : fmt(st.shards)), h('span', { class: 'sx-dim' }, 'shards')),
+      h('div', { class: 'sx-chip' }, h('span', { class: 'key-ico' }), h('b', {}, `${st.keys} / ${KEY_CAP}`), h('span', { class: 'sx-dim' }, 'keys')));
+    clear(tabsEl);
+    for (const [k, label] of TABS) tabsEl.appendChild(h('button', { class: `sx-tab${k === tab ? ' on' : ''}`, role: 'tab', onclick: () => { tab = k; draw(); body.scrollTop = 0; } }, label));
+    clear(body);
+    body.appendChild(tab === 'caches' ? caches() : tab === 'shards' ? shards() : wardrobe(tab));
   };
+
+  timer = window.setInterval(() => {
+    if (!root.isConnected) { clearInterval(timer); return; }
+    const el = body.querySelector('.sx-count');
+    if (st?.refreshAt && el) {
+      if (Date.now() >= st.refreshAt) void shopRequest('state').then((r) => { if (r.ok) { st = r.data; draw(); } });
+      else el.textContent = until(st.refreshAt);
+    }
+  }, 1000);
 
   void (async () => {
     const r = await shopRequest('state');
-    if (!r.ok) { clear(root); root.appendChild(h('div', { class: 'form-error' }, r.error)); return; }
+    if (!r.ok) { clear(body); body.appendChild(h('div', { class: 'form-error' }, r.error)); return; }
     st = r.data;
     draw();
   })();

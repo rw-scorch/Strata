@@ -8,6 +8,7 @@ import { audio } from '../audio/AudioEngine';
 import { B } from '../core/blocks';
 import { I, ITEM_LIST, getItem } from '../core/items';
 import type { ItemStack } from '../core/inventory';
+import { specialPreview } from '../core/special';
 import { SHOP, ShopEntry, ShopCategory, cloneShop, SHOP_MAX_ITEMS, SHOP_MAX_CATS, EcoView, money, fee, AhListing, BuyOrder, parseMoney, LISTING_HOURS } from '../core/economy';
 
 type Act = (m: Record<string, unknown>) => void;
@@ -44,6 +45,10 @@ export class EconomyUI {
   }
 
   setAtlas(a: TextureAtlas): void { this.atlas = a; if (this.isOpen) this.render(); }
+  private shards: number | null = null;
+  private exempt = false;
+  setShards(n: number, exempt?: boolean): void { this.shards = n; if (exempt !== undefined) this.exempt = exempt; if (this.isOpen) this.render(); }
+
   setBalance(n: number): void { if (n === this.balance) return; this.balance = n; if (this.isOpen) this.render(); }
 
   show(view: EcoView, me: string, act: Act): void {
@@ -75,7 +80,14 @@ export class EconomyUI {
     if (v.v === 'shop') {
       const cat = this.catalog.find((c) => c.id === v.cat);
       if (!cat) return this.grid('Shop', 3, this.shopHome(), []);
-      const cells: Cell[] = cat.items.map((e) => ({
+      const cells: Cell[] = cat.shards ? cat.items.map((e) => {
+        const st = specialPreview(e.key) ?? { id: e.id, count: 1 };
+        return {
+          icon: st,
+          tip: [...itemTooltipLines(st), { text: '', color: GRAY }, { text: this.exempt ? 'Free for the owner' : `Price: ${e.price} Amethyst Shards`, color: '#d58bff' }, { text: this.shards === null ? 'Sign in to your account to buy' : `You have ${this.exempt ? 'unlimited' : this.shards} shards`, color: GRAY }, { text: 'Click to buy', color: GREEN }],
+          act: () => this.buySpecial(e),
+        };
+      }) : cat.items.map((e) => ({
         icon: { id: e.id, count: e.count },
         tip: [{ text: `${getItem(e.id)?.name ?? e.key} x${e.count}`, color: WHITE }, { text: `Price: ${money(this.price(e))}`, color: GOLD }, { text: 'Click to choose an amount', color: GRAY }],
         act: () => this.quantity(e),
@@ -102,6 +114,16 @@ export class EconomyUI {
       cells[start + i] = { icon: { id: c.icon, count: 1 }, tip: [{ text: c.name, color: AQUA }, { text: `${c.items.length} items`, color: GRAY }, { text: 'Click to browse', color: GREEN }], act: () => { this.view = { v: 'shop', cat: c.id }; this.render(); } };
     });
     return cells;
+  }
+
+  private buySpecial(e: ShopEntry): void {
+    const st = specialPreview(e.key) ?? { id: e.id, count: 1 };
+    const name = getItem(e.id)?.name ?? e.key;
+    const body = h('div', { class: 'stack eco-qty' },
+      h('div', { class: 'eco-qty-line' }, h('div', { class: 'slot mc static eco-qty-ico' }, ...slotContent(this.atlas, st, 32)),
+        h('div', {}, h('div', {}, name), h('div', { class: 'eco-shards' }, this.exempt ? 'Free for the owner' : `${e.price} Amethyst Shards`), h('div', { class: 'small muted' }, this.shards === null ? 'Sign in to your account to use shards.' : `You have ${this.exempt ? 'unlimited' : this.shards} shards.`))),
+      h('div', { class: 'small muted' }, `${getItem(e.id)?.special ?? ''} Special items are fully enchanted and cannot be repaired.`));
+    modal(`Buy ${name}`, body, [{ label: 'Back', kind: 'ghost' }, { label: 'Buy', kind: 'primary', onClick: () => { this.act({ a: 'buy', key: e.key, n: 1 }); } }]);
   }
 
   private quantity(e: ShopEntry): void {
@@ -168,7 +190,7 @@ export class EconomyUI {
   }
 
   private editShop(): void {
-    const cat = cloneShop(this.catalog);
+    const cat = cloneShop(this.catalog.filter((c) => !c.shards));
     const body = h('div', { class: 'stack eco-edit' });
     let addCat = cat[0]?.id ?? '';
     let sel = ITEM_LIST.find((i) => i.id === I.LAPIS) ?? ITEM_LIST[0];

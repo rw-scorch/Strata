@@ -75,6 +75,23 @@ function clearOverlayBackground(c: HTMLCanvasElement): void {
   if (same) g.clearRect(32, 0, 32, 16);
 }
 
+const BASE_LAYER: [number, number, number, number][] = [[0, 0, 32, 16], [0, 16, 64, 32], [16, 48, 48, 64]];
+
+export function opaqueBaseLayer(c: HTMLCanvasElement): HTMLCanvasElement {
+  const g = c.getContext('2d', { willReadFrequently: true })!;
+  for (const [x0, y0, x1, y1] of BASE_LAYER) {
+    if (y1 > c.height) continue;
+    const d = g.getImageData(x0, y0, x1 - x0, y1 - y0);
+    for (let i = 3; i < d.data.length; i += 4) {
+      if (d.data[i] === 255) continue;
+      if (d.data[i] === 0) { d.data[i - 3] = 0; d.data[i - 2] = 0; d.data[i - 1] = 0; }
+      d.data[i] = 255;
+    }
+    g.putImageData(d, x0, y0);
+  }
+  return c;
+}
+
 export async function readSkinFile(file: Blob): Promise<{ skin: CustomSkin; converted: boolean }> {
   if (file.size > 200_000) throw new Error('That file is too big for a skin.');
   const url = URL.createObjectURL(file);
@@ -99,6 +116,7 @@ export async function readSkinFile(file: Blob): Promise<{ skin: CustomSkin; conv
       converted = true;
     } else throw new Error(`Skins must be 64×64 or 64×32 pixels. This image is ${w}×${h}.`);
     clearOverlayBackground(c);
+    opaqueBaseLayer(c);
     const png = c.toDataURL('image/png');
     if (!validSkinData(png)) throw new Error('That skin is too detailed to share. Try a simpler image.');
     return { skin: { png, slim: detectSlim(c) }, converted };

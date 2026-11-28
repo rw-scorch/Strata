@@ -345,6 +345,22 @@ WASD move · Space jump (double-tap to fly in Architect) · Shift crouch · Ctrl
   - 23 new slab and stair sets: granite, polished granite, diorite, polished diorite, andesite, polished andesite, cobbled deepslate, polished deepslate, deepslate brick, deepslate tile, red sandstone, smooth red sandstone, cut red sandstone, quartz, smooth quartz, prismarine, prismarine brick, dark prismarine, mud brick, red nether brick, crimson, warped and polished blackstone.
   - Everything has Java crafting recipes, and cracked and smooth versions are smelted. Prismarine shards and crystals are sold in the Rare shop until ocean monuments arrive. With a Minecraft pack, the new blocks use the pack's textures. Litematica schematics import the new fences, gates, walls, panes, slabs and stairs.
   - Protocol 37: older clients are asked to reload.
+- **v55 Amethyst Vault (Special items, shard income and a full-screen Shard Shop):**
+  - The Shard Shop is now a full-screen menu with tabs for Caches, Capes, Trails, Titles and Get Shards, and the price buttons no longer overflow. Caches show a countdown to their next daily set of three random picks.
+  - Special items, only on the official New Strata SMP, bought with Amethyst Shards from the new Special tab in /shop (or /special, which works even with the economy off). All come fully enchanted, show their name in purple, and cannot be repaired by anvil, crafting, mending or /repair (they can still be renamed):
+    - Amethyst Pickaxe (300 shards): mines a 3 by 3 face. Efficiency V, Unbreaking III, Fortune III.
+    - Amethyst Axe (250): fells every connected log of a tree. Efficiency V, Unbreaking III, Sharpness V.
+    - Amethyst Shovel (200): digs a 3 by 3 face. Efficiency V, Unbreaking III, Fortune III.
+    - Amethyst Hoe (150): harvesting a ripe crop replants it with a seed taken from the drops. Efficiency V, Unbreaking III, Fortune III.
+    - Amethyst Sword (300): loot from creatures you kill goes straight into your inventory. Sharpness V, Looting III, Sweeping Edge III, Fire Aspect II, Unbreaking III.
+    - Amethyst Bucket (200): holds up to 27 buckets of water. Use it on a water source to fill it, anywhere else to pour.
+    Crouch to use the pickaxe, shovel or axe on a single block.
+  - Signed-in players on the official SMP earn 1 Amethyst Shard for every 10 minutes they actually play (standing still doesn't count).
+  - Owner accounts never pay: shard purchases, caches and Special items are free, the Supporter rank is always on, and worlds they own are hosted for free. Stripe checkout is refused for owners so they can't be charged by mistake.
+  - 16 dyed shulker boxes. Craft any shulker box with a dye to recolour it; the contents and name are kept, and breaking one drops the same colour.
+  - Ender chests are in the Rare section of /shop for $2,500 (worlds with a custom shop layout need to add them).
+  - The anvil now keeps everything about an item when renaming it, so shulker boxes keep their contents and rockets keep their flight time.
+  - Fixes: flowing water now washes away fire. Dying no longer empties your ender chest. The old profile screen with the simple-look pickers has been replaced by your real skin and a Skin Customization button, and the title screen shows your custom skin's face. Skins can no longer be made invisible: like Java, the base layer is always drawn solid (transparent pixels show as black), for everyone, including skins already in use.
 - **v54 Crown and Comet (staff ranks, official servers, Starfall and the Proving Grounds):**
   - Server staff. Accounts listed in the `OWNER_ACCOUNTS` config var are owners. Owners hand out admin and mod ranks with `/rank <player> admin|mod|none`; `/ranks` lists the staff. Ranks follow the account into every world: admins are operators everywhere, mods are operators on the official worlds, and staff can't be kicked or muted by lower ranks. Chat and name tags show an [Owner], [Admin] or [Mod] badge.
   - Ranks only apply after the account's secret checks out, so knowing someone's player id is not enough to borrow their rank. Signed-in players now always join under their account name.

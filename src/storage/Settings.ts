@@ -266,7 +266,7 @@ export async function supporterRequest(kind: 'status' | 'checkout' | 'portal' | 
 
 export interface ShopState {
   ok?: boolean; error?: string; shards: number; keys: number; canClaim: boolean; owned: string[]; equipped: { title?: string; trail?: string; cape?: string };
-  offers: Record<string, string[]>; packs?: { i: number; shards: number; label: string }[]; got?: string; url?: string;
+  offers: Record<string, string[]>; packs?: { i: number; shards: number; label: string }[]; got?: string; url?: string; exempt?: boolean; refreshAt?: number;
 }
 
 let shopOpen: boolean | null = null;

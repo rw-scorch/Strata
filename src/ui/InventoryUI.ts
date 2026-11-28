@@ -36,7 +36,7 @@ const CTABS: { id: CTab; name: string; icon: number; top: boolean; col: number }
   { id: 'inventory', name: 'Survival Inventory', icon: B.CHEST, top: false, col: 6 },
 ];
 
-function stackSig(st: ItemStack): string { return `${st.id}:${st.count}:${st.dmg ?? 0}:${st.en ? JSON.stringify(st.en) : ''}:${st.nm ?? ''}:${st.ld ?? ''}:${st.box ? st.box.length + '/' + st.box.reduce((n, x) => n + (x?.count ?? 0), 0) : ''}`; }
+function stackSig(st: ItemStack): string { return `${st.id}:${st.count}:${st.dmg ?? 0}:${st.en ? JSON.stringify(st.en) : ''}:${st.nm ?? ''}:${st.ld ?? ''}:${st.box ? st.box.length + '/' + st.box.reduce((n, x) => n + (x?.count ?? 0), 0) : ''}:${st.wt ?? ''}`; }
 
 interface SlotEntry { el: HTMLElement; ref: SlotRef | null; get: () => ItemStack | null; ghost?: number; action?: (e: PointerEvent) => void; fixed?: boolean; sig?: string }
 

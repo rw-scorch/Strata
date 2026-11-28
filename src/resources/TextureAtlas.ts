@@ -3,7 +3,7 @@ import { DRAGON_HEAD_PARTS, DRAGON_HEAD_UV, HEAD_TILE_KEYS, headBox, headLocalFa
 import * as THREE from 'three';
 import { isSlabId, isStairsId, SLAB2, STAIRS2, gateVisual } from '../core/blocks';
 import { CB, BLOCKS, BlockDef, B, SHAPE_MATS, customBoxes, CUSTOM_BOX, ID_LIMIT, isBaseId, CAVE_TEX, makeBlock, SPRITE_BLOCKS } from '../core/blocks';
-import { ITEMS, ItemDef } from '../core/items';
+import { ITEMS, ItemDef, ITEM_BY_KEY } from '../core/items';
 import { BIOMES } from '../core/worldgen/biomes';
 import { defaultBlockTexture, defaultItemTexture, cloudTexture, hudIcon, Px } from './DefaultTextures';
 import type { ComposedPack, ImageSource } from './ResourcePackManager';
@@ -64,6 +64,23 @@ function grayscaleLike(c: HTMLCanvasElement): boolean {
   let gray = 0, n = 0;
   for (let i = 0; i < d.length; i += 4) if (d[i + 3] > 0) { n++; if (Math.abs(d[i] - d[i + 1]) + Math.abs(d[i + 1] - d[i + 2]) < 12) gray++; }
   return n > 0 && gray / n >= 0.75;
+}
+
+function amethystTint(src: HTMLCanvasElement): HTMLCanvasElement {
+  const c = document.createElement('canvas');
+  c.width = src.width; c.height = src.height;
+  const g = c.getContext('2d', { willReadFrequently: true })!;
+  g.drawImage(src, 0, 0);
+  const d = g.getImageData(0, 0, c.width, c.height);
+  for (let k = 0; k < d.data.length; k += 4) {
+    const r = d.data[k], gg = d.data[k + 1], b = d.data[k + 2];
+    const mx = Math.max(r, gg, b), mn = Math.min(r, gg, b);
+    if (!d.data[k + 3] || (r > b + 20 && mx - mn > 25)) continue;
+    const l = (mx + mn) / 2;
+    d.data[k] = Math.min(255, l * 0.9 + 60); d.data[k + 1] = Math.min(255, l * 0.55 + 25); d.data[k + 2] = Math.min(255, l * 1.1 + 90);
+  }
+  g.putImageData(d, 0, 0);
+  return c;
 }
 
 export class TextureAtlas {
@@ -466,7 +483,10 @@ export class TextureAtlas {
     const p = this.pack?.itemTextures.get(it.key);
     if (p && this.pack!.files.has(p)) return toCanvas(this.pack!.files.get(p)!);
     const d = defaultItemTexture(it.key);
-    return d ? toCanvas(d) : null;
+    if (d) return toCanvas(d);
+    const base = it.texture !== it.key ? ITEM_BY_KEY.get(it.texture) : undefined;
+    const src = base ? this.itemSource(base) : null;
+    return src && it.special ? amethystTint(src) : src;
   }
 
   private drawIsoBlock(g: CanvasRenderingContext2D, b: BlockDef, x0: number, y0: number, size: number): void {

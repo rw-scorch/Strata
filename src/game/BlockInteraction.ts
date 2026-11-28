@@ -2,7 +2,7 @@ import { MOB_BY_CODE } from '../core/sim/mobs';
 import * as THREE from 'three';
 import { raycast, RayHit, selectionAt } from '../core/physics';
 import { getBlock, selectionBox, blockId, B, CB, tix, BLOCKS, bid, isSignId, CHAIN } from '../core/blocks';
-import { boatWood, getItem, I, spearIndex } from '../core/items';
+import { boatWood, getItem, I, spearIndex, BUCKET_CAP } from '../core/items';
 import { attackStats, attackRange, attackCharge, SPEAR_MIN } from '../core/sim/combat';
 import { breakTime, canHarvest } from '../core/sim/WorldSim';
 import { heldStack } from '../core/inventory';
@@ -64,7 +64,7 @@ export class BlockInteraction {
     }
     const held = heldStack(me.inv);
     const item = held ? getItem(held.id) : undefined;
-    const fluids = item?.kind === 'bucket' && held!.id === 282 || item?.key === 'lily_pad' || boatWood(held?.id ?? 0) >= 0;
+    const fluids = item?.kind === 'bucket' && (held!.id === 282 || (held!.id === I.AMETHYST_BUCKET && (held!.wt ?? 0) < BUCKET_CAP)) || item?.key === 'lily_pad' || boatWood(held?.id ?? 0) >= 0;
     const hit = blocked || me.dead ? null : raycast(world, origin.x, origin.y, origin.z, dir.x, dir.y, dir.z, reach, fluids);
     const spear = spearIndex(held?.id ?? 0) >= 0;
     if ((held?.id ?? 0) !== this.seenId) { this.seenId = held?.id ?? 0; this.strengthT = performance.now(); }

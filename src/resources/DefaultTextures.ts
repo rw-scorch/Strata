@@ -690,6 +690,7 @@ function cage(key: string, bar: RGBA, glow: RGBA | null): Px {
   for (const [c, hx] of Object.entries(COLOR_HEX)) {
     const col = hex(hx);
     if (!TEX[`${c}_wool`]) TEX[`${c}_wool`] = () => wool(`${c}_wool`, col);
+    TEX[`${c}_shulker_box`] = () => { const p = rim(noise(`${c}_shb`, mixc(col, hex(0x8e5e9a), 0.15), 0.05), shade(col, 0.72)); for (let x = 1; x < 15; x++) p.set(x, 5, shade(col, 0.72)); return p; };
     TEX[`${c}_terracotta`] = () => noise(`${c}_terra`, mixc(col, hex(0x985e43), 0.45), 0.05);
     TEX[`${c}_concrete`] = () => noise(`${c}_conc`, col, 0.025);
     TEX[`${c}_concrete_powder`] = () => speckle(noise(`${c}_pow`, mixc(col, hex(0xffffff), 0.12), 0.1), `${c}_pow`, [shade(col, 0.8), mixc(col, hex(0xffffff), 0.3)], 60);

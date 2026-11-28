@@ -7,6 +7,8 @@ import { buildShop } from './ShopUI';
 import { GAME_VERSION, MODE_TITLES, GameMode, Difficulty, DIFFICULTIES, DEFAULT_MAX_PLAYERS, MAX_PLAYERS_LIMIT, isValidRoomCode, normalizeRoomCode, PROTOCOL_VERSION, ROOM_CODE_LENGTH } from '../core/constants';
 import { seedFromInput } from '../core/rng';
 import { drawAvatar } from './avatar';
+import { SkinPreview } from './SkinEditor';
+import { loadCustomSkin, canvas64, skinImage, skinFromAppearance, opaqueBaseLayer } from '../resources/skins';
 import { apiURL } from '../multiplayer/RemoteSession';
 import { REGIONS } from './SettingsUI';
 import type { RoomInfo, RoomMeta } from '../core/protocol';
@@ -15,6 +17,7 @@ import type { TextureAtlas } from '../resources/TextureAtlas';
 import { Panorama } from './mc/Panorama';
 import { mcButton, menuScale, menuSpread } from './mc/Widgets';
 import { drawLogo } from './mc/Logo';
+import { tooltip } from './mc/Gui';
 import { SHOP } from '../core/economy';
 import { ITEM_LIST, getItem } from '../core/items';
 import { hostLine, HostView } from '../core/hosting';
@@ -25,7 +28,7 @@ export interface MenuApp {
   screens: HTMLElement;
   playLocal(meta: WorldMeta): void;
   playRemote(code: string): void;
-  openSettings(): void;
+  openSettings(page?: string): void;
   openPacks(autoImport?: boolean): void;
   activePackRef(): { name: string; hash: string } | null;
   canInstall(): boolean;
@@ -49,6 +52,7 @@ export class Menus {
   constructor(app: MenuApp) { this.app = app; }
 
   private show(el: HTMLElement): void {
+    tooltip().hide();
     this.current?.remove();
     this.current = el;
     this.app.screens.appendChild(el);
@@ -79,6 +83,19 @@ export class Menus {
       h('div', { class: 'mc-logo-sub' }, 'SANDBOX EDITION'),
       h('div', { class: 'mc-splash' }, splash));
     const head = drawAvatar(s.appearance, 2);
+    const mySkin = loadCustomSkin();
+    if (mySkin) void skinImage(mySkin.png).then((img) => {
+      const f = document.createElement('canvas');
+      f.width = head.width; f.height = head.height;
+      const g = f.getContext('2d')!;
+      g.imageSmoothingEnabled = false;
+      const sz = Math.min(f.width, f.height), ox = (f.width - sz) / 2, oy = (f.height - sz) / 2;
+      g.fillStyle = '#000'; g.fillRect(ox, oy, sz, sz);
+      g.drawImage(img, 8, 8, 8, 8, ox, oy, sz, sz);
+      g.drawImage(img, 40, 8, 8, 8, ox, oy, sz, sz);
+      head.getContext('2d')!.clearRect(0, 0, head.width, head.height);
+      head.getContext('2d')!.drawImage(f, 0, 0);
+    }).catch(() => { /* keep simple head */ });
     const acct = getAccount();
     const profileBtn = mcButton(head, () => (acct ? this.profile() : this.login()), 20, { cls: 'square', tip: acct ? `Signed in as ${acct.name}` : 'Profile and sign in' });
     const creditsBtn = mcButton('i', () => this.credits(), 20, { cls: 'square', tip: 'Credits and attribution' });
@@ -174,29 +191,36 @@ export class Menus {
     const s = getSettings();
     const acc = getAccount();
     const name = h('input', { class: 'input', value: s.playerName, maxlength: 16, placeholder: 'Wayfarer' }) as HTMLInputElement;
-    const prev = h('div', { class: 'player-preview', style: 'width:110px;height:170px' });
-    const redraw = () => { clear(prev); prev.appendChild(drawAvatar(getSettings().appearance, 5, true)); };
-    redraw();
-    const pick = (label: string, key: 'skin' | 'hair' | 'shirt' | 'pants', n: number) => {
-      const val = h('span', { style: 'width:28px;text-align:center' }, String(s.appearance[key] + 1));
-      const btn = (d: number) => h('button', { class: 'btn small', onclick: () => { const a = { ...getSettings().appearance }; a[key] = (a[key] + d + n) % n; updateSettings({ appearance: a }); redraw(); val.textContent = String(a[key] + 1); } }, d < 0 ? '‹' : '›');
-      return h('div', { class: 'row' }, h('span', { style: 'width:70px' }, label), btn(-1), val, btn(1));
+    const prev = h('div', { class: 'player-preview', style: 'width:150px;height:170px' });
+    let p3d: SkinPreview | null = null;
+    const custom = loadCustomSkin();
+    const src = canvas64();
+    const show = (img: CanvasImageSource) => {
+      if (!prev.isConnected && p3d) return;
+      const g = src.getContext('2d')!; g.clearRect(0, 0, 64, 64); g.drawImage(img, 0, 0); opaqueBaseLayer(src);
+      p3d = new SkinPreview(src, 150); p3d.setSlim(custom?.slim ?? false); prev.replaceChildren(p3d.canvas); p3d.start();
     };
-    this.show(card('Your wayfarer', () => this.title(),
+    if (custom) void skinImage(custom.png).then(show).catch(() => show(skinFromAppearance(s.appearance)));
+    else show(skinFromAppearance(s.appearance));
+    const leave = (to: () => void) => { p3d?.dispose(); p3d = null; to(); };
+    this.show(card('Your wayfarer', () => leave(() => this.title()),
       acc
         ? h('div', { class: 'account-box' }, h('div', {}, 'Signed in as ', h('b', {}, acc.name)), h('div', { class: 'row' },
-            h('button', { class: 'btn small', onclick: () => this.changePassword(acc.name) }, 'Change password'),
-            h('button', { class: 'btn small danger', onclick: () => { setAccount(null); toast('Signed out. You are playing as a guest.', 'info'); this.profile(); } }, 'Sign out')))
-        : h('div', { class: 'account-box' }, h('div', { class: 'small muted' }, 'Playing as a guest.'), h('button', { class: 'btn small primary', onclick: () => this.login(() => this.profile()) }, 'Sign in or create account')),
+            h('button', { class: 'btn small', onclick: () => leave(() => this.changePassword(acc.name)) }, 'Change password'),
+            h('button', { class: 'btn small danger', onclick: () => { setAccount(null); toast('Signed out. You are playing as a guest.', 'info'); leave(() => this.profile()); } }, 'Sign out')))
+        : h('div', { class: 'account-box' }, h('div', { class: 'small muted' }, 'Playing as a guest.'), h('button', { class: 'btn small primary', onclick: () => leave(() => this.login(() => this.profile())) }, 'Sign in or create account')),
       acc ? this.supporterBox() : null,
       acc ? h('div', { class: 'small muted' }, 'Your account name is shown to other players.') : h('label', { class: 'field' }, h('span', {}, 'Name shown to other players'), name),
-      h('div', { class: 'row', style: 'align-items:flex-start;gap:18px' }, prev, h('div', { class: 'stack' }, pick('Skin', 'skin', 8), pick('Hair', 'hair', 8), pick('Shirt', 'shirt', 12), pick('Trousers', 'pants', 12))),
-      h('button', { class: 'btn primary', onclick: () => { if (!acc) updateSettings({ playerName: name.value.replace(/[<>~]/g, '').trim().slice(0, 16) }); this.title(); } }, 'Save'),
+      h('div', { class: 'row', style: 'align-items:center;gap:18px' }, prev,
+        h('div', { class: 'stack' },
+          h('div', { class: 'small muted' }, custom ? `Your custom skin (${custom.slim ? 'slim' : 'wide'} arms).` : 'The simple look. Import a Java skin or paint your own.'),
+          h('button', { class: 'btn', onclick: () => { if (!acc) updateSettings({ playerName: name.value.replace(/[<>~]/g, '').trim().slice(0, 16) }); leave(() => this.app.openSettings('skin')); } }, 'Skin Customization...'))),
+      h('button', { class: 'btn primary', onclick: () => { if (!acc) updateSettings({ playerName: name.value.replace(/[<>~]/g, '').trim().slice(0, 16) }); leave(() => this.title()); } }, 'Save'),
     ));
   }
 
   shop(): void {
-    this.show(card('Shard Shop', () => this.title(), buildShop()));
+    this.show(buildShop(() => this.title()));
   }
 
   private supporterBox(): HTMLElement {

@@ -5,6 +5,7 @@ import {
   defaultSellPrices, sellValue, shopEntry, cloneShop, validShop, ShopCategory, money, parseMoney, fee, MAX_LISTINGS, MAX_ORDERS, LISTING_HOURS, BOX_MAX, MAX_PRICE,
   AhListing, BuyOrder, EcoView, EcoStats, NEVER_STOCK,
 } from '../../src/core/economy';
+import { SPECIAL_BY_KEY, specialCategory, specialStack } from '../../src/core/special';
 
 export interface EcoHooks {
   sim(): WorldSim;
@@ -12,6 +13,8 @@ export interface EcoHooks {
   chat(pid: string, text: string, kind?: 'info' | 'error' | 'system'): void;
   enabled(): boolean;
   playtime(p: SimPlayer): number;
+  specialOn?(): boolean;
+  spendShards?(pid: string, n: number): Promise<{ ok: boolean; shards?: number; exempt?: boolean; error?: string }>;
 }
 
 const PAGE = 45;
@@ -44,6 +47,39 @@ export class Economy {
 
   shopCatalog(): ShopCategory[] { return this.catalog; }
 
+  private fullCatalog(): ShopCategory[] { return this.h.specialOn?.() ? [...this.catalog, specialCategory()] : this.catalog; }
+
+  private pricesMsg(): Record<string, unknown> {
+    const shop = this.priceTable().shop;
+    if (this.h.specialOn?.()) for (const o of SPECIAL_BY_KEY.values()) shop[o.key] = o.shards;
+    return { t: 'eco', k: 'prices', sell: this.sellPrices(), shop, cat: this.fullCatalog(), on: this.h.enabled() };
+  }
+
+  broadcastPrices(): void { const msg = this.pricesMsg(); for (const p of this.h.sim().players.values()) this.h.send(p.id, msg); }
+
+  openSpecial(p: SimPlayer): void {
+    if (!this.h.specialOn?.()) { this.h.chat(p.id, 'The Special shop is only open on the official New Strata SMP.', 'error'); return; }
+    this.h.send(p.id, this.pricesMsg());
+    this.h.send(p.id, { t: 'eco', k: 'view', view: { v: 'shop', cat: 'special' } satisfies EcoView });
+  }
+
+  private buying = new Set<string>();
+
+  private async specialBuy(p: SimPlayer, key: string): Promise<void> {
+    const o = SPECIAL_BY_KEY.get(key);
+    if (!o || !this.h.specialOn?.() || !this.h.spendShards) { this.h.chat(p.id, 'The Special shop is only open on the official New Strata SMP.', 'error'); return; }
+    if (this.buying.has(p.id)) return;
+    this.buying.add(p.id);
+    try {
+      const r = await this.h.spendShards(p.id, o.shards);
+      if (!r.ok) { this.h.chat(p.id, r.error ?? 'Could not take the shards.', 'error'); return; }
+      const live = this.h.sim().players.get(p.id) ?? p;
+      this.deliver(live, specialStack(o));
+      this.h.send(p.id, { t: 'eco', k: 'shards', n: r.shards ?? 0, exempt: r.exempt });
+      this.h.chat(p.id, r.exempt ? `${getItem(o.id)?.name} is yours (owners never pay).` : `Bought ${getItem(o.id)?.name} for ${o.shards} shards. You have ${r.shards ?? 0} left.`);
+    } finally { this.buying.delete(p.id); }
+  }
+
   setShop(raw: unknown): string | null {
     const c = raw === null ? cloneShop() : validShop(raw);
     if (!c) return 'That shop layout is not valid.';
@@ -74,7 +110,7 @@ export class Economy {
     const sell: Record<number, number> = {};
     for (const [id, v] of this.prices) if (defaults.get(id) !== v) sell[id] = v;
     this.sql.exec(`INSERT OR REPLACE INTO kv (k, v) VALUES ('eco_prices', ?)`, JSON.stringify({ sell, shop: Object.fromEntries(this.shopPrices) }));
-    const msg = { t: 'eco', k: 'prices', sell: this.sellPrices(), shop: this.priceTable().shop, cat: this.catalog };
+    const msg = this.pricesMsg();
     for (const p of this.h.sim().players.values()) this.h.send(p.id, msg);
   }
 
@@ -114,7 +150,7 @@ export class Economy {
 
   joined(p: SimPlayer): void {
     this.sql.exec(`INSERT INTO eco_bal (id, name, money) VALUES (?, ?, 0) ON CONFLICT(id) DO UPDATE SET name = excluded.name`, p.id, p.name);
-    this.h.send(p.id, { t: 'eco', k: 'prices', sell: this.sellPrices(), shop: this.priceTable().shop, cat: this.catalog, on: this.h.enabled() });
+    this.h.send(p.id, this.pricesMsg());
     this.stats(p);
     const box = this.box(p.id);
     if (box.length) this.h.chat(p.id, `You have ${box.length} item stack${box.length === 1 ? '' : 's'} waiting. Type /ah collect.`, 'info');
@@ -167,6 +203,7 @@ export class Economy {
   command(p: SimPlayer, text: string): boolean {
     const parts = text.trim().slice(1).split(/\s+/);
     const cmd = parts[0].toLowerCase();
+    if (cmd === 'special') { this.openSpecial(p); return true; }
     const known = ['sell', 'shop', 'ah', 'auction', 'order', 'orders', 'pay', 'bal', 'balance', 'money', 'baltop', 'eco'];
     if (!known.includes(cmd)) return false;
     if (!this.h.enabled() && cmd !== 'eco') { this.h.chat(p.id, 'The economy is turned off in this world.', 'error'); return true; }
@@ -312,8 +349,9 @@ export class Economy {
   }
 
   action(p: SimPlayer, m: Record<string, unknown>): void {
-    if (!this.h.enabled()) return;
     const a = String(m.a ?? '');
+    if (a === 'buy' && SPECIAL_BY_KEY.has(String(m.key ?? ''))) { void this.specialBuy(p, String(m.key)); return; }
+    if (!this.h.enabled()) return;
     const id = Number(m.id);
     switch (a) {
       case 'buy': this.shopBuy(p, String(m.key ?? ''), Math.floor(Number(m.n) || 1)); return;

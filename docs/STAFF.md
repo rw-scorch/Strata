@@ -28,6 +28,13 @@ Runs only in the official SMP.
 4) The crater holds Starfall Ore (iron pickaxe, drops 1 to 2 Starshards) and a Star Cache chest (Starshards, bottles o' enchanting, and a chance of aetherite, golden apples, ender pearls and an enchanted book).
 5) `/starfall` shows the timer, `/starfall last` the last landing, `/starfall now` (operators) drops a star near you.
 
+## Special items and shard income
+Only on the official SMP.
+1) Signed-in players earn 1 Amethyst Shard per 10 minutes of active play.
+2) `/special` (or the Special tab in /shop) sells the six Amethyst items for shards. Owners get them free.
+3) Special items cannot be repaired by anyone, including with `/repair`.
+4) Shards live on the player's account, so they carry across worlds and the Shard Shop.
+
 ## Proving Grounds
 Create a world in Multiplayer with the Proving Grounds game mode. Talk to the Herald or tap Open duel menu to pick a kit and a bot tier, queue, or challenge someone.
 

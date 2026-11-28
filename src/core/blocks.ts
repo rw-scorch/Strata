@@ -730,6 +730,10 @@ WOOD_KINDS.forEach((k, i) => {
 });
 def(CHAIN, 'chain', 'Chain', 'Iron links that hang lanterns and signs.', { faces: ALL('chain'), render: 'boxes', solid: false, opaque: false, lightFilter: 0, hardness: 5, tool: 'pickaxe', sound: 'metal', category: 'hidden', drops: [{ item: 824 }] });
 export const STARFALL_ORE = 1226, STARSHARD_BLOCK = 1227;
+export const DYED_SHULKER_BASE = 1228;
+export function shulkerId(c: DyeColor): number { return DYED_SHULKER_BASE + COLORS.indexOf(c); }
+export function isShulker(id: number): boolean { return id === CB.SHULKER_BOX || (id >= DYED_SHULKER_BASE && id < DYED_SHULKER_BASE + 16); }
+for (const c of COLORS) def(shulkerId(c), `${c}_shulker_box`, `${COLOR_NAMES[c]} Shulker Box`, 'A dyed shulker box. Keeps its contents when you break it.', { faces: ALL(`${c}_shulker_box`), hardness: 2, tool: 'pickaxe', interactive: true, drops: null, category: 'functional' });
 def(STARFALL_ORE, 'starfall_ore', 'Starfall Ore', 'Stone fused by a falling star. Glows faintly.', { faces: ALL('starfall_ore'), lightEmit: 7, hardness: 4, tool: 'pickaxe', tier: 2, sound: 'stone', drops: [{ item: 825, min: 1, max: 2 }], xp: [3, 7], category: 'hidden' });
 def(STARSHARD_BLOCK, 'starshard_block', 'Block of Starshard', 'Nine starshards packed into a glowing block.', { faces: ALL('starshard_block'), lightEmit: 12, hardness: 5, tool: 'pickaxe', tier: 2, sound: 'glass', category: 'hidden' });
 export type SignKind = 'stand' | 'wall' | 'hang' | 'wallhang';

@@ -1,4 +1,4 @@
-import { BLOCKS, B, CB, ToolType, COLORS, COLOR_NAMES, DyeColor, SHAPE_MATS, slabItem, stairsItem, SLAB2, STAIRS2, SIGN_BASE, HANGING_SIGN_BASE, CHAIN } from './blocks';
+import { BLOCKS, B, CB, ToolType, COLORS, COLOR_NAMES, DyeColor, SHAPE_MATS, slabItem, stairsItem, SLAB2, STAIRS2, SIGN_BASE, HANGING_SIGN_BASE, CHAIN, isShulker } from './blocks';
 
 export type ItemKind = 'block' | 'tool' | 'food' | 'armor' | 'material' | 'bucket' | 'placer';
 export type CreativeTab = 'building' | 'nature' | 'functional' | 'tools' | 'combat' | 'food' | 'materials';
@@ -25,12 +25,13 @@ export interface ItemDef {
   durability?: number;
   tab: CreativeTab;
   tint?: number;
+  special?: string;
 }
 
 export const I = {
   GLOW_BERRIES: 4096,
   SHIELD: 490, ENDER_PEARL: 491,
-  EYE_OF_ENDER: 492, END_CRYSTAL: 493, CHORUS_FRUIT: 494, POPPED_CHORUS_FRUIT: 495, SHULKER_SHELL: 496, ELYTRA: 497, FIREWORK_ROCKET: 498, DRAGON_BREATH: 499, EXPERIENCE_BOTTLE: 500, TOTEM: 508, SPLASH_HEALING: 509, BOAT_BASE: 510, CHEST_BOAT_BASE: 800, SIGN_BASE: 808, HANGING_SIGN_BASE: 816, CHAIN: 824, STARSHARD: 825, ITEM_FRAME: 501, GLOW_ITEM_FRAME: 502, HOPPER_MINECART: 503, CHEST_MINECART: 504, GLOW_INK_SAC: 505, PRISMARINE_SHARD: 506, PRISMARINE_CRYSTALS: 507,
+  EYE_OF_ENDER: 492, END_CRYSTAL: 493, CHORUS_FRUIT: 494, POPPED_CHORUS_FRUIT: 495, SHULKER_SHELL: 496, ELYTRA: 497, FIREWORK_ROCKET: 498, DRAGON_BREATH: 499, EXPERIENCE_BOTTLE: 500, TOTEM: 508, SPLASH_HEALING: 509, BOAT_BASE: 510, CHEST_BOAT_BASE: 800, SIGN_BASE: 808, HANGING_SIGN_BASE: 816, CHAIN: 824, STARSHARD: 825, AMETHYST_PICKAXE: 826, AMETHYST_AXE: 827, AMETHYST_SHOVEL: 828, AMETHYST_HOE: 829, AMETHYST_SWORD: 830, AMETHYST_BUCKET: 831, ITEM_FRAME: 501, GLOW_ITEM_FRAME: 502, HOPPER_MINECART: 503, CHEST_MINECART: 504, GLOW_INK_SAC: 505, PRISMARINE_SHARD: 506, PRISMARINE_CRYSTALS: 507,
   STICK: 256, APPLE: 258, COAL: 260, CHARCOAL: 261, IRON_INGOT: 262, FLINT: 263, AETHERITE: 264,
   GOLD_INGOT: 265, FEATHER: 266, STRING: 267, BONE: 268, LEATHER: 269, RAW_PORK: 270, COOKED_PORK: 271,
   RAW_MUTTON: 272, COOKED_MUTTON: 273, RAW_POULTRY: 274, COOKED_POULTRY: 275, SEEDS: 276, WHEAT: 277,
@@ -73,7 +74,7 @@ for (const b of BLOCKS) {
   });
 }
 
-if (items[CB.SHULKER_BOX]) items[CB.SHULKER_BOX].maxStack = 1;
+for (let id = 0; id < items.length; id++) if (items[id] && isShulker(id)) items[id].maxStack = 1;
 
 export const SPEAR_MATS = [
   { key: 'wooden', name: 'Wooden', dmg: 2, dur: 59 }, { key: 'stone', name: 'Stone', dmg: 3, dur: 131 }, { key: 'iron', name: 'Iron', dmg: 4, dur: 250 },
@@ -240,6 +241,21 @@ for (let m = 0; m < 6; m++) {
   }
 }
 
+export const SPECIAL_DUR = 3000;
+const special = (id: number, key: string, name: string, t: number, ability: string) => add({
+  id, key, name, desc: ability, kind: 'tool', maxStack: 1, texture: `aetherite_${TOOL_TYPES[t]}`, special: ability,
+  tool: { type: TOOL_TYPES[t], tier: 5, speed: TOOL_SPEED[5], damage: 1 + TYPE_DMG[t] + TOOL_DMG_BASE[5], durability: SPECIAL_DUR }, tab: t === 3 ? 'combat' : 'tools',
+});
+special(I.AMETHYST_PICKAXE, 'amethyst_pickaxe', 'Amethyst Pickaxe', 0, 'Mines a 3 by 3 area at once.');
+special(I.AMETHYST_AXE, 'amethyst_axe', 'Amethyst Axe', 1, 'Fells every connected log of a tree in one swing.');
+special(I.AMETHYST_SHOVEL, 'amethyst_shovel', 'Amethyst Shovel', 2, 'Digs a 3 by 3 area at once.');
+special(I.AMETHYST_HOE, 'amethyst_hoe', 'Amethyst Hoe', 4, 'Replants crops with their own seeds when you harvest them.');
+special(I.AMETHYST_SWORD, 'amethyst_sword', 'Amethyst Sword', 3, 'Sends the loot and experience of creatures you slay straight to you.');
+add({ id: I.AMETHYST_BUCKET, key: 'amethyst_bucket', name: 'Amethyst Bucket', desc: 'Holds up to 27 buckets of water.', special: 'Holds up to 27 buckets of water. Use it on water to fill it and anywhere else to pour.', kind: 'bucket', texture: 'water_bucket', maxStack: 1, tab: 'tools' });
+export const SPECIAL_IDS = [I.AMETHYST_PICKAXE, I.AMETHYST_AXE, I.AMETHYST_SHOVEL, I.AMETHYST_HOE, I.AMETHYST_SWORD, I.AMETHYST_BUCKET];
+export function isSpecial(id: number): boolean { return !!items[id]?.special; }
+export const BUCKET_CAP = 27;
+
 const ARMOR_POINTS = [[1, 3, 2, 1], [2, 6, 5, 2], [2, 5, 3, 1], [3, 8, 6, 3], [3, 8, 6, 3]];
 const ARMOR_DUR = [[55, 80, 75, 65], [165, 240, 225, 195], [77, 112, 105, 91], [363, 528, 495, 429], [407, 592, 555, 481]];
 const ARMOR_MAT_NAMES = ['Leather', 'Iron', 'Golden', 'Diamond', 'Netherite'];
@@ -294,7 +310,7 @@ export function fuelSeconds(id: number): number {
   return 0;
 }
 
-export const CREATIVE_HIDDEN = new Set<number>([...BLOCKS.filter((b) => b && b.category === 'hidden').map((b) => b.id), B.WATER, B.LAVA, B.FURNACE_LIT, B.OAK_DOOR, B.WHEAT, B.CARROTS, B.POTATOES, B.BEETROOTS, B.NETHER_WART, B.FARMLAND, I.BOW_PULL0, I.BOW_PULL1, I.BOW_PULL2, I.CROSSBOW_PULL0, I.CROSSBOW_PULL1, I.CROSSBOW_PULL2, I.CROSSBOW_LOADED, I.STARSHARD]);
+export const CREATIVE_HIDDEN = new Set<number>([...BLOCKS.filter((b) => b && b.category === 'hidden').map((b) => b.id), B.WATER, B.LAVA, B.FURNACE_LIT, B.OAK_DOOR, B.WHEAT, B.CARROTS, B.POTATOES, B.BEETROOTS, B.NETHER_WART, B.FARMLAND, I.BOW_PULL0, I.BOW_PULL1, I.BOW_PULL2, I.CROSSBOW_PULL0, I.CROSSBOW_PULL1, I.CROSSBOW_PULL2, I.CROSSBOW_LOADED, I.STARSHARD, ...SPECIAL_IDS]);
 
 const baseNames = new Map<string, string>();
 let packNames: Map<string, string> | null = null;

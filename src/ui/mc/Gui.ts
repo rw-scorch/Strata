@@ -4,7 +4,7 @@ import { h } from '../dom';
 import type { TextureAtlas } from '../../resources/TextureAtlas';
 import { guiFallback } from './GuiPaint';
 import { getSettings } from '../../storage/Settings';
-import { I, getItem, maxDurability, fuelSeconds, type ItemDef } from '../../core/items';
+import { I, getItem, maxDurability, fuelSeconds, BUCKET_CAP, type ItemDef } from '../../core/items';
 import { findSmelt, RecipeBook, BASE_BOOK } from '../../core/crafting';
 
 let tipBook: RecipeBook = BASE_BOOK;
@@ -68,7 +68,7 @@ export function itemTooltipLines(st: ItemStack, advanced = false): { text: strin
   const it = getItem(st.id) as ItemDef | undefined;
   if (!it) return [];
   const enchanted = !!st.en && Object.keys(st.en).length > 0;
-  const out: { text: string; color: string }[] = [{ text: st.nm ? `"${st.nm}"` : st.lt ? 'Lodestone Compass' : it.name, color: st.nm ? '#55ffff' : enchanted || st.lt ? '#ffff55' : '#ffffff' }];
+  const out: { text: string; color: string }[] = [{ text: st.nm ? `"${st.nm}"` : st.lt ? 'Lodestone Compass' : it.name, color: st.nm ? '#55ffff' : it.special ? '#ff55ff' : enchanted || st.lt ? '#ffff55' : '#ffffff' }];
   if (st.id === I.FIREWORK_ROCKET) out.push({ text: `Flight Duration: ${st.fl ?? 1}`, color: '#aaaaaa' });
   if (st.lt) out.push({ text: `Points to ${localX(st.lt[0])}, ${st.lt[1]}, ${st.lt[2]}${dimOf(st.lt[0]) !== 'overworld' ? ` (${dimName(st.lt[0])})` : ''}`, color: '#aaaaaa' });
   if (st.en) for (const [k, l] of Object.entries(st.en)) out.push({ text: enchantLabel(k, l), color: ENCH.get(k)?.curse ? '#ff5555' : '#aaaaaa' });
@@ -77,6 +77,8 @@ export function itemTooltipLines(st: ItemStack, advanced = false): { text: strin
     for (const x of held.slice(0, 5)) out.push({ text: `${x.nm ?? getItem(x.id)?.name ?? '?'} x${x.count}`, color: '#ffffff' });
     if (held.length > 5) out.push({ text: `and ${held.length - 5} more...`, color: '#aaaaaa' });
   } else if (it.desc && !enchanted) out.push({ text: it.desc, color: '#aaaaaa' });
+  if (st.id === I.AMETHYST_BUCKET) out.push({ text: `Water: ${st.wt ?? 0} / ${BUCKET_CAP} buckets`, color: '#55ffff' });
+  if (it.special) out.push({ text: it.special, color: '#d58bff' }, { text: 'Special item: cannot be repaired', color: '#aa66dd' });
   if (it.food) out.push({ text: `Hunger +${it.food.hunger / 2}  Saturation +${Math.round(it.food.saturation * 10) / 10}`, color: '#ffaa00' });
   if (it.tool) {
     out.push({ text: '', color: '#aaaaaa' }, { text: 'When in Main Hand:', color: '#aaaaaa' });

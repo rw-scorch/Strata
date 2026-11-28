@@ -69,6 +69,7 @@ export class Accounts extends DurableObject<Record<string, unknown>> {
     }
     if (url.pathname === '/supporter') return out(this.supporter(url.searchParams.get('pid') ?? ''));
     if (url.pathname === '/cosmetics') return out(this.equippedOf(url.searchParams.get('pid') ?? ''));
+    if (url.pathname === '/shop/balance') { const pid = url.searchParams.get('pid') ?? ''; return out({ shards: this.wallet(pid).shards, exempt: this.exempt(pid) }); }
     if (url.pathname === '/staff') return out({ role: this.roleOf(url.searchParams.get('pid') ?? '') });
     if (url.pathname === '/staff/list') return out({ staff: this.staffList() });
     if (req.method !== 'POST') return out({ error: 'Method not allowed' }, 405);
@@ -185,8 +186,10 @@ export class Accounts extends DurableObject<Record<string, unknown>> {
     const w = this.wallet(pid), own = this.ownedSet(pid), day = dayIndex(Date.now());
     const offers: Record<string, string[]> = {};
     for (const c of CRATES) offers[c.id] = crateOffer(c, pid, this.opened(pid, c.id), day, own);
-    return { ok: true, shards: w.shards, keys: w.keys, canClaim: w.daily < day && w.keys < KEY_CAP, owned: [...own], equipped: this.equippedOf(pid), offers };
+    return { ok: true, shards: w.shards, keys: w.keys, canClaim: w.daily < day && w.keys < KEY_CAP, owned: [...own], equipped: this.equippedOf(pid), offers, exempt: this.exempt(pid), refreshAt: (day + 1) * 86400000 };
   }
+
+  private exempt(pid: string): boolean { return this.roleOf(pid) === 'owner'; }
 
   private grant(pid: string, item: string, how: string): void {
     this.sql.exec('INSERT OR IGNORE INTO owned (pid, item, at, how) VALUES (?, ?, ?, ?)', pid, item, Date.now(), how);
@@ -205,6 +208,24 @@ export class Accounts extends DurableObject<Record<string, unknown>> {
       this.ensureWallet(pid);
       this.sql.exec('UPDATE wallet SET shards = shards + ? WHERE pid = ?', n, pid);
       return out({ ok: true });
+    }
+    if (path === '/shop/earn') {
+      const pid = str('pid'), n = typeof b.shards === 'number' ? Math.floor(b.shards) : 0;
+      if (!pid || n <= 0 || n > 10) return out({ error: 'Bad earn' }, 400);
+      if (!this.sql.exec('SELECT pid FROM users WHERE pid = ?', pid).toArray().length) return out({ error: 'No such player' }, 404);
+      this.ensureWallet(pid);
+      this.sql.exec('UPDATE wallet SET shards = shards + ? WHERE pid = ?', n, pid);
+      return out({ ok: true, shards: this.wallet(pid).shards });
+    }
+    if (path === '/shop/spend') {
+      const pid = str('pid'), n = typeof b.shards === 'number' ? Math.floor(b.shards) : 0;
+      if (!pid || n <= 0 || n > 1_000_000) return out({ error: 'Bad spend' }, 400);
+      if (!this.sql.exec('SELECT pid FROM users WHERE pid = ?', pid).toArray().length) return out({ error: 'Sign in to an account to use shards.' }, 404);
+      if (this.exempt(pid)) return out({ ok: true, shards: this.wallet(pid).shards, exempt: true });
+      const have = this.wallet(pid).shards;
+      if (have < n) return out({ error: `That costs ${n} shards and you have ${have}.`, shards: have }, 402);
+      this.sql.exec('UPDATE wallet SET shards = shards - ? WHERE pid = ?', n, pid);
+      return out({ ok: true, shards: have - n });
     }
     if (path === '/shop/adjust') {
       const u = this.user(str('name'));
@@ -234,8 +255,10 @@ export class Accounts extends DurableObject<Record<string, unknown>> {
       if (!c) return out({ error: 'That item is not in the shop.' }, 404);
       if (this.ownedSet(pid).has(c.id)) return out({ error: 'You already own that.' }, 409);
       const cost = priceOf(c);
-      if (this.wallet(pid).shards < cost) return out({ error: 'Not enough shards.' }, 402);
-      this.sql.exec('UPDATE wallet SET shards = shards - ? WHERE pid = ?', cost, pid);
+      if (!this.exempt(pid)) {
+        if (this.wallet(pid).shards < cost) return out({ error: 'Not enough shards.' }, 402);
+        this.sql.exec('UPDATE wallet SET shards = shards - ? WHERE pid = ?', cost, pid);
+      }
       this.grant(pid, c.id, 'buy');
       return out(this.shopState(pid));
     }
@@ -246,7 +269,8 @@ export class Accounts extends DurableObject<Record<string, unknown>> {
       const offer = crateOffer(crate, pid, this.opened(pid, crate.id), dayIndex(Date.now()), this.ownedSet(pid));
       if (!offer.includes(item)) return out({ error: 'That choice is no longer on offer. The cache has been refreshed.' }, 409);
       const w = this.wallet(pid);
-      if (pay === 'keys') {
+      if (this.exempt(pid)) { /* owners open caches for free */ }
+      else if (pay === 'keys') {
         if (crate.keys === null) return out({ error: 'This cache can only be opened with shards.' }, 400);
         if (w.keys < crate.keys) return out({ error: 'Not enough keys.' }, 402);
         this.sql.exec('UPDATE wallet SET keys = keys - ? WHERE pid = ?', crate.keys, pid);
@@ -276,6 +300,10 @@ export class Accounts extends DurableObject<Record<string, unknown>> {
   }
 
   private supporter(pid: string): { active: boolean; until: number; color: string | null; status: string | null; customer: boolean } {
+    if (this.exempt(pid)) {
+      const o = this.sql.exec<{ color: string | null; customer: string | null; [k: string]: SqlStorageValue }>('SELECT color, customer FROM supporters WHERE pid = ?', pid).toArray()[0];
+      return { active: true, until: Date.now() + 365 * 86400_000, color: o?.color ?? null, status: 'owner', customer: !!o?.customer };
+    }
     const r = this.sql.exec<{ until: number; color: string | null; status: string | null; customer: string | null; [k: string]: SqlStorageValue }>('SELECT until, color, status, customer FROM supporters WHERE pid = ?', pid).toArray()[0];
     if (!r) return { active: false, until: 0, color: null, status: null, customer: false };
     const live = r.status === 'active' || r.status === 'trialing' || r.status === 'past_due';
@@ -316,7 +344,7 @@ export class Accounts extends DurableObject<Record<string, unknown>> {
       if (!this.supporter(u.pid).active) return out({ error: 'Name colours are a Supporter perk.' }, 403);
       const color = str('color');
       if (!/^#[0-9a-f]{6}$/i.test(color)) return out({ error: 'Pick one of the listed colours.' }, 400);
-      this.sql.exec('UPDATE supporters SET color = ? WHERE pid = ?', color, u.pid);
+      this.sql.exec('INSERT INTO supporters (pid, color) VALUES (?, ?) ON CONFLICT (pid) DO UPDATE SET color = excluded.color', u.pid, color);
       return out({ ok: true, color });
     }
     return out({ error: 'Not found' }, 404);

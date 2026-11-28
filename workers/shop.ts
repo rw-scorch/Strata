@@ -55,6 +55,7 @@ export async function shopRoute(req: Request, env: ShopEnv, path: string): Promi
     if (!pack) return json({ error: 'Pick a shard pack.' }, 400);
     const st = await acc(env, '/shop/state', auth);
     if (!st.ok) return json(await st.json(), st.status);
+    if (((await st.clone().json()) as { exempt?: boolean }).exempt) return json({ error: 'Owner accounts never pay. Everything in the shop is free for you.' }, 409);
     const me = (await (await acc(env, '/sup/verify', auth)).json()) as { ok?: boolean; pid: string; name: string; customerId: string | null };
     if (!me.ok) return json({ error: 'Sign in again.' }, 401);
     const origin = new URL(req.url).origin;

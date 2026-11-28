@@ -46,7 +46,7 @@ import type { ScreenType } from '../core/sim/WorldSim';
 import { getSettings, onSettings, updateSettings, Settings, isTouchDevice, getIdentity } from '../storage/Settings';
 import { WorldStorage, WorldMeta } from '../storage/WorldStorage';
 import { audio } from '../audio/AudioEngine';
-import { B, CB, getBlock, blockId, LIGHT_EMIT, isWaterLike, tix, bid, WIDE_BASE, ID_LIMIT, isReplaceable, isSignId, signKind, signWood } from '../core/blocks';
+import { B, CB, getBlock, blockId, LIGHT_EMIT, isWaterLike, tix, bid, WIDE_BASE, ID_LIMIT, isReplaceable, isSignId, signKind, signWood, isShulker } from '../core/blocks';
 import { openSignEditor } from '../ui/SignEditor';
 import { heldStack, equipmentOf } from '../core/inventory';
 import { attackCharge, attackStats } from '../core/sim/combat';
@@ -480,7 +480,7 @@ export class Game {
     vitals: (v) => this.onVitals(v),
     inventory: () => this.onInventory(),
     container: (k, t, items, b, bm, c) => this.onContainer(k, t, items, b, bm, c),
-    screen: (t, x, y, z, title) => this.onScreen(t, title ?? (t === 'chest' ? ({ 202: 'Hopper', 203: 'Dropper', 204: 'Dispenser', [CB.SHULKER_BOX]: 'Shulker Box' } as Record<number, string>)[blockId(this.chunks.getBlock(x, y, z))] : undefined)),
+    screen: (t, x, y, z, title) => this.onScreen(t, title ?? (t === 'chest' ? ({ 202: 'Hopper', 203: 'Dropper', 204: 'Dispenser', [CB.SHULKER_BOX]: 'Shulker Box' } as Record<number, string>)[blockId(this.chunks.getBlock(x, y, z))] ?? (isShulker(blockId(this.chunks.getBlock(x, y, z))) ? getBlock(this.chunks.getBlock(x, y, z)).name : undefined) : undefined)),
     eco: (m) => this.onEco(m),
     game: (st) => { if ((st as unknown as DuelsState).kind === 'duels') { const d = st as unknown as DuelsState; this.duels?.setState(d, this.session.me.id); this.renderer?.entities.setTags(new Map(d.tags.map(([id, name, color]) => [String(id), { name, color }]))); return; } this.arena?.setState(st, this.session.me.id); this.renderer?.entities.setTags(new Map(st.players.filter((p) => p.ent).map((p) => [String(p.ent), { name: p.name, color: st.teams[p.team]?.color ?? '#ffffff' }]))); },
     title: (t, s) => this.arena?.title(t, s),
@@ -1144,6 +1144,7 @@ export class Game {
       if (m.on !== undefined) this.ecoOn = m.on;
       return;
     }
+    if (m.k === 'shards') { this.eco.setShards(m.n, m.exempt); return; }
     if (m.k === 'stats') {
       this.ecoOn = true;
       this.ecoStats = { money: m.money, kills: m.kills, deaths: m.deaths, playtime: m.playtime };

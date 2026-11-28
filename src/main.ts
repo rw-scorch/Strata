@@ -35,7 +35,7 @@ class App {
       screens: this.screens,
       playLocal: (m) => void this.playLocal(m),
       playRemote: (c) => void this.playRemote(c),
-      openSettings: () => this.openSettings(() => { /* back to menu */ }),
+      openSettings: (page?: string) => this.openSettings(() => { /* back to menu */ }, page),
       openPacks: (auto?: boolean) => this.openPacks(() => this.menus.title(), auto),
       activePackRef: () => this.activePackRef(),
       canInstall: () => !!this.installEvt,
@@ -123,14 +123,14 @@ class App {
     return next;
   }
 
-  private openSettings(onClose: () => void): void {
+  private openSettings(onClose: () => void, page?: string): void {
     showSettings(this.screens, {
       netStats: () => (this.game?.session?.info.kind === 'remote' ? (this.game.session as RemoteSession).stats() : null),
       canInstall: () => !!this.installEvt,
       install: () => void this.install(),
       openPacks: (done) => this.openPacks(done),
       inGame: !!this.game,
-    }, onClose);
+    }, onClose, page);
   }
 
   private openPacks(onClose: () => void, autoImport = false): void {

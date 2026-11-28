@@ -1,5 +1,5 @@
-import { B, CB } from './blocks';
-import { I, ITEMS, getItem, toolId, armorId } from './items';
+import { B, CB, NB } from './blocks';
+import { I, ITEMS, getItem, toolId, armorId, SPECIAL_IDS } from './items';
 import { RECIPES, SMELTING, ingredientExample } from './crafting';
 import type { ItemStack } from './inventory';
 
@@ -22,7 +22,7 @@ const BASE: [number, number][] = [
   [I.LAPIS, 6], [I.REDSTONE, 4], [I.ENDER_PEARL, 30], [I.QUARTZ, 6], [I.GHAST_TEAR, 60], [I.BLAZE_ROD, 25], [I.GUNPOWDER, 5],
 ];
 
-export const NEVER_STOCK = new Set<number>([I.ELYTRA, CB.DRAGON_EGG, CB.END_PORTAL_FRAME, CB.END_PORTAL, CB.END_GATEWAY]);
+export const NEVER_STOCK = new Set<number>([...SPECIAL_IDS, I.ELYTRA, CB.DRAGON_EGG, CB.END_PORTAL_FRAME, CB.END_PORTAL, CB.END_GATEWAY]);
 const NEVER_SELL = new Set<number>([I.BOW_PULL0, I.BOW_PULL1, I.BOW_PULL2, I.CROSSBOW_PULL0, I.CROSSBOW_PULL1, I.CROSSBOW_PULL2, I.CROSSBOW_LOADED]);
 
 function fallbackPrice(id: number): number {
@@ -78,7 +78,7 @@ export function sellValue(st: ItemStack, prices: Map<number, number>): number {
 }
 
 export interface ShopEntry { key: string; id: number; count: number; price: number; }
-export interface ShopCategory { id: string; name: string; icon: number; items: ShopEntry[]; }
+export interface ShopCategory { id: string; name: string; icon: number; items: ShopEntry[]; shards?: boolean; }
 
 const e = (key: string, id: number, count: number, price: number): ShopEntry => ({ key, id, count, price });
 
@@ -107,7 +107,7 @@ export const SHOP: ShopCategory[] = [
   { id: 'rare', name: 'Rare', icon: I.AETHERITE, items: [
     e('obsidian', B.OBSIDIAN, 8, 1600), e('bookshelf', B.BOOKSHELF, 4, 1400), e('emerald', I.EMERALD, 1, 900), e('aetherite', I.AETHERITE, 1, 1500),
     e('lapis_lazuli', I.LAPIS, 16, 400), e('ender_pearl', I.ENDER_PEARL, 4, 600), e('experience_bottle', I.EXPERIENCE_BOTTLE, 8, 1600), e('glow_ink_sac', I.GLOW_INK_SAC, 4, 500), e('prismarine_shard', I.PRISMARINE_SHARD, 16, 320), e('prismarine_crystals', I.PRISMARINE_CRYSTALS, 8, 360),
-    e('lily_pad', B.LILY_PAD, 8, 300), e('golden_apple_8', I.GOLDEN_APPLE, 8, 19000), e('lava_bucket', I.LAVA_BUCKET, 1, 1200),
+    e('ender_chest', NB.ENDER_CHEST, 1, 2500), e('lily_pad', B.LILY_PAD, 8, 300), e('golden_apple_8', I.GOLDEN_APPLE, 8, 19000), e('lava_bucket', I.LAVA_BUCKET, 1, 1200),
   ] },
 ];
 
@@ -121,6 +121,7 @@ export function validShop(raw: unknown): ShopCategory[] | null {
   const out: ShopCategory[] = [];
   const keys = new Set<string>();
   for (const c of raw as Record<string, unknown>[]) {
+    if (c && typeof c === 'object' && c.shards) continue;
     if (!c || typeof c !== 'object' || !Array.isArray(c.items) || c.items.length > SHOP_MAX_ITEMS) return null;
     const id = String(c.id ?? '').replace(/[^a-z0-9_]/gi, '').slice(0, 24).toLowerCase(), name = String(c.name ?? '').slice(0, 24).trim();
     const icon = Number(c.icon);

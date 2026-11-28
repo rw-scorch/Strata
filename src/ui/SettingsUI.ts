@@ -1,4 +1,4 @@
-import { loadCustomSkin, saveCustomSkin, readSkinFile, skinFromAppearance, canvas64, skinImage } from '../resources/skins';
+import { loadCustomSkin, saveCustomSkin, readSkinFile, skinFromAppearance, canvas64, skinImage, opaqueBaseLayer } from '../resources/skins';
 import { openSkinEditor, SkinPreview } from './SkinEditor';
 import { h, toast } from './dom';
 import { getSettings, updateSettings, GraphicsPreset, isTouchDevice, Settings } from '../storage/Settings';
@@ -213,7 +213,7 @@ export function showSettings(parent: HTMLElement, ctx: SettingsContext, onClose:
           p3d?.dispose(); p3d = null;
           custom = loadCustomSkin();
           const src = canvas64();
-          const draw = (img: CanvasImageSource) => { const g = src.getContext('2d')!; g.clearRect(0, 0, 64, 64); g.drawImage(img, 0, 0); p3d = new SkinPreview(src, 150); p3d.setSlim(custom?.slim ?? false); prev.replaceChildren(p3d.canvas); p3d.start(); };
+          const draw = (img: CanvasImageSource) => { const g = src.getContext('2d')!; g.clearRect(0, 0, 64, 64); g.drawImage(img, 0, 0); opaqueBaseLayer(src); p3d = new SkinPreview(src, 150); p3d.setSlim(custom?.slim ?? false); prev.replaceChildren(p3d.canvas); p3d.start(); };
           if (custom) void skinImage(custom.png).then(draw).catch(() => draw(skinFromAppearance(getSettings().appearance)));
           else draw(skinFromAppearance(getSettings().appearance));
           status.textContent = custom ? `Using your custom skin (${custom.slim ? 'slim' : 'wide'} arms). Other players see it in multiplayer.` : 'Using the simple look below. Import a Java skin file (64×64 or old 64×32) or paint your own.';

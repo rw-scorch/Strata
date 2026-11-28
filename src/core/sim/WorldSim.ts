@@ -8,7 +8,7 @@ import { LootCfg, LOOT_DEFAULTS, parseLootArgs, lootArgs, sanitizeLootCfg, palet
 import { isSignId, signKind, signAngle, SIGN_BASE, WALL_SIGN_BASE, HANGING_SIGN_BASE, WALL_HANGING_SIGN_BASE, SIGN_ATTACHED, CHAIN, isConnecting } from '../blocks';
 import { blankSign, cleanSide, sideEmpty, signFacesFront, type SignData } from '../signs';
 import { isSlabId, isStairsId, shapeMatIndex, SLAB2, isGate, isWoodFence, GATE_OPEN, NB, isLogLike, AXIS_X, AXIS_Z, strippedOf, STRIPPED_LOG_BASE, WOOD_BASE, STRIPPED_WOOD_BASE, LOG_VALUES } from '../blocks';
-import { FRAME_EYE, CHORUS_DEAD, isFluid, CROPS, sp, SPECIES, speciesOf, tix, SB, isTrapdoor, isDoorBlock, TD_OPEN, TD_SPECIES_MIN, trapdoorMeta, ID_LIMIT, CB, DRIP_DOWN, SMALL_UPPER, DL_TILT_SHIFT, SHRIEK_ON, SHRIEK_SUMMON, isLantern, isCampfire, isSoulLight, LANTERN_HANGING, CAMPFIRE_LIT, ANCHOR_LIGHT, isSoulSand } from '../blocks';
+import { FRAME_EYE, CHORUS_DEAD, isFluid, CROPS, sp, SPECIES, speciesOf, tix, SB, isTrapdoor, isDoorBlock, TD_OPEN, TD_SPECIES_MIN, trapdoorMeta, ID_LIMIT, CB, DRIP_DOWN, SMALL_UPPER, DL_TILT_SHIFT, SHRIEK_ON, SHRIEK_SUMMON, isLantern, isCampfire, isSoulLight, LANTERN_HANGING, CAMPFIRE_LIT, ANCHOR_LIGHT, isSoulSand, isShulker } from '../blocks';
 import { isRail, railShape, railPowered, railHeight, railLine, RAIL_EXITS, shapeFor, reshapeNeighbor, neighborRails } from '../rails';
 import { CHUNK_SIZE, WORLD_HEIGHT, SEA_LEVEL, TICKS_PER_DAY, timeRate, DEFAULT_DAY_LENGTH, DEFAULT_NIGHT_LENGTH, REACH_CREATIVE, REACH_SURVIVAL, GameMode, Difficulty } from '../constants';
 import {
@@ -18,7 +18,7 @@ import {
 } from '../blocks';
 import { dyeId } from '../items';
 import { COLORS } from '../blocks';
-import { boatWood, isChestBoat, getItem, I, fuelSeconds, spearIndex, maxDurability, ITEM_BY_KEY, armorId, toolId } from '../items';
+import { boatWood, isChestBoat, getItem, I, fuelSeconds, spearIndex, maxDurability, ITEM_BY_KEY, armorId, toolId, isSpecial, BUCKET_CAP } from '../items';
 import { catOf, lvl, tableOffers, tableList, anvilResult, JavaRandom, ENCH, ENCHANTS, supports, compatible, enchantLabel, type TableOffer } from '../enchants';
 import {
   PlayerInv, ItemStack, InvOp, applyInvOp, emptyInv, giveItem, heldStack, damageHeld, consumeHeld,
@@ -743,7 +743,7 @@ export class WorldSim {
       if (!(nid === B.FURNACE || nid === B.FURNACE_LIT) || oid === B.CHEST) this.removeBlockEntity(x, y, z, true);
     }
     if ((oid === B.HOPPER || oid === B.DROPPER || oid === B.DISPENSER) && nid !== oid) this.removeBlockEntity(x, y, z, true);
-    if (oid === CB.SHULKER_BOX && nid !== oid) this.sealShulker(x, y, z);
+    if (isShulker(oid) && nid !== oid) this.sealShulker(x, y, z, oid);
     if (isCampfire(oid) && !isCampfire(nid)) this.removeBlockEntity(x, y, z, true);
     if (isSignId(oid) && !isSignId(nid)) this.dropSign(x, y, z);
     if (nid === B.SPAWNER && this.authoritative && !this.blockEntities.has(posKey(x, y, z))) {
@@ -1390,7 +1390,7 @@ export class WorldSim {
     let be = this.blockEntities.get(k);
     if (be) return be;
     const id = blockId(this.get(x, y, z));
-    if (id === B.CHEST || id === B.BARREL || id === CB.SHULKER_BOX) be = { type: 'chest', items: new Array(CHEST_SIZE).fill(null) };
+    if (id === B.CHEST || id === B.BARREL || isShulker(id)) be = { type: 'chest', items: new Array(CHEST_SIZE).fill(null) };
     else if (id === B.FURNACE || id === B.FURNACE_LIT || id === B.BLAST_FURNACE || id === B.SMOKER) be = { type: 'furnace', items: new Array(FURNACE_SIZE).fill(null), burn: 0, burnMax: 0, cook: 0, xp: 0 };
     else if (isCampfire(id)) be = { type: 'campfire', items: [null, null, null, null], cook: [0, 0, 0, 0] };
     else if (id === B.HOPPER) be = { type: 'chest', items: new Array(5).fill(null) };
@@ -1626,19 +1626,19 @@ export class WorldSim {
     return { x: ax + 0.5, y: ay + 1, z: az + 0.5 };
   }
 
-  private sealShulker(x: number, y: number, z: number): void {
+  private sealShulker(x: number, y: number, z: number, oid: number = CB.SHULKER_BOX): void {
     const be = this.blockEntities.get(posKey(x, y, z));
     const kept: (ItemStack | null)[] = [];
     const loose: ItemStack[] = [];
     for (const s of be?.items ?? []) {
-      if (s && (s.id === CB.SHULKER_BOX || s.box)) { loose.push(s); kept.push(null); } else kept.push(s ? cloneStack(s) : null);
+      if (s && (isShulker(s.id) || s.box)) { loose.push(s); kept.push(null); } else kept.push(s ? cloneStack(s) : null);
     }
     this.removeBlockEntity(x, y, z, false);
     if (!this.authoritative) return;
     for (const s of loose) this.spawnItem(x + 0.5, y + 0.5, z + 0.5, s);
     const full = kept.some((s) => s);
     if (!full && this.breaker?.mode === 'creative') return;
-    const item: ItemStack = { id: CB.SHULKER_BOX, count: 1 };
+    const item: ItemStack = { id: oid, count: 1 };
     if (full) { while (kept.length && !kept[kept.length - 1]) kept.pop(); item.box = kept; }
     this.spawnItem(x + 0.5, y + 0.5, z + 0.5, item);
   }
@@ -2655,9 +2655,10 @@ export class WorldSim {
       if (lvl(s, 'vanishing_curse') > 0) continue;
       this.spawnItem(p.x, p.y + 1, p.z, s, (this.rng.next() - 0.5) * 5, 4, (this.rng.next() - 0.5) * 5, 40);
     }
-    const keep = p.inv.selected;
+    const keep = p.inv.selected, ender = p.inv.ender;
     p.inv = emptyInv();
     p.inv.selected = keep;
+    if (ender) p.inv.ender = ender;
     p.xp = 0;
     this.emit({ e: 'inv', p });
     this.emit({ e: 'death', p, msg: text });
@@ -2700,7 +2701,7 @@ export class WorldSim {
     }
     return {
       inv: p.inv, container, containerKind: kind, creative: p.mode === 'creative', split,
-      sealed: kind === 'chest' && blockId(this.get(p.screen.x, p.screen.y, p.screen.z)) === CB.SHULKER_BOX,
+      sealed: kind === 'chest' && isShulker(blockId(this.get(p.screen.x, p.screen.y, p.screen.z))),
       drop: (s: ItemStack) => {
         const yaw = p.yaw;
         this.spawnItem(p.x, p.y + 1.3, p.z, s, -Math.sin(yaw) * 5, 2.5, -Math.cos(yaw) * 5, 30);
@@ -2746,7 +2747,7 @@ export class WorldSim {
 
   giveXp(p: SimPlayer, n: number): void {
     if (n <= 0) return;
-    const mend = [heldStack(p.inv), p.inv.off?.[0] ?? null, ...p.inv.armor].filter((s): s is ItemStack => !!s && lvl(s, 'mending') > 0 && (s.dmg ?? 0) > 0);
+    const mend = [heldStack(p.inv), p.inv.off?.[0] ?? null, ...p.inv.armor].filter((s): s is ItemStack => !!s && lvl(s, 'mending') > 0 && (s.dmg ?? 0) > 0 && !isSpecial(s.id));
     if (mend.length) {
       const s = mend[this.rng.int(mend.length)];
       const fix = Math.min(s.dmg!, n * 2);
@@ -3008,7 +3009,56 @@ export class WorldSim {
     p.dig = null;
     this.breakBlock(x, y, z, p);
     this.game?.onBroken(p.name, x, y, z, v);
+    if (stack && isSpecial(stack.id) && !(p.flags & MF.CROUCH) && this.authoritative) this.specialBreak(p, x, y, z, v, stack.id);
     return true;
+  }
+
+  private sideBreak(p: SimPlayer, x: number, y: number, z: number, ok: (v: number) => boolean): boolean {
+    const v = this.get(x, y, z), d = getBlock(v);
+    if (!blockId(v) || d.fluid || d.hardness < 0 || d.interactive || this.getBlockEntity(x, y, z) || !ok(v)) return false;
+    if (this.game && !this.game.canBreak(p, x, y, z, v)) return false;
+    if (this.crucible.locked(p, x, y, z)) return false;
+    this.breakBlock(x, y, z, p);
+    this.game?.onBroken(p.name, x, y, z, v);
+    return true;
+  }
+
+  private specialBreak(p: SimPlayer, x: number, y: number, z: number, v: number, held: number): void {
+    const still = () => heldStack(p.inv)?.id === held;
+    const d0 = getBlock(v);
+    if (held === I.AMETHYST_PICKAXE || held === I.AMETHYST_SHOVEL) {
+      const type = held === I.AMETHYST_PICKAXE ? 'pickaxe' : 'shovel';
+      if (d0.tool !== type) return;
+      const cp = Math.cos(p.pitch), fx = -Math.sin(p.yaw) * cp, fy = Math.sin(p.pitch), fz = -Math.cos(p.yaw) * cp;
+      const ax = Math.abs(fx), ay = Math.abs(fy), az = Math.abs(fz);
+      const plane: [number, number, number][] = [];
+      for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) {
+        if (!a && !b) continue;
+        plane.push(ay >= ax && ay >= az ? [a, 0, b] : ax >= az ? [0, a, b] : [a, b, 0]);
+      }
+      const stack = heldStack(p.inv);
+      for (const [dx, dy, dz] of plane) {
+        if (!still()) return;
+        this.sideBreak(p, x + dx, y + dy, z + dz, (n) => { const d = getBlock(n); return d.tool === type && d.hardness <= d0.hardness + 1.5 && canHarvest(n, stack); });
+      }
+      return;
+    }
+    if (held === I.AMETHYST_AXE) {
+      if (!/_(log|stem|wood|hyphae)$/.test(d0.key)) return;
+      const id0 = blockId(v), seen = new Set<string>([`${x},${y},${z}`]);
+      const queue: [number, number, number][] = [[x, y, z]];
+      let n = 0;
+      while (queue.length && n < 192 && still()) {
+        const [cx, cy, cz] = queue.shift()!;
+        for (let dx = -1; dx <= 1; dx++) for (let dy = -1; dy <= 1; dy++) for (let dz = -1; dz <= 1; dz++) {
+          const nx = cx + dx, ny = cy + dy, nz = cz + dz, k = `${nx},${ny},${nz}`;
+          if (seen.has(k) || ny < y) continue;
+          seen.add(k);
+          if (blockId(this.get(nx, ny, nz)) !== id0 || !still()) continue;
+          if (this.sideBreak(p, nx, ny, nz, () => true)) { n++; queue.push([nx, ny, nz]); }
+        }
+      }
+    }
   }
 
   breakBlock(x: number, y: number, z: number, p: SimPlayer | null): void {
@@ -3038,7 +3088,17 @@ export class WorldSim {
         if (broke) this.emit({ e: 'sound', s: 'tool.break', x: p.x, y: p.y + 1, z: p.z });
       }
       p.exh += 0.005;
-      this.spawnDrops(x, y, z, v, stack, false);
+      const crop = CROPS[id]?.max ?? (id === B.NETHER_WART ? 3 : -1);
+      if (stack?.id === I.AMETHYST_HOE && crop >= 0 && (blockMeta(v) & 7) >= crop && this.authoritative) {
+        const drops = this.blockDrops(v, stack, false);
+        const seed = drops.find((s) => getItem(s.id)?.places === id);
+        if (seed) {
+          seed.count--;
+          this.setBlock(x, y, z, makeBlock(id, 0), p.id);
+          this.emit({ e: 'sound', s: 'place.grass', x: x + 0.5, y: y + 0.5, z: z + 0.5 });
+        }
+        for (const s of drops) if (s.count > 0) this.spawnItem(x + 0.5, y + 0.4, z + 0.5, s);
+      } else this.spawnDrops(x, y, z, v, stack, false);
       const [a, b] = d.xp;
       if (b > 0 && canHarvest(v, stack)) this.giveXp(p, a + this.rng.int(b - a + 1));
     }
@@ -3091,7 +3151,7 @@ export class WorldSim {
       if (id === B.ANVIL) { this.openScreen(p, 'anvil', x, y, z); return true; }
       if (id === B.SMITHING_TABLE) { this.openScreen(p, 'smith', x, y, z); return true; }
       if (id === B.BARREL) { this.openScreen(p, 'chest', x, y, z); return true; }
-      if (id === CB.SHULKER_BOX) { if (isFullCube(this.get(x, y + 1, z))) return true; this.openScreen(p, 'chest', x, y, z); return true; }
+      if (isShulker(id)) { if (isFullCube(this.get(x, y + 1, z))) return true; this.openScreen(p, 'chest', x, y, z); return true; }
       if (isCampfire(id)) { if (this.useCampfire(p, x, y, z, v, stack)) return true; }
       if (id === CB.RESPAWN_ANCHOR) { if (this.useAnchor(p, x, y, z, v, stack)) return true; }
       if (id === CB.LODESTONE && stack?.id === I.COMPASS) return this.bindCompass(p, x, y, z, stack);
@@ -3376,6 +3436,7 @@ export class WorldSim {
 
   private useBucket(p: SimPlayer, x: number, y: number, z: number, nx: number, ny: number, nz: number, stack: ItemStack): boolean {
     const v = this.get(x, y, z);
+    if (stack.id === I.AMETHYST_BUCKET) return this.amethystBucket(p, x, y, z, nx, ny, nz, stack, v);
     if (blockId(v) === B.CAULDRON && !(p.flags & MF.CROUCH)) return this.bucketCauldron(p, x, y, z, v, stack);
     if (stack.id === I.BUCKET) {
       const id = blockId(v);
@@ -3409,6 +3470,35 @@ export class WorldSim {
       this.emit({ e: 'sound', s: 'bucket.empty', x: tx, y: ty, z: tz });
     }
     if (p.mode === 'survival') { p.inv.slots[p.inv.selected] = { id: I.BUCKET, count: 1 }; this.emit({ e: 'inv', p }); }
+    return true;
+  }
+
+  private amethystBucket(p: SimPlayer, x: number, y: number, z: number, nx: number, ny: number, nz: number, stack: ItemStack, v: number): boolean {
+    const have = stack.wt ?? 0;
+    if (blockId(v) === B.WATER && blockMeta(v) === 0 && have < BUCKET_CAP && !(p.flags & MF.CROUCH)) {
+      this.setBlock(x, y, z, 0, p.id);
+      stack.wt = have + 1;
+      this.emit({ e: 'sound', s: 'bucket.fill', x, y, z });
+      this.emit({ e: 'inv', p });
+      return true;
+    }
+    if (have <= 0) return false;
+    let tx = x, ty = y, tz = z;
+    if (!isReplaceable(v) || blockId(v) === B.WATER || blockId(v) === B.LAVA) { tx += nx; ty += ny; tz += nz; }
+    if (!this.inReach(p, tx, ty, tz) || this.crucible.locked(p, tx, ty, tz)) return false;
+    const tv = this.get(tx, ty, tz);
+    if (!isReplaceable(tv) || (blockId(tv) === B.WATER && blockMeta(tv) === 0)) { this.emit({ e: 'reject', p, x: tx, y: ty, z: tz }); return false; }
+    if (isNether(tx)) {
+      this.emit({ e: 'sound', s: 'fire.fizz', x: tx + 0.5, y: ty + 0.5, z: tz + 0.5 });
+      this.emit({ e: 'particles', k: 'smoke', x: tx + 0.5, y: ty + 0.5, z: tz + 0.5 });
+    } else {
+      if (blockId(tv) !== 0 && blockId(tv) !== B.WATER && blockId(tv) !== B.LAVA) this.spawnDrops(tx, ty, tz, tv, null, true);
+      this.setBlock(tx, ty, tz, B.WATER, p.id);
+      this.scheduleFluid(tx, ty, tz, 2);
+      this.emit({ e: 'sound', s: 'bucket.empty', x: tx, y: ty, z: tz });
+    }
+    if (p.mode === 'survival') { if (have - 1 > 0) stack.wt = have - 1; else delete stack.wt; }
+    this.emit({ e: 'inv', p });
     return true;
   }
 
@@ -3577,7 +3667,7 @@ export class WorldSim {
     }
     if (bid === B.OAK_DOOR && !td) this.setBlock(tx, ty + 1, tz, makeBlock(B.OAK_DOOR, doorMeta(look, true, false)), p.id);
     if (bid === CB.SMALL_DRIPLEAF) this.setBlock(tx, ty + 1, tz, makeBlock(CB.SMALL_DRIPLEAF, SMALL_UPPER), p.id);
-    if (bid === CB.SHULKER_BOX && stack.box && this.authoritative) {
+    if (isShulker(bid) && stack.box && this.authoritative) {
       const be = this.ensureBlockEntity(tx, ty, tz);
       if (be) for (let i = 0; i < be.items.length; i++) be.items[i] = cloneStack(stack.box[i] ?? null);
     }
@@ -4147,6 +4237,11 @@ export class WorldSim {
       this.emit({ e: 'sound', s: `mob.${e.type}.death`, x: e.x, y: e.y + 0.5, z: e.z });
       this.emit({ e: 'particles', k: 'smoke', x: e.x, y: e.y + e.h / 2, z: e.z });
       const killer = by ? this.players.get(by) : undefined;
+      const siphon = !!killer && heldStack(killer.inv)?.id === I.AMETHYST_SWORD;
+      const drop = (st: ItemStack) => {
+        if (siphon) { const left = giveItem(killer!.inv, st); this.emit({ e: 'inv', p: killer! }); if (left <= 0) return; st = { ...st, count: left }; }
+        this.spawnItem(e.x, e.y + 0.5, e.z, st);
+      };
       if (killer || e.fire > 0) {
         for (const dr of def.drops) {
           if (dr.chance !== undefined && !this.rng.chance(dr.chance)) continue;
@@ -4154,14 +4249,14 @@ export class WorldSim {
           const n = dr.min + this.rng.int(dr.max - dr.min + 1) + (loot > 0 ? this.rng.int(loot + 1) : 0);
           let item = dr.item;
           if (e.fire > 0) { if (item === I.RAW_PORK) item = I.COOKED_PORK; if (item === I.RAW_MUTTON) item = I.COOKED_MUTTON; if (item === I.RAW_POULTRY) item = I.COOKED_POULTRY; }
-          if (n > 0) this.spawnItem(e.x, e.y + 0.5, e.z, { id: item, count: n });
+          if (n > 0) drop({ id: item, count: n });
         }
       }
       if (e.rider) { const r = this.players.get(e.rider); if (r) this.dismount(r); }
       if (e.saddled) this.spawnItem(e.x, e.y + 0.5, e.z, { id: I.SADDLE, count: 1 });
       if (killer && killer.mode === 'survival') this.giveXp(killer, def.xp);
       const wpn = e.type === 'piglin' ? (e.wield === 1 ? I.CROSSBOW : toolId(3, 3)) : e.type === 'piglin_brute' ? toolId(3, 1) : e.type === 'cinderhusk' ? toolId(3, 3) : 0;
-      if (wpn && killer && this.rng.chance(0.085)) this.spawnItem(e.x, e.y + 0.5, e.z, { id: wpn, count: 1, dmg: Math.floor(this.rng.next() * maxDurability(wpn) * 0.8) });
+      if (wpn && killer && this.rng.chance(0.085)) drop({ id: wpn, count: 1, dmg: Math.floor(this.rng.next() * maxDurability(wpn) * 0.8) });
       if (e.type === 'emberslime' && (e.size ?? 1) > 1) {
         const n = 2 + this.rng.int(3), half = (e.size ?? 2) / 2;
         for (let i = 0; i < n; i++) { const c = this.spawnMob('emberslime', e.x + (this.rng.next() - 0.5) * half * 0.5, e.y + 0.5, e.z + (this.rng.next() - 0.5) * half * 0.5, half); c.target = e.target; c.persistent = e.persistent; }
@@ -5213,7 +5308,7 @@ export class WorldSim {
 
   private containerSlots(x: number, y: number, z: number): (ItemStack | null)[][] | null {
     const id = blockId(this.get(x, y, z));
-    if (id !== B.CHEST && id !== B.BARREL && id !== B.HOPPER && id !== B.DROPPER && id !== B.DISPENSER && id !== B.FURNACE && id !== B.FURNACE_LIT && id !== B.BLAST_FURNACE && id !== B.SMOKER && id !== CB.SHULKER_BOX) {
+    if (id !== B.CHEST && id !== B.BARREL && id !== B.HOPPER && id !== B.DROPPER && id !== B.DISPENSER && id !== B.FURNACE && id !== B.FURNACE_LIT && id !== B.BLAST_FURNACE && id !== B.SMOKER && !isShulker(id)) {
       if (isSolid(this.get(x, y, z))) return null;
       const c = this.cartAt(x, y, z);
       return c ? [this.cargo(c)!] : null;
@@ -5238,7 +5333,7 @@ export class WorldSim {
     const groups = this.containerSlots(x, y, z);
     if (!groups) return false;
     let slots: number[] | null = null;
-    if (id === CB.SHULKER_BOX && (s.id === CB.SHULKER_BOX || s.box)) return false;
+    if (isShulker(id) && (isShulker(s.id) || s.box)) return false;
     if (id === B.FURNACE || id === B.FURNACE_LIT) {
       if (from === 2) slots = [0];
       else if (getItem(s.id)?.fuel) slots = [1];
@@ -7997,6 +8092,7 @@ export class WorldSim {
         if (!allowed) return need();
         const held = heldStack(p.inv);
         if (!held || !held.dmg) return 'Hold a damaged item to repair it.';
+        if (isSpecial(held.id)) return 'Special items cannot be repaired.';
         held.dmg = 0;
         this.emit({ e: 'inv', p });
         return 'Repaired.';
