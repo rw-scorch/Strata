@@ -27,6 +27,7 @@ const WP_RE = /\[Waypoint\] (.{1,24}) at (-?\d{1,8}) (-?\d{1,4}) (-?\d{1,8})/;
 const PALETTE: Record<number, number> = {
   [B.GRASS]: 0x6aa84f, [B.DIRT]: 0x8a6142, [B.STONE]: 0x808080, [B.COBBLESTONE]: 0x7a7a7a, [B.SAND]: 0xdccf9a, [B.GRAVEL]: 0x8e8580,
   [B.CLAY]: 0xa3a8b8, [B.SNOW]: 0xf4f8ff, [B.SNOWY_GRASS]: 0xeef4fa, [B.ICE]: 0x9cc0ff, [B.WATER]: 0x3f6fd8, [B.LAVA]: 0xe0601c,
+  1249: 0xbc5617, 1250: 0xd68528, 1251: 0x992c27, 1255: 0xa8703c,
   [B.OAK_LEAVES]: 0x3f8f2f, [B.BIRCH_LEAVES]: 0x6a9a3a, [B.SPRUCE_LEAVES]: 0x3a6040, [B.JUNGLE_LEAVES]: 0x2f9a20,
   [B.OAK_LOG]: 0x6b5232, [B.BIRCH_LOG]: 0xd8d2c0, [B.SPRUCE_LOG]: 0x4a3420, [B.JUNGLE_LOG]: 0x5a4422,
   [B.SANDSTONE]: 0xd8c890, [B.CACTUS]: 0x3f8030, [B.MUD]: 0x4a3c3a, [B.FARMLAND]: 0x6a4422, [B.OBSIDIAN]: 0x1c1430,

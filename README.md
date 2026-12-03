@@ -345,6 +345,26 @@ WASD move · Space jump (double-tap to fly in Architect) · Shift crouch · Ctrl
   - 23 new slab and stair sets: granite, polished granite, diorite, polished diorite, andesite, polished andesite, cobbled deepslate, polished deepslate, deepslate brick, deepslate tile, red sandstone, smooth red sandstone, cut red sandstone, quartz, smooth quartz, prismarine, prismarine brick, dark prismarine, mud brick, red nether brick, crimson, warped and polished blackstone.
   - Everything has Java crafting recipes, and cracked and smooth versions are smelted. Prismarine shards and crystals are sold in the Rare shop until ocean monuments arrive. With a Minecraft pack, the new blocks use the pack's textures. Litematica schematics import the new fences, gates, walls, panes, slabs and stairs.
   - Protocol 37: older clients are asked to reload.
+- **v56 Amberglade (the dappled forest, poplar wood, better shadows and safer teleports):**
+  - Amberglade, a new autumn forest biome based on the Dappled Forest. It replaces part of the ordinary and birch forests, in newly explored terrain only. Existing chunks are untouched.
+  - Tall poplar trees with orange, yellow or red canopies, a few birches, and fallen poplar logs with stumps.
+  - Leaf litter on the ground, red shrubs, mushrooms, golden grass and falling leaves.
+  - Shelf mushrooms grow on the sides of trunks and fallen logs.
+  - Poplar wood: log, wood, stripped log and wood, planks, slab, stairs, fence and fence gate. Strip logs with an axe. Planks work in every planks recipe.
+  - Poplar saplings grow a poplar in a random autumn colour. Bone meal works on them.
+  - Leaf litter stacks up to four layers on one spot, and breaking it drops every layer.
+  - Shelf mushrooms only attach to logs. Bone meal makes one bigger, and it pops off if the log is removed.
+  - Shadows rebuilt. They no longer shimmer or crawl when you move or as the sun turns, have far less acne and peter-panning, use smoother filtering, and fade out at the edge of the shadow range. Swaying leaves now cast swaying shadows.
+  - Enhanced ambient occlusion rebuilt. It no longer darkens all flat ground or draws bands. It now shades corners and contact points, is blurred without bleeding across edges, and fades out in the distance.
+  - Weeping and twisting vines now use their real tip and body textures and grow over time.
+  - The Special items are now Netherite tools (Netherite Pickaxe, Axe, Shovel, Hoe and Sword). They look like netherite with the enchantment glint, and their tooltip shows the ability and that they can't be repaired. The Amethyst Bucket keeps its name.
+  - Elytra flight now looks right. Gliding players lie along their flight path, tilt with their dive, bank into turns, and stop running in mid-air.
+  - Fixes:
+    - Players no longer suffocate and die after teleporting before the destination has loaded. The server now treats unloaded terrain as open while it loads, starts loading the destination immediately, and lifts you out of any blocks once it arrives.
+    - Netherite tool and armour icons were invisible without a resource pack.
+    - Cherry logs (and any log whose pack uses one model per axis) showed their sideways texture with a Minecraft pack. Upright logs now use the upright model.
+    - Joining from the title screen's Strata SMP button now shows what it is doing while it fetches the world's pack and builds textures, and retries on its own if the server is slow.
+  - Protocol 45: players need v56 to join a v56 server, so everyone sees the same new terrain.
 - **v55 Amethyst Vault (Special items, shard income and a full-screen Shard Shop):**
   - The Shard Shop is now a full-screen menu with tabs for Caches, Capes, Trails, Titles and Get Shards, and the price buttons no longer overflow. Caches show a countdown to their next daily set of three random picks.
   - Special items, only on the official New Strata SMP, bought with Amethyst Shards from the new Special tab in /shop (or /special, which works even with the economy off). All come fully enchanted, show their name in purple, and cannot be repaired by anvil, crafting, mending or /repair (they can still be renamed):

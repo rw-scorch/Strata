@@ -350,6 +350,36 @@ function trapdoorTex(key: string, base: RGBA, metal = false): Px {
   return p;
 }
 
+function autumnLeaves(key: string, base: number, hi: number, lo: number): Px {
+  const p = new Px(), r = rngFor(key);
+  for (let y = 0; y < 16; y++) for (let x = 0; x < 16; x++) {
+    const v = r.next();
+    if (v < 0.14) continue;
+    p.set(x, y, v > 0.86 ? hex(hi) : v < 0.3 ? hex(lo) : shade(hex(base), 0.88 + r.next() * 0.24));
+  }
+  return p;
+}
+
+function litterSprite(key: string, gray: boolean): Px {
+  const p = new Px(), r = rngFor(key);
+  const pal = gray ? [hex(0xc8c8c8), hex(0x9a9a9a), hex(0xb0b0b0)] : [hex(0xb8662a), hex(0xd89a3a), hex(0x8f2e22)];
+  for (let i = 0; i < 22; i++) {
+    const cx = r.int(16), cy = r.int(16), c = pal[r.int(pal.length)], dir = r.int(2);
+    for (let k = -1; k <= 1; k++) p.set((cx + (dir ? k : 0) + 16) % 16, (cy + (dir ? 0 : k) + 16) % 16, c);
+    p.set((cx + 1) % 16, (cy + 1) % 16, shade(c, 0.8));
+  }
+  return p;
+}
+
+function bracket(key: string, big: boolean): Px {
+  const p = new Px(), r = rngFor(key);
+  for (let y = 0; y < 16; y++) for (let x = 0; x < 16; x++) {
+    const band = Math.floor((x + y * 0.5) / (big ? 3 : 2)) % 3;
+    p.set(x, y, shade(hex(band === 0 ? 0xd9a05a : band === 1 ? 0xb8783c : 0xe8c08a), 0.9 + r.next() * 0.18));
+  }
+  return p;
+}
+
 const TEX: Record<string, () => Px> = {
   oak_trapdoor: () => trapdoorTex('oak', hex(0xa8834d)),
   spruce_trapdoor: () => trapdoorTex('spruce', hex(0x6e5134)),
@@ -417,6 +447,20 @@ const TEX: Record<string, () => Px> = {
   stripped_mangrove_log_top: () => logTop('stripped_mangrove_top', shade(hex(0x7a3a33), 0.82), hex(0x7a3a33)),
   cherry_leaves: () => { const p = noise('cherryl', hex(0xf0a6c8), 0.12); for (let i = 0; i < 40; i++) { const x = (i * 7) % 16, y = (i * 11) % 16; p.set(x, y, i % 3 ? hex(0xf7c1da) : hex(0xd97fae)); } for (let i = 0; i < 18; i++) p.set((i * 5 + 3) % 16, (i * 9 + 1) % 16, [0, 0, 0, 0]); return p; },
   mangrove_leaves: () => leaves('mangrove_leaves'),
+  poplar_planks: () => planks('poplar', hex(0x958a80)),
+  poplar_log: () => logSide('poplar_log', hex(0x4f3c2a), hex(0x3a2c1e)),
+  poplar_log_top: () => logTop('poplar_top', hex(0x4f3c2a), hex(0x9a8a7c)),
+  stripped_poplar_log: () => strippedSide('stripped_poplar', hex(0xa4988b)),
+  stripped_poplar_log_top: () => logTop('stripped_poplar_top', shade(hex(0xa4988b), 0.82), hex(0xa4988b)),
+  orange_poplar_leaves: () => autumnLeaves('opl', 0xbc5617, 0xe88a2a, 0x8a3a10),
+  yellow_poplar_leaves: () => autumnLeaves('ypl', 0xd68528, 0xf2b844, 0x9a5a18),
+  red_poplar_leaves: () => autumnLeaves('rpl', 0x992c27, 0xc8483a, 0x6a1a18),
+  poplar_sapling: () => plant('psap', (p) => { stem(p, 7, 8, 15, hex(0x4f3c2a)); for (let y = 1; y < 9; y++) for (let x = 4; x < 12; x++) if ((x - 7.5) ** 2 / 9 + (y - 4.5) ** 2 / 14 < 1 && (x + 3 * y) % 4) p.set(x, y, (x + y) % 3 ? hex(0xbc5617) : hex(0xe88a2a)); }),
+  leaf_litter: () => litterSprite('litter', true),
+  red_shrub: () => plant('rshrub', (p, r) => { for (let y = 5; y < 16; y++) for (let x = 1; x < 15; x++) { const d = (x - 7.5) ** 2 / 44 + (y - 11) ** 2 / 30; if (d < 1 && r.next() > 0.22) p.set(x, y, r.next() > 0.7 ? hex(0xa8321e) : r.next() > 0.5 ? hex(0x6e1e14) : hex(0x88261a)); } stem(p, 7, 13, 15, hex(0x4a2a1a)); }),
+  shelf_mushroom_stage0: () => bracket('shelf0', false),
+  shelf_mushroom_stage1: () => bracket('shelf1', true),
+  shelf_mushroom_particle: () => bracket('shelfp', false),
   cherry_sapling: () => plant('csap', (p) => { stem(p, 7, 9, 15, hex(0x3a2230)); for (let y = 2; y < 9; y++) for (let x = 3; x < 13; x++) if ((x - 7.5) ** 2 + (y - 5) ** 2 < 14 && (x + 2 * y) % 3) p.set(x, y, hex(0xf0a6c8)); }),
   mangrove_propagule: () => plant('mprop', (p) => { stem(p, 7, 4, 13, hex(0x6f8f2c)); for (let y = 1; y < 5; y++) for (let x = 5; x < 11; x++) if ((x + y) % 2) p.set(x, y, hex(0x4f7a28)); p.set(7, 14, hex(0x7a5a2a)); }),
   tube_coral_block: () => speckle(noise('tcb', hex(0x3157d0), 0.1), 'tcb', [hex(0x2742a8), hex(0x4a74e8)], 40),
@@ -811,8 +855,23 @@ function cage(key: string, bar: RGBA, glow: RGBA | null): Px {
   TEX.nether_sprouts = () => stalk('nsp', hex(0x167a6a), hex(0x3ad4be), 9, 3);
   TEX.crimson_fungus = () => fungus('crf', hex(0xb81e1e), hex(0xf08a4a), hex(0xd8c8a0));
   TEX.warped_fungus = () => fungus('wrf', hex(0x16907e), hex(0xf08a2a), hex(0xd8c8a0));
-  TEX.weeping_vines = () => { const p = new Px(); const r = rngFor('wpv'); for (let i = 0; i < 4; i++) { let x = 3 + i * 3 + r.int(2); for (let y = 0; y < 16; y++) { if (r.next() < 0.2) x = Math.max(1, Math.min(14, x + (r.next() < 0.5 ? -1 : 1))); p.set(x, y, hex(y % 5 === 4 ? 0xe0503a : 0x9a1e1e)); if (y % 4 === 2) p.set(x + 1, y, hex(0xc02a24)); } } return p; };
-  TEX.twisting_vines = () => { const p = new Px(); const r = rngFor('twv'); for (let i = 0; i < 4; i++) { let x = 3 + i * 3 + r.int(2); for (let y = 0; y < 16; y++) { if (r.next() < 0.3) x = Math.max(1, Math.min(14, x + (r.next() < 0.5 ? -1 : 1))); p.set(x, y, hex(y % 5 === 0 ? 0x5ae8d0 : 0x148a7a)); if (y % 4 === 1) p.set(x - 1, y, hex(0x20a892)); } } return p; };
+  const vines = (seed: string, dark: number, mid: number, light: number, tip: boolean, up: boolean) => {
+    const p = new Px(); const r = rngFor(seed);
+    for (let i = 0; i < 4; i++) {
+      const x = 2 + i * 4 + r.int(2), len = tip ? 6 + r.int(8) : 16;
+      for (let k = 0; k < len; k++) {
+        const y = up ? 15 - k : k;
+        p.set(x, y, hex(k % 5 === 3 ? light : dark));
+        if (k % 4 === 1) p.set(x + (i % 2 ? -1 : 1), y, hex(mid));
+      }
+      if (tip) { const y = up ? 15 - len : len; if (y >= 0 && y < 16) p.set(x, y, hex(light)); }
+    }
+    return p;
+  };
+  TEX.weeping_vines = () => vines('wpv', 0x8a1a1a, 0xc02a24, 0xe0503a, true, false);
+  TEX.weeping_vines_plant = () => vines('wpvp', 0x8a1a1a, 0xc02a24, 0xe0503a, false, false);
+  TEX.twisting_vines = () => vines('twv', 0x127a6c, 0x20a892, 0x5ae8d0, true, true);
+  TEX.twisting_vines_plant = () => vines('twvp', 0x127a6c, 0x20a892, 0x5ae8d0, false, true);
   TEX.soul_fire_0 = () => { const p = new Px(); for (let x = 0; x < 16; x++) { const h = 6 + ((x * 37 + 11) % 9); for (let y = 15; y > 15 - h; y--) p.set(x, y, hex(15 - y < 3 ? 0xd0ffff : 15 - y < 7 ? 0x40e0f0 : 0x1890b0)); } return p; };
   TEX.crimson_nylium = () => nyliumTop('crn', 0x8a1616, 0xb8302a, 0x5a0c10);
   TEX.warped_nylium = () => nyliumTop('wrn', 0x167060, 0x2aa08a, 0x0c4a40);
@@ -1063,6 +1122,8 @@ function drawSprite(rows: string[], pal: Record<string, number>): Px {
 }
 
 const ITEM_MAP: Record<string, () => Px> = {
+  leaf_litter: () => litterSprite('litter_item', false),
+  shelf_mushroom: () => { const p = new Px(); for (let y = 4; y < 12; y++) for (let x = 1; x < 15; x++) { const d = (x - 7.5) ** 2 / 49 + (y - 8) ** 2 / (y < 8 ? 14 : 5); if (d < 1) p.set(x, y, y < 7 ? hex(0xe8c08a) : (x + y) % 3 ? hex(0xb8783c) : hex(0xd9a05a)); } for (let x = 5; x < 11; x++) p.set(x, 12, hex(0x8a5a2a)); return p; },
   shield: () => { const p = new Px(); const r = rngFor('shield'); for (let y = 1; y < 15; y++) { const w = y < 11 ? 5.5 : 5.5 - (y - 10) * 1.2; for (let x = 0; x < 16; x++) { const d = Math.abs(x - 7.5); if (d >= w) continue; const rim = d > w - 1.1 || y === 1 || y === 14; p.set(x, y, rim ? shade(hex(0x8a8a90), 0.85 + r.next() * 0.25) : shade(hex(x % 5 === 2 ? 0x7a5432 : 0x8f6a40), 0.85 + r.next() * 0.2)); } } for (let y = 5; y < 10; y++) p.set(7, y, hex(0x9a9aa2)); return p; },
   ender_eye: () => { const p = new Px(); for (let y = 3; y < 13; y++) for (let x = 3; x < 13; x++) { const d = Math.hypot(x - 7.5, y - 7.5); if (d < 4.8) p.set(x, y, Math.abs(x - 7.5) < 0.8 && d < 3.6 ? hex(0x0a1410) : d < 3.2 ? hex(0x5ad09a) : hex(0x1f6e4a)); } p.set(6, 5, hex(0xd8fff0)); return p; },
   end_crystal: () => { const p = new Px(); for (let i = 2; i < 14; i++) for (const k of [2, 13]) { p.set(i, k, hex(0xd8e8f0)); p.set(k, i, hex(0xd8e8f0)); } for (let y = 5; y < 11; y++) for (let x = 5; x < 11; x++) p.set(x, y, hex((x + y) % 2 ? 0xf080c0 : 0xd84aa0)); p.set(6, 6, hex(0xffd8f0)); return p; },
@@ -1242,12 +1303,12 @@ ITEM_MAP.glow_berries = () => drawSprite(['................', '........a.......'
 
 export function defaultItemTexture(key: string): Px | null {
   if (ITEM_MAP[key]) return ITEM_MAP[key]();
-  const tool = key.match(/^(wooden|stone|iron|golden|aetherite)_(pickaxe|axe|shovel|sword|hoe)$/);
+  const tool = key.match(/^(wooden|stone|iron|golden|aetherite|cinderite)_(pickaxe|axe|shovel|sword|hoe)$/);
   if (tool) {
     const [d, m, l] = MAT_PAL[tool[1]];
     return drawSprite(TOOL_SHAPES[tool[2]], { b: d, c: tool[1] === 'wooden' ? m : l, h: 0x4a3418, H: 0x8a6a3e });
   }
-  const armor = key.match(/^(leather|iron|gold|aetherite)_(helmet|chestplate|leggings|boots)$/);
+  const armor = key.match(/^(leather|iron|gold|aetherite|cinderite)_(helmet|chestplate|leggings|boots)$/);
   if (armor) {
     const [d, m] = MAT_PAL[armor[1]];
     const slot = ['helmet', 'chestplate', 'leggings', 'boots'].indexOf(armor[2]);

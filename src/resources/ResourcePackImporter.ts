@@ -356,7 +356,7 @@ export async function importPack(fileName: string, data: Uint8Array): Promise<Im
       if (bs.variants) {
         const keys = Object.keys(bs.variants);
         const want = n.state;
-        const k = want ? keys.find((x) => want.split(',').every((p) => x.split(',').includes(p))) ?? keys[0] : keys.includes('') ? '' : keys[0];
+        const k = want ? keys.find((x) => want.split(',').every((p) => x.split(',').includes(p))) ?? keys[0] : keys.includes('') ? '' : keys.find((x) => x.split(',').includes('axis=y')) ?? keys[0];
         v = bs.variants[k];
       } else if (bs.multipart?.length) v = bs.multipart[0].apply;
       if (Array.isArray(v)) v = v[0];

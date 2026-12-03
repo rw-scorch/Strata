@@ -337,6 +337,8 @@ export interface EntityView {
   dying: number;
   hurtT: number;
   swimT?: number;
+  glideT?: number;
+  glideRoll?: number;
   lightT: number;
   light: number;
   name?: string;
@@ -355,6 +357,8 @@ type Built = { obj: THREE.Group; parts: Map<string, THREE.Object3D>; mats: THREE
 const armGeoCache: { g?: THREE.BufferGeometry; s?: THREE.BufferGeometry } = {};
 
 export type LightProbe = (x: number, y: number, z: number) => number;
+
+const GLIDE_Q = new THREE.Quaternion(), GLIDE_Q2 = new THREE.Quaternion(), AXIS_X = new THREE.Vector3(1, 0, 0), AXIS_Y = new THREE.Vector3(0, 1, 0);
 
 export class EntityRenderer {
   readonly group = new THREE.Group();
@@ -1274,8 +1278,10 @@ export class EntityRenderer {
         if (v.swing > 0) v.swing = Math.max(0, v.swing - dt * 4);
         const aggressive = (v.flags & 16) !== 0;
         const mtype = v.kind === 'mob' ? MOB_BY_CODE[v.type]?.type ?? '' : 'player';
+        const gliding = v.kind === 'player' && (v.flags & 131072) !== 0;
+        v.glideT = gliding ? (v.glideT ?? 0) + dt * 20 : 0;
         if (v.spec && v.rig) {
-          animateVanilla(v.spec, v.rig, { ls: v.walk, amt: Math.min(1, speed / 5), age: v.age, pitch: v.kind === 'player' ? v.pitch : 0, aggressive, attack: v.swing > 0 ? 1 - v.swing : 0, crouch: v.kind === 'player' && (v.flags & 2) !== 0 && !v.swimT, type: mtype, swim: v.swimT ?? 0, crawl: (v.flags & 16384) !== 0 && (v.flags & 16) === 0, squish: v.squish, cold: (v.flags & 32) !== 0 && mtype === 'lavastrider', riding: v.kind === 'player' && !!(v.flags & 8192), ...this.holdState(v), ...(mtype === 'piglin' && (v.flags & 32) && aggressive ? { xbow: true } : {}), ...(mtype === 'shellward' ? { peek: this.shulkerPeek(v, dt) } : {}) });
+          animateVanilla(v.spec, v.rig, { ls: v.walk, amt: gliding ? 0 : Math.min(1, speed / 5), age: v.age, pitch: gliding ? Math.PI / 4 : v.kind === 'player' ? v.pitch : 0, aggressive, attack: v.swing > 0 ? 1 - v.swing : 0, crouch: v.kind === 'player' && (v.flags & 2) !== 0 && !v.swimT, type: mtype, swim: v.swimT ?? 0, crawl: (v.flags & 16384) !== 0 && (v.flags & 16) === 0, squish: v.squish, cold: (v.flags & 32) !== 0 && mtype === 'lavastrider', riding: v.kind === 'player' && !!(v.flags & 8192), ...this.holdState(v), ...(mtype === 'piglin' && (v.flags & 32) && aggressive ? { xbow: true } : {}), ...(mtype === 'shellward' ? { peek: this.shulkerPeek(v, dt) } : {}) });
           if (mtype === 'shellward') this.attachShulker(v);
         } else {
           this.animateSimple(v, amp, aggressive, mtype);
@@ -1286,7 +1292,8 @@ export class EntityRenderer {
           v.obj.rotation.order = 'YXZ';
           v.obj.rotation.x = -(v.swimT ?? 0) * Math.PI / 2;
           if (v.swimT) { v.obj.position.y += v.swimT * 0.35; v.obj.position.x += Math.sin(v.yaw) * 0.9 * v.swimT; v.obj.position.z += Math.cos(v.yaw) * 0.9 * v.swimT; }
-          const crouch = (v.flags & 2) !== 0 && !v.swimT;
+          if (v.glideT) this.glidePose(v, dt);
+          const crouch = (v.flags & 2) !== 0 && !v.swimT && !v.glideT;
           if (v.wings) this.animateWings(v, crouch);
           if (v.cape) {
             const sway = Math.min(1, speed / 5.5) * 0.9 + (crouch ? 0.4 : 0) + Math.sin(v.age * 2.2) * 0.03;
@@ -1466,6 +1473,27 @@ export class EntityRenderer {
     v.obj.rotation.order = 'YXZ';
     v.obj.rotation.x = rx; v.obj.rotation.z = rz;
     v.obj.position.y += 0.5;
+  }
+
+  private glidePose(v: EntityView, dt: number): void {
+    const t = v.glideT ?? 0, f1 = Math.min(1, (t * t) / 100);
+    let roll = 0;
+    const a = v.snaps[v.snaps.length - 1], b = v.snaps[v.snaps.length - 2];
+    if (a && b) {
+      const mx = a.x - b.x, mz = a.z - b.z, vx = -Math.sin(v.yaw), vz = -Math.cos(v.yaw), d0 = mx * mx + mz * mz;
+      if (d0 > 1e-6) {
+        const d2 = Math.max(-1, Math.min(1, (mx * vx + mz * vz) / Math.sqrt(d0)));
+        roll = Math.sign(mx * vz - mz * vx) * Math.acos(d2);
+        roll = Math.max(-1.2, Math.min(1.2, roll));
+      }
+    }
+    v.glideRoll = (v.glideRoll ?? 0) + (roll - (v.glideRoll ?? 0)) * Math.min(1, dt * 8);
+    const tilt = -f1 * (Math.PI / 2 - Math.max(-1.4, Math.min(1.4, v.pitch)));
+    const q = GLIDE_Q.setFromAxisAngle(AXIS_Y, v.yaw).multiply(GLIDE_Q2.setFromAxisAngle(AXIS_X, tilt)).multiply(GLIDE_Q2.setFromAxisAngle(AXIS_Y, v.glideRoll * f1));
+    v.obj.quaternion.copy(q);
+    const fwd = Math.sin(-tilt) * 0.9;
+    v.obj.position.x += Math.sin(v.yaw) * fwd; v.obj.position.z += Math.cos(v.yaw) * fwd;
+    v.obj.position.y += (1 - Math.cos(tilt)) * 0.3;
   }
 
   private animateWings(v: EntityView, crouch: boolean): void {

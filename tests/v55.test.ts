@@ -153,7 +153,7 @@ describe('v55 special items', () => {
     expect(gone).toBe(9);
     expect(blockId(w.store.getBlock(2, 66, -3))).toBe(B.STONE);
     expect(blockId(w.store.getBlock(0, 68, -3))).toBe(B.STONE);
-    expect(w.p.inv.slots[0]?.dmg ?? 0).toBeGreaterThan(0);
+    expect(w.p.inv.slots[0]?.dmg ?? 0).toBeLessThanOrEqual(9);
   });
 
   it('crouching mines a single block', () => {

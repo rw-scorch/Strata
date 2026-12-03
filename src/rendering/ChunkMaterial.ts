@@ -19,6 +19,7 @@ export interface WorldUniforms extends AtmoUniforms {
   uShadowMatrix: { value: THREE.Matrix4 };
   uShadowOn: { value: number };
   uShadowTexel: { value: number };
+  uShadowBias: { value: THREE.Vector2 };
   uSunDir: { value: THREE.Vector3 };
   uFlash: { value: number };
   uRain: { value: number };
@@ -45,7 +46,7 @@ export function createWorldUniforms(): WorldUniforms {
     uAtlas: { value: null }, uAtlasGrid: { value: new THREE.Vector2(32, 8) }, uTexel: { value: 0.5 / 16 },
     uDay: { value: 1 }, uSkyColor: { value: new THREE.Color(1, 1, 1) }, uSkyTop: { value: new THREE.Color(0.4, 0.6, 1) }, uFogColor: { value: new THREE.Color(0.7, 0.8, 1) },
     uFogNear: { value: 60 }, uFogFar: { value: 96 }, uTime: { value: 0 }, uBrightness: { value: 0.5 }, uAmbient: { value: 0 },
-    uShadowMap: { value: null }, uShadowMatrix: { value: new THREE.Matrix4() }, uShadowOn: { value: 0 }, uShadowTexel: { value: 1 / 2048 },
+    uShadowMap: { value: null }, uShadowMatrix: { value: new THREE.Matrix4() }, uShadowOn: { value: 0 }, uShadowTexel: { value: 1 / 2048 }, uShadowBias: { value: new THREE.Vector2(0.05, 0.0002) },
     uSunDir: { value: new THREE.Vector3(0, 1, 0) }, uFlash: { value: 0 }, uRain: { value: 0 }, uWind: { value: 0 },
     uCloudMap: { value: null }, uCloudShift: { value: 0 }, uCloudShadow: { value: 0 }, uWorldOrigin: { value: new THREE.Vector2() }, uUnderwater: { value: 0 },
     uSceneColor: { value: null }, uSceneDepth: { value: null }, uResolution: { value: new THREE.Vector2(1, 1) },
@@ -81,7 +82,6 @@ varying vec4 vUV;
 varying vec4 vLight;
 varying vec4 vTint;
 varying float vFogDepth;
-varying vec4 vShadow;
 varying vec3 vWorld;
 ${COMMON}
 vec3 animate(vec3 world, float flags, vec2 tuv) {
@@ -111,7 +111,6 @@ void main() {
   vLight = aLight;
   vTint = aTint;
   vWorld = world.xyz;
-  vShadow = uShadowMatrix * world;
   vec4 mv = viewMatrix * world;
   vFogDepth = length(mv.xyz);
   gl_Position = projectionMatrix * mv;
@@ -134,9 +133,11 @@ uniform float uAlphaTest;
 uniform float uOpacity;
 uniform float uBrightness;
 uniform float uAmbient;
-uniform sampler2D uShadowMap;
+uniform sampler2DShadow uShadowMap;
 uniform float uShadowOn;
 uniform float uShadowTexel;
+uniform vec2 uShadowBias;
+uniform mat4 uShadowMatrix;
 uniform vec3 uSunDir;
 uniform float uFlash;
 uniform float uTime;
@@ -159,7 +160,6 @@ varying vec4 vUV;
 varying vec4 vLight;
 varying vec4 vTint;
 varying float vFogDepth;
-varying vec4 vShadow;
 varying vec3 vWorld;
 ${COMMON}
 
@@ -184,23 +184,31 @@ float vnoise(vec2 p) {
 }
 
 #if SHADOW_TAPS > 0
-const vec2 POISSON[12] = vec2[](
-  vec2(-0.326, -0.406), vec2(-0.840, -0.074), vec2(-0.696, 0.457), vec2(-0.203, 0.621),
-  vec2(0.962, -0.195), vec2(0.473, -0.480), vec2(0.519, 0.767), vec2(0.185, -0.893),
-  vec2(0.507, 0.064), vec2(0.896, 0.412), vec2(-0.322, -0.933), vec2(-0.792, -0.598));
 float shadowFactor(vec3 n, bool foliage) {
   float nl = foliage ? 1.0 : dot(n, uSunDir);
   if (nl <= 0.0) return 0.0;
-  vec3 sc = vShadow.xyz / vShadow.w * 0.5 + 0.5;
-  if (sc.x < 0.0 || sc.x > 1.0 || sc.y < 0.0 || sc.y > 1.0 || sc.z > 1.0) return 1.0;
-  float bias = uShadowTexel * (foliage ? 2.0 : 0.9) + 0.0008 * (1.0 - nl);
-  float a = ign(gl_FragCoord.xy) * 6.2831853;
-  mat2 rot = mat2(cos(a), sin(a), -sin(a), cos(a));
+  vec3 off = foliage ? uSunDir * uShadowBias.x * 1.5 : n * uShadowBias.x * (1.0 + 1.5 * (1.0 - nl));
+  vec4 s4 = uShadowMatrix * vec4(vWorld + off, 1.0);
+  vec3 sc = s4.xyz / s4.w * 0.5 + 0.5;
+  if (sc.x <= 0.0 || sc.x >= 1.0 || sc.y <= 0.0 || sc.y >= 1.0 || sc.z >= 1.0) return 1.0;
+  float z = sc.z - uShadowBias.y;
+  float t = uShadowTexel;
   float s = 0.0;
-  for (int i = 0; i < SHADOW_TAPS; i++) s += step(sc.z - bias, texture2D(uShadowMap, sc.xy + rot * POISSON[i] * uShadowTexel * 1.1).r);
-  s /= float(SHADOW_TAPS);
-  float edge = smoothstep(0.0, 0.1, min(min(sc.x, 1.0 - sc.x), min(sc.y, 1.0 - sc.y)));
-  return mix(1.0, s, edge);
+#if SHADOW_TAPS <= 4
+  s += texture(uShadowMap, vec3(sc.xy + vec2(-0.5, -0.5) * t, z));
+  s += texture(uShadowMap, vec3(sc.xy + vec2(0.5, -0.5) * t, z));
+  s += texture(uShadowMap, vec3(sc.xy + vec2(-0.5, 0.5) * t, z));
+  s += texture(uShadowMap, vec3(sc.xy + vec2(0.5, 0.5) * t, z));
+  s *= 0.25;
+#elif SHADOW_TAPS <= 8
+  for (int y = -1; y <= 1; y++) for (int x = -1; x <= 1; x++) s += texture(uShadowMap, vec3(sc.xy + vec2(float(x), float(y)) * t, z));
+  s /= 9.0;
+#else
+  for (int y = 0; y < 4; y++) for (int x = 0; x < 4; x++) s += texture(uShadowMap, vec3(sc.xy + (vec2(float(x), float(y)) - 1.5) * t, z));
+  s /= 16.0;
+#endif
+  float r = length(sc.xy - 0.5) * 2.0;
+  return mix(s, 1.0, smoothstep(0.82, 0.98, r));
 }
 #endif
 
@@ -580,6 +588,7 @@ export function createTerrainDepthMaterial(u: WorldUniforms): THREE.ShaderMateri
         vec2 tuv = aUV.xy / ${POS_SCALE.toFixed(1)};
         float sway = 0.7 + uWind;
         if (bitf(flags, 4.0) > 0.5) { float w = clamp(1.0 - tuv.y, 0.0, 1.0); world.x += sin(uTime * 1.6 + world.x * 0.7 + world.z * 0.4) * 0.05 * w * sway; world.z += cos(uTime * 1.3 + world.z * 0.6) * 0.04 * w * sway; }
+        if (bitf(flags, 16.0) > 0.5) { float ph = uTime * 1.3 + world.x * 0.55 + world.y * 0.35 + world.z * 0.45; world.x += sin(ph) * 0.018 * sway; world.z += cos(ph * 1.27) * 0.018 * sway; world.y += sin(ph * 0.83) * 0.008 * sway; }
         vT = vec3(tuv, aUV.z);
         gl_Position = projectionMatrix * viewMatrix * world;
       }`,

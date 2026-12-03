@@ -1,18 +1,18 @@
 import { CHUNK_SIZE, WORLD_HEIGHT, SEA_LEVEL, CHUNK_VOLUME } from '../constants';
 import { Simplex, smoothstep, lerp } from '../noise';
 import { Rng, hash2, hash3, hashFloat2, mix32 } from '../rng';
-import { B, CB, makeBlock, X, XV, sp, SPECIES, terracottaId, bid, VINE_BODY, DL_TILT_SHIFT, SMALL_UPPER, DRIP_DOWN, SHRIEK_SUMMON, FACING_DIRS, deepslateOreOf } from '../blocks';
+import { B, CB, makeBlock, X, XV, sp, SPECIES, terracottaId, bid, VINE_BODY, DL_TILT_SHIFT, SMALL_UPPER, DRIP_DOWN, SHRIEK_SUMMON, FACING_DIRS, deepslateOreOf, PB, POPLAR_LEAVES, AXIS_X, AXIS_Z } from '../blocks';
 import { I, toolId } from '../items';
 import { BIOMES, Biome, BiomeId, biome } from './biomes';
 import type { ItemStack } from '../inventory';
 import { ArenaKind, arenaLayout, generateArenaChunk } from '../labs/minigames/arena';
 import { VillagePlan, VILLAGE_REGION, planVillage, stampVillage } from './village';
-import { GEN_LEVEL, LANDFORM_LEVEL, RIVER_LEVEL, BIOME_LEVEL, BIOME2_LEVEL, CAVE_LEVEL, STRUCT_LEVEL, DEEP_LEVEL, DEEPSLATE_TOP, DEEPSLATE_SOLID } from './genLevel';
+import { GEN_LEVEL, LANDFORM_LEVEL, RIVER_LEVEL, BIOME_LEVEL, BIOME2_LEVEL, CAVE_LEVEL, STRUCT_LEVEL, DEEP_LEVEL, DEEPSLATE_TOP, DEEPSLATE_SOLID, DAPPLED_LEVEL } from './genLevel';
 import { NetherGen, type NetherBiome } from './nether';
 import { isNether, isEnd, END_X } from '../dimension';
 import { EndGen } from './end';
 import { PortalPlan, PORTAL_GRID, planRuinedPortal, stampRuinedPortal } from './ruinedPortal';
-import { TreeSet, megaJungle, megaSpruce, jungleVines, hangingVines, acacia, darkOak, cherry, mangrove, hugeMushroom, iceSpike } from './trees';
+import { TreeSet, megaJungle, megaSpruce, jungleVines, hangingVines, acacia, darkOak, cherry, mangrove, hugeMushroom, iceSpike, poplar, shelfMushroom } from './trees';
 import { StructurePlan, STRONGHOLD_REGION, TRIAL_REGION, planStronghold, planTrial, stampStructure } from './structures';
 import { LandmarkKind, LandmarkPlan, LANDMARKS, LANDMARK_KINDS, SURFACE_LANDMARKS, planLandmark, stampLandmark, landmarkTouches } from './landmarks';
 
@@ -484,6 +484,7 @@ export class WorldGenerator {
     else id = 'plains';
     if (this.lv >= BIOME_LEVEL) id = this.refineBiome(id, x, z, temp, humid, height);
     if (this.lv >= BIOME2_LEVEL) id = this.refineBiome2(id, x, z, temp, height);
+    if (this.lv >= DAPPLED_LEVEL && (id === 'forest' || id === 'birch_forest') && this.nVariety.fbm2(x / (340 * this.ck) - 610, z / (340 * this.ck) + 275, 2) > 0.16) id = 'dappled_forest';
 
     return { height, biome: biome(id), temp, humid, mountain: mw, river: riverW };
   }
@@ -900,7 +901,7 @@ export class WorldGenerator {
 
   private treeAt(wx: number, wz: number, col: Column): { kind: number; height: number } | null {
     const b = col.biome.id;
-    const cell = b === 'jungle' ? 4 : b === 'forest' || b === 'birch_forest' || b === 'taiga' || b === 'dark_forest' || b === 'old_growth_taiga' ? 4 : b === 'savanna' || b === 'cherry_grove' ? 7 : b === 'mangrove_swamp' ? 5 : b === 'mushroom_fields' || b === 'ice_spikes' ? 9 : 6;
+    const cell = b === 'jungle' ? 4 : b === 'forest' || b === 'birch_forest' || b === 'taiga' || b === 'dark_forest' || b === 'old_growth_taiga' ? 4 : b === 'savanna' || b === 'cherry_grove' ? 7 : b === 'mangrove_swamp' || b === 'dappled_forest' ? 5 : b === 'mushroom_fields' || b === 'ice_spikes' ? 9 : 6;
     const gx = Math.floor(wx / cell), gz = Math.floor(wz / cell);
     const hh = hash2(gx, gz, this.seed ^ 0x7ee5);
     const jx = gx * cell + (hh % cell), jz = gz * cell + ((hh >>> 8) % cell);
@@ -909,7 +910,7 @@ export class WorldGenerator {
       forest: 0.8, birch_forest: 0.8, taiga: 0.7, jungle: 0.95, plains: 0.07, swamp: 0.45, mountains: 0.12,
       snowy_tundra: 0.05, snowy_mountains: 0.04, island: 0.25, river: 0, beach: 0,
       savanna: 0.16, badlands: 0, dark_forest: 0.9, meadow: 0.05, old_growth_taiga: 0.85,
-      cherry_grove: 0.5, mangrove_swamp: 0.75, mushroom_fields: 0.08, ice_spikes: 0.3, warm_ocean: 0,
+      cherry_grove: 0.5, mangrove_swamp: 0.75, mushroom_fields: 0.08, ice_spikes: 0.3, warm_ocean: 0, dappled_forest: 0.8,
     };
     const p = density[b] ?? 0;
     const roll = ((hh >>> 16) & 0xffff) / 65536;
@@ -931,9 +932,10 @@ export class WorldGenerator {
     else if (b === 'mangrove_swamp') kind = 11;
     else if (b === 'mushroom_fields') kind = 12;
     else if (b === 'ice_spikes') kind = 13;
+    else if (b === 'dappled_forest') kind = (r2 & 15) === 0 ? 15 : (r2 & 15) < 3 ? 1 : 14;
     if (b === 'jungle' && this.lv >= BIOME_LEVEL && kind !== 6 && ((r2 >>> 4) & 7) === 2) kind = 6;
-    const base = [4, 5, 6, 9, 1, 4, 14, 16, 5, 6, 5, 5, 5, 6][kind];
-    const varr = [3, 3, 4, 6, 1, 2, 10, 9, 3, 3, 3, 4, 3, 9][kind];
+    const base = [4, 5, 6, 9, 1, 4, 14, 16, 5, 6, 5, 5, 5, 6, 8, 4][kind];
+    const varr = [3, 3, 4, 6, 1, 2, 10, 9, 3, 3, 3, 4, 3, 9, 4, 3][kind];
     let height = base + ((r2 >>> 8) % varr);
     if (kind === 13 && ((r2 >>> 20) & 15) === 0) height = 18 + ((r2 >>> 12) & 15);
     return { kind, height };
@@ -959,6 +961,8 @@ export class WorldGenerator {
             const rnd = (n: number) => { hs = Math.imul(hs ^ (hs >>> 15), 0x2c1b3c6d) ^ 0x297a2d39; return ((hs >>> 8) & 0xffff) % n; };
             const tset: TreeSet = (x, y, z, v, isLeaf) => { if (isLeaf) leaf(x, y, z, v); else set(x, y, z, v); };
             if (t.kind === 13) { iceSpike(tset, lx, y0, lz, t.height, rnd); continue; }
+            if (t.kind === 14) { poplar(tset, lx, y0, lz, t.height, rnd, makeBlock(POPLAR_LEAVES[rnd(3)])); continue; }
+            if (t.kind === 15) { if (this.column(wx, wz).height === col.height) this.fallenLog(tset, wx, wz, lx, y0, lz, t.height, rnd); continue; }
             if (t.kind === 12) { hugeMushroom(tset, lx, y0, lz, t.height, (hr & 1) === 0); continue; }
             if (t.kind === 10) { cherry(tset, lx, y0, lz, t.height, rnd); continue; }
             if (t.kind === 11) { const ys = Math.max(y0, SEA_LEVEL + 1); mangrove(tset, lx, ys - 2, lz, t.height, rnd, ys - 2 - y0); continue; }
@@ -1222,6 +1226,15 @@ export class WorldGenerator {
         if (r < 0.22) set(x, y + 1, z, B.TALL_GRASS);
         else if (r < 0.26) set(x, y + 1, z, rng.chance(0.6) ? B.PINK_TULIP : B.ALLIUM);
         return true;
+      case 'dappled_forest': {
+        if (!grassy) return true;
+        const patch = this.nVariety.noise2((x + this.bcx * S) / 9 + 37, (z + this.bcz * S) / 9 - 11) * 0.5 + 0.5;
+        if (r < patch * 0.55) set(x, y + 1, z, makeBlock(PB.LEAF_LITTER, rng.int(4) | (rng.int(4) << 2)));
+        else if (r < patch * 0.55 + 0.16) set(x, y + 1, z, rng.chance(0.25) ? B.FERN : B.TALL_GRASS);
+        else if (r < patch * 0.55 + 0.19) set(x, y + 1, z, makeBlock(PB.RED_SHRUB));
+        else if (r < patch * 0.55 + 0.2) set(x, y + 1, z, rng.chance(0.5) ? B.BROWN_MUSHROOM : B.RED_MUSHROOM);
+        return true;
+      }
       case 'mangrove_swamp':
         if (ground === B.GRASS && r < 0.2) set(x, y + 1, z, B.TALL_GRASS);
         return true;
@@ -1238,6 +1251,22 @@ export class WorldGenerator {
       default:
         return false;
     }
+  }
+
+  private fallenLog(set: TreeSet, wx: number, wz: number, lx: number, y0: number, lz: number, len: number, rnd: (n: number) => number): void {
+    const alongX = rnd(2) === 0, a0 = -1 - rnd(2), a1 = a0 + len - 1, side = rnd(2) ? 2 : -2;
+    const h = y0 - 1;
+    const at = (a: number, b: number) => (alongX ? [a, b] : [b, a]);
+    for (let a = a0; a <= a1; a++) { const [ox, oz] = at(a, 0); const c = this.column(wx + ox, wz + oz); if (c.height !== h || (c.water !== undefined && c.water > h)) return; }
+    const [sx, sz] = at(a0 + 1, side);
+    const sc = this.column(wx + sx, wz + sz);
+    const stump = sc.height === h && !(sc.water !== undefined && sc.water > h);
+    for (let a = a0; a <= a1; a++) {
+      const [ox, oz] = at(a, 0);
+      set(lx + ox, y0, lz + oz, makeBlock(PB.POPLAR_LOG, alongX ? AXIS_X : AXIS_Z), true);
+      if (rnd(5) === 0) { const s2 = rnd(2) ? 1 : -1; set(lx + ox + (alongX ? 0 : s2), y0, lz + oz + (alongX ? s2 : 0), makeBlock(PB.SHELF_MUSHROOM, alongX ? (s2 > 0 ? 0 : 2) : (s2 > 0 ? 3 : 1)), true); }
+    }
+    if (stump) { set(lx + sx, y0, lz + sz, makeBlock(PB.POPLAR_LOG), true); shelfMushroom(set, lx + sx, y0, lz + sz, rnd, 4); }
   }
 
   private placeBoulders(cx: number, cz: number, cols: Column[], set: (x: number, y: number, z: number, v: number) => void): void {

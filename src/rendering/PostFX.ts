@@ -134,6 +134,8 @@ export class PostFX {
   private mBloomUp: THREE.ShaderMaterial;
   private mRays: THREE.ShaderMaterial;
   private mAO: THREE.ShaderMaterial;
+  private mAOBlur: THREE.ShaderMaterial;
+  private aoBlurRT: THREE.WebGLRenderTarget;
   private mExp: THREE.ShaderMaterial;
   private mComp: THREE.ShaderMaterial;
   private mFinal: THREE.ShaderMaterial;
@@ -157,7 +159,8 @@ export class PostFX {
     this.halfRT = rt(1, 1, { generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter });
     for (let i = 0; i < 5; i++) { this.down.push(rt(1, 1)); this.up.push(rt(1, 1)); }
     this.raysRT = rt(1, 1);
-    this.aoRT = rt(1, 1, { type: THREE.UnsignedByteType });
+    this.aoRT = rt(1, 1, { type: this.hdr ? THREE.HalfFloatType : THREE.UnsignedByteType, minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter });
+    this.aoBlurRT = rt(1, 1, { type: this.hdr ? THREE.HalfFloatType : THREE.UnsignedByteType, minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter });
     this.cloudRT = rt(1, 1, { type: THREE.HalfFloatType });
     this.cloudHist = rt(1, 1, { type: THREE.HalfFloatType });
     this.lodRT = rt(1, 1, { type: THREE.HalfFloatType, minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter });
@@ -192,13 +195,40 @@ export class PostFX {
         for (int i = 0; i < 28; i++) { vec2 q = p; float sky = step(0.99999, texture2D(uDepth, clamp(q, 0.0, 1.0)).r);
           vec2 dd = (q - uSun) * vec2(uAspect, 1.0); acc += sky * w * exp(-dot(dd, dd) * 6.0); w *= 0.965; p += d; }
         gl_FragColor = vec4(uColor * acc / 28.0 * uStrength, 1.0); }`, { uDepth: { value: null }, uSun: { value: new THREE.Vector2() }, uColor: { value: new THREE.Color() }, uStrength: { value: 0 }, uAspect: { value: 1 } });
-    this.mAO = pass(`${LIN} uniform sampler2D uDepth; uniform vec2 uTexel; uniform float uProjScale; varying vec2 vUv;
+    this.mAO = pass(`${LIN} uniform sampler2D uDepth; uniform vec2 uDTexel; uniform vec2 uTanHalf; uniform float uProjScale; varying vec2 vUv;
       float ign(vec2 p){ return fract(52.9829189 * fract(dot(p, vec2(0.06711056, 0.00583715)))); }
-      void main(){ float d0 = texture2D(uDepth, vUv).r; if (d0 >= 0.99999) { gl_FragColor = vec4(1.0); return; }
-        float z0 = linZ(d0); float r = clamp(uProjScale * 0.6 / z0, 2.0, 40.0); float a0 = ign(gl_FragCoord.xy) * 6.2831; float occ = 0.0;
-        for (int i = 0; i < 10; i++) { float t = (float(i) + 0.5) / 10.0; float a = a0 + float(i) * 2.39996; vec2 o = vec2(cos(a), sin(a)) * r * t * uTexel;
-          float z = linZ(texture2D(uDepth, vUv + o).r); float dz = z0 - z; occ += step(0.04, dz) * smoothstep(1.2, 0.3, dz); }
-        gl_FragColor = vec4(vec3(1.0 - occ / 10.0 * 0.85), 1.0); }`, { uDepth: { value: null }, uTexel: texel(), uProjScale: { value: 500 }, uNear: { value: 0.08 }, uFar: { value: 1000 } });
+      vec3 vpos(vec2 uv){ uv = (floor(uv / uDTexel) + 0.5) * uDTexel; float z = linZ(texture2D(uDepth, uv).r); return vec3((uv * 2.0 - 1.0) * uTanHalf * z, -z); }
+      void main(){
+        vec2 uv0 = (floor(vUv / uDTexel) + 0.5) * uDTexel;
+        float d0 = texture2D(uDepth, uv0).r;
+        if (d0 >= 0.99999) { gl_FragColor = vec4(1.0, 1e4, 0.0, 1.0); return; }
+        vec3 p = vpos(uv0);
+        vec3 l = vpos(uv0 - vec2(uDTexel.x, 0.0)) , r = vpos(uv0 + vec2(uDTexel.x, 0.0));
+        vec3 dn = vpos(uv0 - vec2(0.0, uDTexel.y)), up = vpos(uv0 + vec2(0.0, uDTexel.y));
+        vec3 dx = abs(r.z - p.z) < abs(p.z - l.z) ? r - p : p - l;
+        vec3 dy = abs(up.z - p.z) < abs(p.z - dn.z) ? up - p : p - dn;
+        vec3 n = normalize(cross(dx, dy));
+        float z0 = -p.z, R = 0.85;
+        float rad = clamp(uProjScale * R / z0, 3.0, 48.0);
+        float a0 = ign(gl_FragCoord.xy) * 6.2831853, occ = 0.0;
+        for (int i = 0; i < 12; i++) {
+          float t = (float(i) + 0.5) / 12.0;
+          float a = a0 + float(i) * 2.39996;
+          vec2 o = vec2(cos(a), sin(a)) * rad * sqrt(t) * uDTexel;
+          vec3 v = vpos(uv0 + o) - p;
+          float dd = dot(v, v);
+          float h = max(0.0, dot(v, n) - 0.02 * z0) * inversesqrt(dd + 1e-4);
+          occ += h * (1.0 - smoothstep(R * R, R * R * 4.0, dd));
+        }
+        float ao = clamp(1.0 - occ / 12.0 * 1.6, 0.0, 1.0);
+        gl_FragColor = vec4(ao, z0, 0.0, 1.0); }`, { uDepth: { value: null }, uDTexel: texel(), uTanHalf: { value: new THREE.Vector2(1, 1) }, uProjScale: { value: 500 }, uNear: { value: 0.08 }, uFar: { value: 1000 } });
+    this.mAOBlur = pass(`uniform sampler2D uSrc; uniform vec2 uStep; varying vec2 vUv;
+      void main(){ vec2 c = texture2D(uSrc, vUv).rg; float sum = c.r * 0.4, w = 0.4;
+        for (int i = 1; i <= 2; i++) for (int s = -1; s <= 1; s += 2) {
+          vec2 t = texture2D(uSrc, vUv + uStep * float(i * s)).rg;
+          float k = (i == 1 ? 0.24 : 0.06) * exp(-abs(t.g - c.g) / (0.04 * c.g + 0.08));
+          sum += t.r * k; w += k; }
+        gl_FragColor = vec4(sum / w, c.g, 0.0, 1.0); }`, { uSrc: { value: null }, uStep: texel() });
     this.mExp = pass(`uniform sampler2D uSrc; uniform sampler2D uPrev; uniform float uRate; varying vec2 vUv;
       void main(){ float l = 0.0;
         for (int y = 0; y < 4; y++) for (int x = 0; x < 4; x++) { vec3 c = textureLod(uSrc, vec2(0.125 + float(x) * 0.25, 0.125 + float(y) * 0.25), 4.0).rgb; l += log(max(dot(c, vec3(0.2126, 0.7152, 0.0722)), 0.004)); }
@@ -339,8 +369,15 @@ export class PostFX {
           if (coc > 0.02) col = mix(col, textureLod(uHalf, uv, coc * 2.5).rgb, smoothstep(0.0, 0.6, coc));
         }
         if (uAOOn > 0.5 && !sky) {
-          float a = texture2D(uAO, uv).r * 0.4 + (texture2D(uAO, uv + vec2(uTexel.x * 2.0, 0.0)).r + texture2D(uAO, uv - vec2(uTexel.x * 2.0, 0.0)).r + texture2D(uAO, uv + vec2(0.0, uTexel.y * 2.0)).r + texture2D(uAO, uv - vec2(0.0, uTexel.y * 2.0)).r) * 0.15;
-          col *= mix(a, 1.0, smoothstep(40.0, 90.0, vz));
+          float a = 0.0, aw = 0.0;
+          for (int j = 0; j < 4; j++) {
+            vec2 o = vec2(j == 0 || j == 2 ? -0.5 : 0.5, j < 2 ? -0.5 : 0.5) * uTexel;
+            vec2 t = texture2D(uAO, uv + o).rg;
+            float k = 1.0 / (0.02 + abs(t.g - vz) / max(vz, 1.0));
+            a += t.r * k; aw += k;
+          }
+          a = aw > 0.0 ? a / aw : 1.0;
+          col *= mix(a, 1.0, smoothstep(48.0, 96.0, vz));
         }
         if (!sky && uUnder < 0.5 && uLava < 0.5) col = atmoApply(col, wp, uCam);
         if (uCloudsOn > 0.5) {
@@ -426,6 +463,7 @@ export class PostFX {
     }
     this.raysRT.setSize(Math.max(1, w >> 2), Math.max(1, h >> 2));
     this.aoRT.setSize(hw, hh);
+    this.aoBlurRT.setSize(hw, hh);
     this.cloudRT.setSize(Math.max(1, Math.round(w / 2.5)), Math.max(1, Math.round(h / 2.5)));
     this.cloudHist.setSize(this.cloudRT.width, this.cloudRT.height);
     this.lodRT.setSize(this.cloudRT.width, this.cloudRT.height);
@@ -508,10 +546,19 @@ export class PostFX {
     } else comp.uRaysOn.value = 0;
     if (c.ssao) {
       const u = this.mAO.uniforms;
-      u.uDepth.value = depth; u.uTexel.value.set(1 / this.aoRT.width, 1 / this.aoRT.height);
-      u.uProjScale.value = this.aoRT.height / (2 * Math.tan((cam.fov * Math.PI) / 360));
+      const th = Math.tan((cam.fov * Math.PI) / 360);
+      u.uDepth.value = depth; u.uDTexel.value.set(1 / this.sceneRT.width, 1 / this.sceneRT.height);
+      u.uTanHalf.value.set(th * cam.aspect, th);
+      u.uProjScale.value = this.sceneRT.height / (2 * th);
       u.uNear.value = cam.near; u.uFar.value = cam.far;
       this.draw(this.mAO, this.aoRT);
+      if (this.hdr) {
+        const b = this.mAOBlur.uniforms;
+        b.uSrc.value = this.aoRT.texture; b.uStep.value.set(1 / this.aoRT.width, 0);
+        this.draw(this.mAOBlur, this.aoBlurRT);
+        b.uSrc.value = this.aoBlurRT.texture; b.uStep.value.set(0, 1 / this.aoRT.height);
+        this.draw(this.mAOBlur, this.aoRT);
+      }
       comp.uAO.value = this.aoRT.texture;
       comp.uAOOn.value = 1;
       comp.uTexel.value.set(1 / this.aoRT.width, 1 / this.aoRT.height);
@@ -581,7 +628,7 @@ export class PostFX {
 
   dispose(): void {
     this.noise3?.dispose(); this.mCloud.dispose(); this.mLodCap.dispose();
-    for (const rt of [this.sceneRT, this.halfRT, this.raysRT, this.aoRT, this.cloudRT, this.cloudHist, this.lodRT, this.ldrRT, ...this.down, ...this.up, ...this.expRT]) rt.dispose();
+    for (const rt of [this.sceneRT, this.halfRT, this.raysRT, this.aoRT, this.aoBlurRT, this.cloudRT, this.cloudHist, this.lodRT, this.ldrRT, ...this.down, ...this.up, ...this.expRT]) rt.dispose();
     for (const m of [this.mDown, this.mBloomDown, this.mBloomUp, this.mRays, this.mAO, this.mExp, this.mComp, this.mFinal]) m.dispose();
     this.quad.geometry.dispose();
   }

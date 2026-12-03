@@ -9,6 +9,7 @@ interface P { x: number; y: number; z: number; vx: number; vy: number; vz: numbe
 
 export interface AmbientEnv { night: number; cave: number; rain: number; underwater: boolean; fx?: string | null; fxAmt?: number; day?: number; dust?: [number, number, number]; }
 const LEAVES = new Uint8Array(ID_LIMIT);
+const LEAF_FALL: [number, number, number][] = [[0.86, 0.42, 0.12], [0.95, 0.66, 0.2], [0.72, 0.2, 0.16], [0.9, 0.55, 0.18]];
 for (const b of BLOCKS) if (b && isBaseId(b.id) && b.render === "leaves") LEAVES[b.id] = 1;
 
 export class Particles {
@@ -201,6 +202,7 @@ export class Particles {
     const amt = env.fxAmt ?? 1, day = env.day ?? 1, fx = env.fx;
     let rate = 0;
     if (fx === 'petals') rate = 22 * (1 - env.rain * 0.6);
+    else if (fx === 'leaves') rate = 14 * (1 - env.rain * 0.4);
     else if (fx === 'spores') rate = 16;
     else if (fx === 'dust') rate = 14 * Math.max(0, day - 0.3) * (1 - env.rain);
     else if (fx === 'pollen') rate = 8 * Math.max(0, day - 0.4) * (1 - env.rain);
@@ -212,7 +214,7 @@ export class Particles {
     while (this.fxT >= 1 && tries++ < 24) {
       this.fxT -= 1;
       const x = cx + (Math.random() - 0.5) * 30, z = cz + (Math.random() - 0.5) * 30;
-      const y = fx === 'petals' || fx === 'sparkle' ? cy + 2 + Math.random() * 9 : cy - 2 + Math.random() * 7;
+      const y = fx === 'petals' || fx === 'leaves' || fx === 'sparkle' ? cy + 2 + Math.random() * 9 : cy - 2 + Math.random() * 7;
       const bx = Math.floor(x), by = Math.floor(y), bz = Math.floor(z);
       if (blockId(world.getBlock(bx, by, bz)) !== 0) continue;
       let open = true;
@@ -221,6 +223,9 @@ export class Particles {
       if (fx === 'petals') {
         const pk = Math.random();
         this.add({ x, y, z, vx: 0.35 + Math.random() * 0.3, vy: -0.45 - Math.random() * 0.25, vz: (Math.random() - 0.5) * 0.3, life: 0, max: 10 + Math.random() * 5, tile: -1, su: 0, sv: 0, size: 0.045 + Math.random() * 0.02, r: 1, g: 0.66 + pk * 0.16, b: 0.8 + pk * 0.1, grav: 0, bright: 1.05, wander: 0.7, leaf: true });
+      } else if (fx === 'leaves') {
+        const c = LEAF_FALL[Math.floor(Math.random() * LEAF_FALL.length)];
+        this.add({ x, y, z, vx: 0.2 + Math.random() * 0.35, vy: -0.55 - Math.random() * 0.3, vz: (Math.random() - 0.5) * 0.4, life: 0, max: 9 + Math.random() * 5, tile: -1, su: 0, sv: 0, size: 0.05 + Math.random() * 0.025, r: c[0], g: c[1], b: c[2], grav: 0, bright: 0.95, wander: 0.9, leaf: true });
       } else if (fx === 'spores') {
         this.add({ x, y, z, vx: (Math.random() - 0.5) * 0.1, vy: 0.08 + Math.random() * 0.12, vz: (Math.random() - 0.5) * 0.1, life: 0, max: 6 + Math.random() * 5, tile: -1, su: 1, sv: 0, size: 0.03 + Math.random() * 0.015, r: 0.82, g: 0.72, b: 0.95, grav: -0.01, bright: 0.9 + env.night * 0.6, wander: 0.12, glow: Math.random() * 6 });
       } else if (fx === 'dust') {

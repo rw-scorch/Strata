@@ -1,4 +1,4 @@
-import { XB, XV, SB, B, BLOCKS, COLORS, DyeColor, woolId, terracottaId, powderId, stainedGlassId, SHAPE_MATS, slabItem, stairsItem, TRAPDOOR_WOODS, CB, NB, WOODS, WALL_MATS, FENCE_BASE, GATE_BASE, WALL_BASE, GLASS_PANE, STAINED_PANE_BASE, WOOD_KINDS, STRIPPED_LOG_BASE, WOOD_BASE, STRIPPED_WOOD_BASE, DEEPSLATE_ORE_BASE, STARSHARD_BLOCK, shulkerId } from './blocks';
+import { XB, XV, SB, B, BLOCKS, COLORS, DyeColor, woolId, terracottaId, powderId, stainedGlassId, SHAPE_MATS, slabItem, stairsItem, TRAPDOOR_WOODS, CB, NB, WOODS, WALL_MATS, FENCE_BASE, GATE_BASE, WALL_BASE, GLASS_PANE, STAINED_PANE_BASE, WOOD_KINDS, STRIPPED_LOG_BASE, WOOD_BASE, STRIPPED_WOOD_BASE, DEEPSLATE_ORE_BASE, STARSHARD_BLOCK, shulkerId, PB } from './blocks';
 import { I, toolId, armorId, dyeId, SPEAR_MATS, getItem } from './items';
 import type { ItemStack } from './inventory';
 
@@ -6,14 +6,14 @@ export type Ingredient = number | string | number[];
 
 export const TAGS: Record<string, number[]> = {
   shulker_boxes: [CB.SHULKER_BOX, ...COLORS.map((c) => shulkerId(c))],
-  planks: [B.OAK_PLANKS, B.BIRCH_PLANKS, B.SPRUCE_PLANKS, B.JUNGLE_PLANKS, SB.ACACIA_PLANKS, SB.DARK_OAK_PLANKS, SB.CHERRY_PLANKS, SB.MANGROVE_PLANKS, XB + XV.CRIMSON_PLANKS, XB + XV.WARPED_PLANKS],
-  logs: [B.OAK_LOG, B.BIRCH_LOG, B.SPRUCE_LOG, B.JUNGLE_LOG, SB.ACACIA_LOG, SB.DARK_OAK_LOG, SB.CHERRY_LOG, SB.MANGROVE_LOG, ...Array.from({ length: 24 }, (_, i) => STRIPPED_LOG_BASE + i)],
+  planks: [B.OAK_PLANKS, B.BIRCH_PLANKS, B.SPRUCE_PLANKS, B.JUNGLE_PLANKS, SB.ACACIA_PLANKS, SB.DARK_OAK_PLANKS, SB.CHERRY_PLANKS, SB.MANGROVE_PLANKS, XB + XV.CRIMSON_PLANKS, XB + XV.WARPED_PLANKS, PB.POPLAR_PLANKS],
+  logs: [B.OAK_LOG, B.BIRCH_LOG, B.SPRUCE_LOG, B.JUNGLE_LOG, SB.ACACIA_LOG, SB.DARK_OAK_LOG, SB.CHERRY_LOG, SB.MANGROVE_LOG, ...Array.from({ length: 24 }, (_, i) => STRIPPED_LOG_BASE + i), PB.POPLAR_LOG, PB.POPLAR_WOOD, PB.STRIPPED_POPLAR_LOG, PB.STRIPPED_POPLAR_WOOD],
   coals: [I.COAL, I.CHARCOAL],
   stones: [B.COBBLESTONE, B.MOSSY_COBBLESTONE],
   wool: COLORS.map(woolId),
   sand_like: [B.SAND, SB.RED_SAND],
   souls: [XB + XV.SOUL_SAND, XB + XV.SOUL_SOIL],
-  any_logs: [B.OAK_LOG, B.BIRCH_LOG, B.SPRUCE_LOG, B.JUNGLE_LOG, SB.ACACIA_LOG, SB.DARK_OAK_LOG, SB.CHERRY_LOG, SB.MANGROVE_LOG, XB + XV.CRIMSON_STEM, XB + XV.WARPED_STEM],
+  any_logs: [B.OAK_LOG, B.BIRCH_LOG, B.SPRUCE_LOG, B.JUNGLE_LOG, SB.ACACIA_LOG, SB.DARK_OAK_LOG, SB.CHERRY_LOG, SB.MANGROVE_LOG, XB + XV.CRIMSON_STEM, XB + XV.WARPED_STEM, PB.POPLAR_LOG],
 };
 
 export interface Recipe {
@@ -54,6 +54,11 @@ shapeless('mangrove_planks', 'basics', SB.MANGROVE_PLANKS, 4, [SB.MANGROVE_LOG])
     for (const src of [STRIPPED_LOG_BASE + i, WOOD_BASE + i, STRIPPED_WOOD_BASE + i]) shapeless(`${k}_planks_from_${src}`, 'basics', planks[i], 4, [src]);
   });
 }
+for (const src of [PB.POPLAR_LOG, PB.POPLAR_WOOD, PB.STRIPPED_POPLAR_LOG, PB.STRIPPED_POPLAR_WOOD]) shapeless(`poplar_planks_from_${src}`, 'basics', PB.POPLAR_PLANKS, 4, [src]);
+shaped('poplar_wood', 'basics', PB.POPLAR_WOOD, 3, ['LL', 'LL'], { L: PB.POPLAR_LOG });
+shaped('stripped_poplar_wood', 'basics', PB.STRIPPED_POPLAR_WOOD, 3, ['LL', 'LL'], { L: PB.STRIPPED_POPLAR_LOG });
+shaped('poplar_fence', 'decor', PB.POPLAR_FENCE, 3, ['PSP', 'PSP'], { P: PB.POPLAR_PLANKS, S: I.STICK });
+shaped('poplar_fence_gate', 'decor', PB.POPLAR_FENCE_GATE, 1, ['SPS', 'SPS'], { P: PB.POPLAR_PLANKS, S: I.STICK });
 shaped('stick', 'basics', I.STICK, 4, ['P', 'P'], { P: 'planks' });
 shaped('shield', 'tools', I.SHIELD, 1, ['PIP', 'PPP', ' P '], { P: 'planks', I: I.IRON_INGOT });
 shaped('crafting_table', 'basics', B.WORKBENCH, 1, ['PP', 'PP'], { P: 'planks' });

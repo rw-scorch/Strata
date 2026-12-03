@@ -1,4 +1,4 @@
-import { B, makeBlock, FACING_DIRS, sp, SPECIES, X, XV, bid } from '../blocks';
+import { B, makeBlock, FACING_DIRS, sp, SPECIES, X, XV, bid, PB, SHELF_GROWN } from '../blocks';
 
 export type TreeSet = (x: number, y: number, z: number, v: number, leaf: boolean) => void;
 
@@ -186,4 +186,35 @@ export function iceSpike(set: TreeSet, x: number, y: number, z: number, h: numbe
       set(x + dx + ox, y + i, z + dz, ice, false);
     }
   }
+}
+
+export function shelfMushroom(set: TreeSet, x: number, y: number, z: number, rnd: (n: number) => number, odds = 6): void {
+  for (let f = 0; f < 4; f++) {
+    if (rnd(odds) !== 0) continue;
+    const [fx, fz] = FACING_DIRS[f];
+    set(x - fx, y, z - fz, makeBlock(PB.SHELF_MUSHROOM, f | (rnd(3) === 0 ? SHELF_GROWN : 0)), true);
+  }
+}
+
+export function poplar(set: TreeSet, x: number, y: number, z: number, h: number, rnd: (n: number) => number, leaf: number): void {
+  for (let i = 0; i < h; i++) set(x, y + i, z, makeBlock(PB.POPLAR_LOG), false);
+  const top = y + h, lo = y + 3 + rnd(2), span = top + 1 - lo;
+  for (let ly = lo; ly <= top + 1; ly++) {
+    const t = (ly - lo) / span;
+    const r = t < 0.15 ? 2 : t < 0.75 ? 3 : t < 0.92 ? 2 : 1;
+    for (let dz = -r; dz <= r; dz++) for (let dx = -r; dx <= r; dx++) {
+      const d = dx * dx + dz * dz;
+      if (d > r * r + (r > 1 ? 1 : 0)) continue;
+      if (d >= r * r - 1 && rnd(4) === 0) continue;
+      set(x + dx, ly, z + dz, leaf, true);
+    }
+  }
+  set(x, top + 2, z, leaf, true);
+  for (let b = rnd(3); b > 0; b--) {
+    const [dx, dz] = FACING_DIRS[rnd(4)], by = lo + 1 + rnd(Math.max(1, span - 3));
+    set(x + dx, by, z + dz, makeBlock(PB.POPLAR_WOOD), false);
+    set(x + dx * 2, by, z + dz * 2, makeBlock(PB.POPLAR_WOOD), false);
+    for (let oz = -1; oz <= 1; oz++) for (let ox = -1; ox <= 1; ox++) for (let oy = 0; oy <= 1; oy++) if (rnd(5)) set(x + dx * 3 + ox, by + oy, z + dz * 3 + oz, leaf, true);
+  }
+  for (let k = 1; k <= 3; k++) shelfMushroom(set, x, y + k, z, rnd, 9);
 }

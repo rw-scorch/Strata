@@ -721,7 +721,9 @@ export class Menus {
     this.show(card(`World ${code}`, () => this.multiplayer(), box));
     let info: RoomInfo;
     try {
-      const res = await fetch(apiURL(`/api/rooms/${code}`));
+      const ctl = new AbortController();
+      const timer = setTimeout(() => ctl.abort(), 15000);
+      const res = await fetch(apiURL(`/api/rooms/${code}`), { signal: ctl.signal }).finally(() => clearTimeout(timer));
       info = await res.json() as RoomInfo;
       if (!res.ok || info.exists === undefined) {
         clear(box);
@@ -729,9 +731,11 @@ export class Menus {
         setTimeout(() => { if (box.isConnected) void this.joinPreview(code); }, 1500);
         return;
       }
-    } catch {
+    } catch (e) {
       clear(box);
-      box.append(h('div', { class: 'error-box' }, 'Connection failed. Check your internet connection and try again.'), h('button', { class: 'btn', onclick: () => void this.joinPreview(code) }, 'Retry'));
+      const slow = (e as Error).name === 'AbortError';
+      box.append(h('div', { class: 'error-box' }, slow ? 'The world is taking a long time to wake up. Trying again...' : 'Connection failed. Check your internet connection and try again.'), h('button', { class: 'btn', onclick: () => void this.joinPreview(code) }, 'Retry'));
+      if (slow) setTimeout(() => { if (box.isConnected) void this.joinPreview(code); }, 1000);
       return;
     }
     clear(box);

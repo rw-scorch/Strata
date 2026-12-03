@@ -17,7 +17,7 @@ import {
   SHAPE_MATS, SLAB_TOP, STAIRS_UP, slabItem, stairsItem, BLAST_RES, X, XV, isFullCube,
 } from '../blocks';
 import { dyeId } from '../items';
-import { COLORS } from '../blocks';
+import { COLORS, PB, POPLAR_LEAVES, SHELF_GROWN, litterCount } from '../blocks';
 import { boatWood, isChestBoat, getItem, I, fuelSeconds, spearIndex, maxDurability, ITEM_BY_KEY, armorId, toolId, isSpecial, BUCKET_CAP } from '../items';
 import { catOf, lvl, tableOffers, tableList, anvilResult, JavaRandom, ENCH, ENCHANTS, supports, compatible, enchantLabel, type TableOffer } from '../enchants';
 import {
@@ -29,7 +29,7 @@ import { findSmelt, campfireResult, CAMPFIRE_COOK, Recipe, RecipeBook, BASE_BOOK
 import { mergeData } from '../datapack';
 import { trialLoot, vaultLoot } from '../worldgen/structures';
 import { Redstone, isButton, isPlate, isTorch, isDiode, attachOut, DIR6, LEVER_ON, isPiston, HOPPER_OFF } from './redstone';
-import { TreeSet, megaJungle, megaSpruce, jungleVines, acacia, darkOak, cherry, mangrove } from '../worldgen/trees';
+import { TreeSet, megaJungle, megaSpruce, jungleVines, acacia, darkOak, cherry, mangrove, poplar } from '../worldgen/trees';
 import { enchantBonus, WIND_BURST, attackStats, attackCharge, scaledDamage, armorReduce, armorToughness, knockResist, difficultyDamage, maceBonus, arrowDamage, attackRange, SPEAR_STATS, SPEAR_MIN, SPEAR_MARGIN, CHARGE_HURT_SPEED, CHARGE_KNOCK_SPEED, chargeDamage, SMASH_RANGE, SMASH_PUSH, SMASH_HEAVY, type AttackStats } from './combat';
 import { JOB_SITES, JOB_BLOCK, PROFESSIONS, villagerOffers, unlocked, performTrade, tradeXp, levelFor, Profession } from '../trades';
 import { BlockReader, Body, moveBody, raycast, boxCollides, sampleMedium, fluidFlow, bubbleColumn, bubbleSurface, slipperiness } from '../physics';
@@ -404,14 +404,14 @@ const CREATURE_CAP = 10;
 const SPAWN_RANGE = 128;
 const DIR4H = [[1, 0], [-1, 0], [0, 1], [0, -1]];
 const FLAM: [number, number][] = [];
-const WOOD_MAT: boolean[] = SHAPE_MATS.map((m) => /_planks$/.test(m.key) && !/crimson|warped/.test(m.key));
+const WOOD_MAT: boolean[] = SHAPE_MATS.map((m) => /_planks$/.test(BLOCKS[m.id]?.key ?? '') && !/crimson|warped/.test(m.key));
 for (const d of BLOCKS) {
   if (!d) continue;
   const k = d.key;
   if (/crimson|warped/.test(k)) continue;
   if (/_planks$|_fence$|_fence_gate$|bookshelf$|^lectern$|^composter$|^barrel$|^crafting_table$|^loom$|^cartography_table$|^fletching_table$|^smithing_table$|^beehive$|^chest$|_door$|_trapdoor$|^ladder$|^jukebox$|^note_block$/.test(k)) FLAM[d.id] = /bookshelf/.test(k) ? [30, 20] : [5, 20];
   else if (/_log$|_wood$|^stripped_|_stem$|^coal_block$/.test(k)) FLAM[d.id] = [5, 5];
-  else if (/_leaves$|_wool$|^wool$|^dried_kelp_block$|^azalea|^moss_block$|^moss_carpet$/.test(k)) FLAM[d.id] = [30, 60];
+  else if (/_leaves$|_wool$|^wool$|^dried_kelp_block$|^azalea|^moss_block$|^moss_carpet$|^leaf_litter$|^red_shrub$/.test(k)) FLAM[d.id] = [30, 60];
   else if (/_carpet$|^hay_block$|^target$/.test(k)) FLAM[d.id] = k === 'target' ? [15, 20] : [60, 20];
   else if (/^tnt$/.test(k)) FLAM[d.id] = [15, 100];
   else if (/^vine$|^glow_lichen$|^cave_vines/.test(k)) FLAM[d.id] = [15, 100];
@@ -438,7 +438,7 @@ const V_SCALE = 384 / WORLD_HEIGHT;
 const mobDist2 = (dx: number, dy: number, dz: number): number => dx * dx + (dy * V_SCALE) ** 2 + dz * dz;
 const MAX_NATURAL = 480;
 const TICKABLE = new Uint8Array(ID_LIMIT);
-for (const id of [B.KELP, B.VINE, B.WHEAT, B.OAK_SAPLING, B.BIRCH_SAPLING, B.SPRUCE_SAPLING, B.JUNGLE_SAPLING, B.SUGAR_CANE, B.CACTUS, B.GRASS, B.SNOWY_GRASS, B.ICE, B.FIRE, B.NETHER_WART, B.CARROTS, B.POTATOES, B.BEETROOTS, CB.CAVE_VINES, CB.CAVE_VINES_LIT, B.NETHER_PORTAL, B.LAVA, CB.POINTED_DRIPSTONE, B.CAULDRON, CB.CHORUS_FLOWER]) TICKABLE[id] = 1;
+for (const id of [B.KELP, B.VINE, B.WEEPING_VINES, B.TWISTING_VINES, B.WHEAT, B.OAK_SAPLING, B.BIRCH_SAPLING, B.SPRUCE_SAPLING, B.JUNGLE_SAPLING, B.SUGAR_CANE, B.CACTUS, B.GRASS, B.SNOWY_GRASS, B.ICE, B.FIRE, B.NETHER_WART, B.CARROTS, B.POTATOES, B.BEETROOTS, CB.CAVE_VINES, CB.CAVE_VINES_LIT, B.NETHER_PORTAL, B.LAVA, CB.POINTED_DRIPSTONE, B.CAULDRON, CB.CHORUS_FLOWER, PB.POPLAR_SAPLING]) TICKABLE[id] = 1;
 const PLAYER_HW = 0.3, PLAYER_H = 1.8;
 
 export function posKey(x: number, y: number, z: number): string { return `${x},${y},${z}`; }
@@ -476,7 +476,7 @@ export function fireproof(id: number): boolean {
 
 export const BLAST_OUT = new Set<number>([I.IRON_INGOT, I.GOLD_INGOT, I.COPPER_INGOT, I.IRON_NUGGET, I.GOLD_NUGGET, I.CINDERITE_SCRAP, I.AETHERITE, I.COAL, I.REDSTONE, I.LAPIS, I.QUARTZ, I.EMERALD]);
 const COMPOST: Record<number, number> = {
-  [I.SEEDS]: 0.3, [I.BEETROOT_SEEDS]: 0.3, [B.GRASS]: 0.3, [B.OAK_LEAVES]: 0.3, [I.DRIED_KELP]: 0.3, [B.OAK_SAPLING]: 0.3, [B.BIRCH_SAPLING]: 0.3, [B.SPRUCE_SAPLING]: 0.3, [B.JUNGLE_SAPLING]: 0.3,
+  [I.SEEDS]: 0.3, [I.BEETROOT_SEEDS]: 0.3, [B.GRASS]: 0.3, [B.OAK_LEAVES]: 0.3, [I.DRIED_KELP]: 0.3, [B.OAK_SAPLING]: 0.3, [B.BIRCH_SAPLING]: 0.3, [B.SPRUCE_SAPLING]: 0.3, [B.JUNGLE_SAPLING]: 0.3, [PB.POPLAR_SAPLING]: 0.3, [PB.ORANGE_POPLAR_LEAVES]: 0.3, [PB.YELLOW_POPLAR_LEAVES]: 0.3, [PB.RED_POPLAR_LEAVES]: 0.3, [PB.LEAF_LITTER]: 0.3, [PB.RED_SHRUB]: 0.3, [PB.SHELF_MUSHROOM]: 0.65,
   [I.MELON_SLICE]: 0.5, [B.CACTUS]: 0.5, [B.SUGAR_CANE]: 0.5, [B.VINE]: 0.5, [600 + XV.DRIED_KELP_BLOCK]: 0.5,
   [I.APPLE]: 0.65, [I.BEETROOT]: 0.65, [I.CARROT]: 0.65, [I.POTATO]: 0.65, [I.WHEAT]: 0.65, [B.PUMPKIN]: 0.65, [B.MELON]: 0.65, [B.LILY_PAD]: 0.65, [I.NETHER_WART]: 0.65, [B.CRIMSON_FUNGUS]: 0.65, [B.WARPED_FUNGUS]: 0.65,
   [I.BAKED_POTATO]: 0.85, [I.BREAD]: 0.85, [I.COOKIE]: 0.85, [B.HAY_BLOCK]: 0.85,
@@ -839,6 +839,20 @@ export class WorldSim {
     return true;
   }
 
+  growPoplar(x: number, y: number, z: number): boolean {
+    const sap = makeBlock(PB.POPLAR_SAPLING);
+    const h = 8 + this.rng.int(4);
+    for (let i = 1; i < h + 3; i++) { const v = this.get(x, y + i, z); if (!isReplaceable(v) && getBlock(v).render !== 'leaves') return false; }
+    const set: TreeSet = (sx, sy, sz, v, isLeaf) => {
+      const cur = this.get(sx, sy, sz);
+      if (isLeaf) { if (isReplaceable(cur) && !getBlock(cur).fluid) this.setBlock(sx, sy, sz, v); }
+      else if (isReplaceable(cur) || getBlock(cur).render === 'leaves' || cur === sap) this.setBlock(sx, sy, sz, v);
+    };
+    this.setBlock(x, y, z, 0);
+    poplar(set, x, y, z, h, (n) => this.rng.int(n), makeBlock(POPLAR_LEAVES[this.rng.int(3)]));
+    return true;
+  }
+
   private leafDecayQueue: [number, number, number, number][] = [];
   private scheduleLeafDecay(x: number, y: number, z: number): void {
     for (let dy = -3; dy <= 4; dy++) for (let dz = -4; dz <= 4; dz++) for (let dx = -4; dx <= 4; dx++) {
@@ -859,7 +873,7 @@ export class WorldSim {
         if (seen.has(k)) continue;
         seen.add(k);
         const v = this.get(nx, ny, nz), id = blockId(v);
-        if (id === B.OAK_LOG || id === B.BIRCH_LOG || id === B.SPRUCE_LOG || id === B.JUNGLE_LOG) return true;
+        if (id === B.OAK_LOG || id === B.BIRCH_LOG || id === B.SPRUCE_LOG || id === B.JUNGLE_LOG || id === PB.POPLAR_LOG || id === PB.POPLAR_WOOD) return true;
         if (getBlock(v).render === 'leaves') next.push([nx, ny, nz]);
       }
       frontier = next;
@@ -1253,6 +1267,7 @@ export class WorldSim {
       return isSolid(this.get(x + dx, y, z + dz)) || (id === B.VINE && blockId(this.get(x, y + 1, z)) === B.VINE);
     }
     if (id === B.LILY_PAD) return blockId(this.get(x, y - 1, z)) === B.WATER;
+    if (id === PB.SHELF_MUSHROOM) { const [dx, dz] = FACING_DIRS[blockMeta(v) & 3]; return isLogLike(this.get(x + dx, y, z + dz)) && blockId(this.get(x + dx, y, z + dz)) !== CHAIN; }
     if (id >= CB.MOSS_BLOCK && id <= CB.COBBLED_DEEPSLATE) {
       if (id === CB.GLOW_LICHEN) { const [dx, dz] = FACING_DIRS[blockMeta(v) & 3]; return isSolid(this.get(x + dx, y, z + dz)); }
       if (id === CB.CAVE_VINES || id === CB.CAVE_VINES_LIT) { const a = this.get(x, y + 1, z), ai = blockId(a); return ai === CB.CAVE_VINES || ai === CB.CAVE_VINES_LIT || isSolid(a); }
@@ -1348,6 +1363,7 @@ export class WorldSim {
     if (id === B.BEETROOTS) return (blockMeta(v) & 3) >= 3 ? [{ id: I.BEETROOT, count: 1 }, { id: I.BEETROOT_SEEDS, count: 1 + this.rng.int(3) }] : [{ id: I.BEETROOT_SEEDS, count: 1 }];
     if (v === X(XV.GILDED_BLACKSTONE) && this.rng.chance([0.1, 0.14, 0.25, 1][Math.min(3, fortune)])) return [{ id: I.GOLD_NUGGET, count: 2 + this.rng.int(4) }];
     if (id === B.NETHER_WART) return [{ id: I.NETHER_WART, count: (blockMeta(v) & 3) >= 3 ? 2 + this.rng.int(3 + fortune) : 1 }];
+    if (id === PB.LEAF_LITTER) return [{ id, count: litterCount(v) }];
     if (id === B.GRAVEL) return [{ id: this.rng.chance([0.1, 1 / 7, 0.25, 1][Math.min(3, fortune)]) ? I.FLINT : B.GRAVEL, count: 1 }];
     const out: ItemStack[] = [];
     for (const dr of d.drops) {
@@ -3304,6 +3320,12 @@ export class WorldSim {
     } else if (id === B.OAK_SAPLING || id === B.BIRCH_SAPLING || id === B.SPRUCE_SAPLING || id === B.JUNGLE_SAPLING) {
       if (this.rng.chance(0.45)) this.growTree(x, y, z, id, speciesOf(v));
       used = true;
+    } else if (id === PB.POPLAR_SAPLING) {
+      if (this.rng.chance(0.45)) this.growPoplar(x, y, z);
+      used = true;
+    } else if (id === PB.SHELF_MUSHROOM && !(blockMeta(v) & SHELF_GROWN)) {
+      this.setBlock(x, y, z, makeBlock(id, blockMeta(v) | SHELF_GROWN), src);
+      used = true;
     } else if ((id === B.GRASS || id === B.SNOWY_GRASS) && blockId(this.get(x, y + 1, z)) === 0) {
       for (let i = 0; i < 24; i++) {
         const tx = x + this.rng.int(7) - 3, tz = z + this.rng.int(7) - 3;
@@ -3547,6 +3569,11 @@ export class WorldSim {
       if (same(clicked) && ((ny === 1 && !(blockMeta(clicked) & SLAB_TOP)) || (ny === -1 && blockMeta(clicked) & SLAB_TOP))) { tx = x; ty = y; tz = z; target = clicked; combine = full; }
       else if (same(target)) combine = full;
     }
+    let litter = -1;
+    if (bid === PB.LEAF_LITTER) {
+      if (blockId(clicked) === bid && litterCount(clicked) < 4) { tx = x; ty = y; tz = z; target = clicked; }
+      if (blockId(target) === bid) { if (litterCount(target) >= 4) return fail(); litter = makeBlock(bid, blockMeta(target) + 1); }
+    }
     if (!isReplaceable(target) && combine < 0) return fail();
     let meta = 0;
     const look = facingFromYaw(p.yaw);
@@ -3614,6 +3641,11 @@ export class WorldSim {
         meta = f + 1;
       }
     }
+    if (bid === PB.LEAF_LITTER) meta = look << 2;
+    if (bid === PB.SHELF_MUSHROOM) {
+      if (ny !== 0) return fail();
+      meta = FACING_DIRS.findIndex(([dx, dz]) => dx === -nx && dz === -nz);
+    }
     if (bid === B.LADDER || bid === CB.GLOW_LICHEN) {
       if (ny !== 0) return fail();
       meta = FACING_DIRS.findIndex(([dx, dz]) => dx === -nx && dz === -nz);
@@ -3639,7 +3671,7 @@ export class WorldSim {
     }
     if (bid === B.ANVIL) meta = look === 1 || look === 3 ? 0 : 1;
     if (isRail(bid)) meta = shapeFor((a, b, c) => this.get(a, b, c), tx, ty, tz, bid, look === 1 || look === 3 ? 1 : 0);
-    let v = combine >= 0 ? makeBlock(combine, 0) : makeBlock(bid, meta);
+    let v = combine >= 0 ? makeBlock(combine, 0) : litter >= 0 ? litter : makeBlock(bid, meta);
     if (bid === B.OAK_DOOR && !td) {
       const above = this.get(tx, ty + 1, tz);
       if (!isReplaceable(above) || !isSolid(this.get(tx, ty - 1, tz))) return fail();
@@ -3659,7 +3691,7 @@ export class WorldSim {
     if (bid !== B.LILY_PAD && !this.supported(tx, ty, tz, v)) {
       if (!(bid === B.OAK_DOOR && !td)) return fail();
     }
-    if (blockId(target) !== 0 && !getBlock(target).fluid) this.spawnDrops(tx, ty, tz, target, null, true);
+    if (blockId(target) !== 0 && !getBlock(target).fluid && litter < 0) this.spawnDrops(tx, ty, tz, target, null, true);
     this.setBlock(tx, ty, tz, v, p.id);
     if (isRail(bid)) {
       const g = (a: number, b: number, c: number) => this.get(a, b, c);
@@ -4402,7 +4434,7 @@ export class WorldSim {
         if (p.air % 20 === 0) changed = true;
       } else if (p.air < 300) { p.air = Math.min(300, p.air + 5); changed = true; }
       const hb = getBlock(this.get(Math.floor(p.x), Math.floor(p.y + ((f & MF.PRONE) || ((f & MF.WATER) && (f & MF.SPRINT)) ? 0.4 : f & MF.CROUCH ? 1.27 : 1.62)), Math.floor(p.z)));
-      if (hb.solid && hb.opaque && hb.render === 'cube') { p.t.suffocate = (p.t.suffocate ?? 10) - 1; if (p.t.suffocate <= 0) { p.t.suffocate = 10; this.damage(p, 1, 'suffocate', p.x, p.z, false, true); } }
+      if (hb.solid && hb.opaque && hb.render === 'cube' && this.store.isLoaded(Math.floor(p.x), Math.floor(p.z)) && !(p.rtpSettle !== undefined && this.tickCount <= p.rtpSettle)) { p.t.suffocate = (p.t.suffocate ?? 10) - 1; if (p.t.suffocate <= 0) { p.t.suffocate = 10; this.damage(p, 1, 'suffocate', p.x, p.z, false, true); } }
       if (f & MF.CACTUS) { if (--p.t.cactus <= 0) { p.t.cactus = 10; this.damage(p, 1, 'cactus', p.x, p.z, false); } }
       if (p.y < -8) { if (--p.t.void <= 0) { p.t.void = 10; this.damage(p, 4, 'void', p.x, p.z, false, true); } }
       if (this.difficulty === 'peaceful') {
@@ -5803,6 +5835,10 @@ export class WorldSim {
         if (this.rng.int(7) !== 0 || this.rng.int(2) !== 0 || !this.brightAtLeast(x, y + 1, z, 9)) break;
         this.growTree(x, y, z, id, speciesOf(v));
         break;
+      case PB.POPLAR_SAPLING:
+        if (this.rng.int(7) !== 0 || this.rng.int(2) !== 0 || !this.brightAtLeast(x, y + 1, z, 9)) break;
+        this.growPoplar(x, y, z);
+        break;
       case B.SUGAR_CANE: case B.CACTUS: {
         if (blockId(this.get(x, y + 1, z)) !== 0) break;
         let h = 1;
@@ -5833,6 +5869,14 @@ export class WorldSim {
         if (age >= 25 || blockId(up) !== B.WATER || blockMeta(up) !== 0 || !this.rng.chance(0.14)) break;
         this.setBlock(x, y, z, B.KELP_PLANT);
         this.setBlock(x, y + 1, z, makeBlock(B.KELP, age + 1));
+        break;
+      }
+      case B.WEEPING_VINES: case B.TWISTING_VINES: {
+        const dir = id === B.WEEPING_VINES ? -1 : 1;
+        if (!this.rng.chance(0.1) || blockId(this.get(x, y + dir, z)) !== 0 || y + dir <= 0 || y + dir >= WORLD_HEIGHT - 1) break;
+        let n = 1;
+        for (let i = 1; i <= 25 && blockId(this.get(x, y - dir * i, z)) === id; i++) n++;
+        if (n < 25) this.setBlock(x, y + dir, z, id);
         break;
       }
       case B.VINE: {
@@ -7663,7 +7707,11 @@ export class WorldSim {
   teleportTo(p: SimPlayer, x: number, y: number, z: number, safe = true): void {
     p.back = { x: p.x, y: p.y, z: p.z };
     p.x = x; p.y = y; p.z = z; p.peakY = y;
-    if (safe) this.makeSafe(p);
+    this.store.ensure?.(Math.floor(x), Math.floor(z));
+    if (safe) {
+      if (this.store.isLoaded(Math.floor(x), Math.floor(z))) this.makeSafe(p);
+      else p.rtpSettle = this.tickCount + 30 * 20;
+    }
     this.emit({ e: 'tp', p });
   }
 

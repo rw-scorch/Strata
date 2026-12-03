@@ -2,7 +2,7 @@ export type BiomeId =
   | 'ocean' | 'deep_ocean' | 'beach' | 'river' | 'plains' | 'forest' | 'birch_forest' | 'desert'
   | 'mountains' | 'snowy_mountains' | 'snowy_tundra' | 'taiga' | 'swamp' | 'jungle' | 'island'
   | 'savanna' | 'badlands' | 'dark_forest' | 'meadow' | 'old_growth_taiga'
-  | 'cherry_grove' | 'mangrove_swamp' | 'mushroom_fields' | 'ice_spikes' | 'warm_ocean';
+  | 'cherry_grove' | 'mangrove_swamp' | 'mushroom_fields' | 'ice_spikes' | 'warm_ocean' | 'dappled_forest';
 
 export interface Biome {
   id: BiomeId;
@@ -41,6 +41,7 @@ const list: Omit<Biome, 'index'>[] = [
   { id: 'mushroom_fields', name: 'Sporecap Isle', grass: [85, 201, 63], foliage: [43, 187, 15], water: [63, 118, 228], cold: false, rain: true },
   { id: 'ice_spikes', name: 'Frostspire Barrens', grass: [128, 180, 151], foliage: [96, 161, 123], water: [57, 56, 201], cold: true, rain: true },
   { id: 'warm_ocean', name: 'Coralreach Shallows', grass: [145, 189, 89], foliage: [119, 171, 47], water: [67, 213, 238], cold: false, rain: true },
+  { id: 'dappled_forest', name: 'Amberglade', grass: [168, 170, 78], foliage: [196, 150, 62], water: [63, 118, 228], cold: false, rain: true },
 ];
 
 export const BIOMES: Biome[] = list.map((b, i) => ({ ...b, index: i }));

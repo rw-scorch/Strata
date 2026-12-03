@@ -1,4 +1,5 @@
-export const GEN_LEVEL = 17;
+export const GEN_LEVEL = 18;
+export const DAPPLED_LEVEL = 18;
 export const DEEP_LEVEL = 17;
 export const DEEPSLATE_TOP = 24;
 export const DEEPSLATE_SOLID = 16;

@@ -243,14 +243,14 @@ for (let m = 0; m < 6; m++) {
 
 export const SPECIAL_DUR = 3000;
 const special = (id: number, key: string, name: string, t: number, ability: string) => add({
-  id, key, name, desc: ability, kind: 'tool', maxStack: 1, texture: `aetherite_${TOOL_TYPES[t]}`, special: ability,
+  id, key, name, desc: ability, kind: 'tool', maxStack: 1, texture: `cinderite_${TOOL_TYPES[t]}`, special: ability,
   tool: { type: TOOL_TYPES[t], tier: 5, speed: TOOL_SPEED[5], damage: 1 + TYPE_DMG[t] + TOOL_DMG_BASE[5], durability: SPECIAL_DUR }, tab: t === 3 ? 'combat' : 'tools',
 });
-special(I.AMETHYST_PICKAXE, 'amethyst_pickaxe', 'Amethyst Pickaxe', 0, 'Mines a 3 by 3 area at once.');
-special(I.AMETHYST_AXE, 'amethyst_axe', 'Amethyst Axe', 1, 'Fells every connected log of a tree in one swing.');
-special(I.AMETHYST_SHOVEL, 'amethyst_shovel', 'Amethyst Shovel', 2, 'Digs a 3 by 3 area at once.');
-special(I.AMETHYST_HOE, 'amethyst_hoe', 'Amethyst Hoe', 4, 'Replants crops with their own seeds when you harvest them.');
-special(I.AMETHYST_SWORD, 'amethyst_sword', 'Amethyst Sword', 3, 'Sends the loot and experience of creatures you slay straight to you.');
+special(I.AMETHYST_PICKAXE, 'amethyst_pickaxe', 'Netherite Pickaxe', 0, 'Mines a 3 by 3 area at once.');
+special(I.AMETHYST_AXE, 'amethyst_axe', 'Netherite Axe', 1, 'Fells every connected log of a tree in one swing.');
+special(I.AMETHYST_SHOVEL, 'amethyst_shovel', 'Netherite Shovel', 2, 'Digs a 3 by 3 area at once.');
+special(I.AMETHYST_HOE, 'amethyst_hoe', 'Netherite Hoe', 4, 'Replants crops with their own seeds when you harvest them.');
+special(I.AMETHYST_SWORD, 'amethyst_sword', 'Netherite Sword', 3, 'Sends the loot and experience of creatures you slay straight to you.');
 add({ id: I.AMETHYST_BUCKET, key: 'amethyst_bucket', name: 'Amethyst Bucket', desc: 'Holds up to 27 buckets of water.', special: 'Holds up to 27 buckets of water. Use it on water to fill it and anywhere else to pour.', kind: 'bucket', texture: 'water_bucket', maxStack: 1, tab: 'tools' });
 export const SPECIAL_IDS = [I.AMETHYST_PICKAXE, I.AMETHYST_AXE, I.AMETHYST_SHOVEL, I.AMETHYST_HOE, I.AMETHYST_SWORD, I.AMETHYST_BUCKET];
 export function isSpecial(id: number): boolean { return !!items[id]?.special; }

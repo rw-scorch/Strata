@@ -47,6 +47,8 @@ export interface FrameEnv {
   end?: boolean;
 }
 
+const ZERO = new THREE.Vector3(), UP_Y = new THREE.Vector3(0, 1, 0), UP_Z = new THREE.Vector3(0, 0, 1);
+
 export class Renderer {
   readonly gl: THREE.WebGLRenderer;
   readonly scene = new THREE.Scene();
@@ -108,6 +110,9 @@ export class Renderer {
   private armVanilla = false;
   private shadowRT: THREE.WebGLRenderTarget | null = null;
   private shadowCam = new THREE.OrthographicCamera(-48, 48, 48, -48, 1, 400);
+  private shadowSun = new THREE.Vector3();
+  private shadowBasis = new THREE.Matrix4();
+  private tmpA = new THREE.Vector3(); private tmpB = new THREE.Vector3(); private tmpC = new THREE.Vector3(); private tmpD = new THREE.Vector3();
   private terrainDepth: THREE.ShaderMaterial;
   shadows = false;
   private gfx: GfxConfig;
@@ -672,21 +677,30 @@ export class Renderer {
     const size = g.shadowRes;
     if (!this.shadowRT) {
       this.shadowRT = new THREE.WebGLRenderTarget(size, size, { depthBuffer: true });
-      this.shadowRT.depthTexture = new THREE.DepthTexture(size, size, THREE.UnsignedIntType);
+      const dt = new THREE.DepthTexture(size, size, THREE.UnsignedIntType);
+      dt.compareFunction = THREE.LessEqualCompare;
+      dt.minFilter = THREE.LinearFilter; dt.magFilter = THREE.LinearFilter;
+      this.shadowRT.depthTexture = dt;
     }
     this.uniforms.uShadowTexel.value = 1 / size;
     const range = g.shadowDist;
     const cam = this.shadowCam;
     if (cam.right !== range) { cam.left = -range; cam.right = range; cam.top = range; cam.bottom = -range; cam.updateProjectionMatrix(); }
     const c = this.camera.position;
-    const sd = this.skyState.sunDir;
+    const live = this.skyState.sunDir;
+    if (this.shadowSun.lengthSq() === 0 || this.shadowSun.angleTo(live) > 0.007) this.shadowSun.copy(live).normalize();
+    const sd = this.shadowSun;
     const texel = (range * 2) / size;
-    const center = this.tmpV.set(Math.round(c.x / texel) * texel, Math.round(c.y / texel) * texel, Math.round(c.z / texel) * texel);
-    center.sub(this.origin);
+    this.shadowBasis.lookAt(sd, ZERO, Math.abs(sd.z) > 0.95 ? UP_Y : UP_Z);
+    const ax = this.tmpA.setFromMatrixColumn(this.shadowBasis, 0), ay = this.tmpB.setFromMatrixColumn(this.shadowBasis, 1), az = this.tmpC.setFromMatrixColumn(this.shadowBasis, 2);
+    const abs = this.tmpD.copy(c);
+    const px = Math.round(abs.dot(ax) / texel) * texel, py = Math.round(abs.dot(ay) / texel) * texel, pz = abs.dot(az);
+    const center = this.tmpV.copy(ax).multiplyScalar(px).addScaledVector(ay, py).addScaledVector(az, pz).sub(this.origin);
     cam.position.copy(center).addScaledVector(sd, 180);
-    cam.up.set(0, 0, 1);
+    cam.up.copy(ay);
     cam.lookAt(center);
     cam.updateMatrixWorld();
+    this.uniforms.uShadowBias.value.set(texel * 1.2, 0.35 / (cam.far - cam.near) * texel * 4);
     const hide = [this.sky.group, this.sky.cloudMesh, this.particles.points, this.explosions.points, this.weather.group, this.outline, this.crack, this.beams.group];
     const was = hide.map((o) => o.visible);
     for (const o of hide) o.visible = false;

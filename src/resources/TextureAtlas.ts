@@ -36,7 +36,7 @@ export interface AtlasData {
   biomeColors: number[][];
 }
 
-const TINT_CODE: Record<string, number> = { grass: 1, foliage: 2, birch: 3, spruce: 4 };
+const TINT_CODE: Record<string, number> = { grass: 1, foliage: 2, birch: 3, spruce: 4, dry: 5 };
 
 function toCanvas(src: ImageSource | Px): HTMLCanvasElement {
   const c = document.createElement('canvas');
@@ -64,23 +64,6 @@ function grayscaleLike(c: HTMLCanvasElement): boolean {
   let gray = 0, n = 0;
   for (let i = 0; i < d.length; i += 4) if (d[i + 3] > 0) { n++; if (Math.abs(d[i] - d[i + 1]) + Math.abs(d[i + 1] - d[i + 2]) < 12) gray++; }
   return n > 0 && gray / n >= 0.75;
-}
-
-function amethystTint(src: HTMLCanvasElement): HTMLCanvasElement {
-  const c = document.createElement('canvas');
-  c.width = src.width; c.height = src.height;
-  const g = c.getContext('2d', { willReadFrequently: true })!;
-  g.drawImage(src, 0, 0);
-  const d = g.getImageData(0, 0, c.width, c.height);
-  for (let k = 0; k < d.data.length; k += 4) {
-    const r = d.data[k], gg = d.data[k + 1], b = d.data[k + 2];
-    const mx = Math.max(r, gg, b), mn = Math.min(r, gg, b);
-    if (!d.data[k + 3] || (r > b + 20 && mx - mn > 25)) continue;
-    const l = (mx + mn) / 2;
-    d.data[k] = Math.min(255, l * 0.9 + 60); d.data[k + 1] = Math.min(255, l * 0.55 + 25); d.data[k + 2] = Math.min(255, l * 1.1 + 90);
-  }
-  g.putImageData(d, 0, 0);
-  return c;
 }
 
 export class TextureAtlas {
@@ -469,6 +452,7 @@ export class TextureAtlas {
       if (b.id === 'badlands') { grass = [144, 129, 77]; foliage = [158, 129, 77]; }
       if (b.id === 'cherry_grove') { grass = [182, 219, 97]; foliage = [182, 219, 97]; }
       if (b.id === 'mangrove_swamp') { grass = [106, 112, 57]; foliage = [141, 177, 39]; }
+      if (b.id === 'dappled_forest') { grass = [168, 170, 78]; foliage = [196, 150, 62]; }
       if (b.id === 'dark_forest') grass = grass.map((c, i) => ((c & 0xfe) + [0x28, 0x34, 0x0a][i]) >> 1);
       out.push([...grass, ...foliage, ...b.water]);
     }
@@ -486,7 +470,7 @@ export class TextureAtlas {
     if (d) return toCanvas(d);
     const base = it.texture !== it.key ? ITEM_BY_KEY.get(it.texture) : undefined;
     const src = base ? this.itemSource(base) : null;
-    return src && it.special ? amethystTint(src) : src;
+    return src;
   }
 
   private drawIsoBlock(g: CanvasRenderingContext2D, b: BlockDef, x0: number, y0: number, size: number): void {
@@ -645,19 +629,20 @@ export class TextureAtlas {
         if (it.kind === 'block') {
           const bd = BLOCKS[it.id];
           const packItem = !!this.pack?.itemTextures.has(it.key) && this.pack.files.has(this.pack.itemTextures.get(it.key)!);
-          if (bd?.render === 'door' || ((bd?.render === 'redstone' || bd?.render === 'cave') && packItem) || (bd?.render === 'cave' && !packItem && defaultItemTexture(it.key))) src = this.itemSource(it);
+          const asItem = bd?.render === 'door' || ((bd?.render === 'redstone' || bd?.render === 'cave') && packItem) || (bd?.render === 'cave' && !packItem && !!defaultItemTexture(it.key));
+          if (asItem) src = this.itemSource(it);
           else {
             const tile = it.id === B.WHEAT ? this.data.special.wheat7 : this.data.blockTiles[it.id * FACE_SLOTS + (bd?.render === 'redstone' || bd?.render === 'rail' ? 2 : 4)];
             src = this.tileCanvases[tile] ?? null;
           }
-          const tint = this.data.tintTable[it.id * 2];
+          const tint = asItem ? 0 : this.data.tintTable[it.id * 2];
           if (src && tint) {
             const c = document.createElement('canvas');
             c.width = src.width; c.height = src.width;
             const cg = c.getContext('2d')!;
             cg.drawImage(src, 0, 0, src.width, src.width, 0, 0, src.width, src.width);
             const d = cg.getImageData(0, 0, c.width, c.height);
-            const col = tint === 1 ? [120, 180, 80] : [100, 170, 60];
+            const col = tint === 1 ? [120, 180, 80] : tint === 5 ? [176, 112, 60] : [100, 170, 60];
             for (let k = 0; k < d.data.length; k += 4) { d.data[k] = d.data[k] * col[0] / 255; d.data[k + 1] = d.data[k + 1] * col[1] / 255; d.data[k + 2] = d.data[k + 2] * col[2] / 255; }
             cg.putImageData(d, 0, 0);
             src = c;

@@ -1960,7 +1960,7 @@ export class WorldRoom extends DurableObject<Env> {
       }
       case 'death': { const s = this.sessionFor(ev.p.id); if (s) this.send(s, { t: 'death', msg: ev.msg }); return; }
       case 'respawn': { const s = this.sessionFor(ev.p.id); if (s) this.send(s, { t: 'respawn', x: ev.p.x, y: ev.p.y, z: ev.p.z }); return; }
-      case 'tp': { const s = this.sessionFor(ev.p.id); if (s) this.send(s, { t: 'tp', x: ev.p.x, y: ev.p.y, z: ev.p.z, ...(ev.yaw === undefined ? {} : { yaw: ev.yaw }) }); return; }
+      case 'tp': { const s = this.sessionFor(ev.p.id); if (s) { this.send(s, { t: 'tp', x: ev.p.x, y: ev.p.y, z: ev.p.z, ...(ev.yaw === undefined ? {} : { yaw: ev.yaw }) }); this.queueChunks(s, ev.p); } return; }
       case 'kick': {
         const pid = ev.p.id, reason = ev.reason, banMs = ev.banMs;
         setTimeout(() => {

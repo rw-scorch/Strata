@@ -157,6 +157,7 @@ class App {
       currentAtlas: () => this.atlas!,
       rebuildAtlas: (ids?: string[]) => this.rebuildAtlas(ids ?? getSettings().activePacks),
       activePackRef: () => this.activePackRef(),
+      currentPackKey: () => this.atlasKey,
       packIdForHash: async (hash: string, name?: string) => (await ResourcePackManager.findByHash(hash, name))?.id ?? null,
     };
   }
@@ -187,13 +188,14 @@ class App {
 
   async playRemote(code: string): Promise<void> {
     this.menus.hide();
-    const connecting = h('div', { class: 'screen loading-screen mc-load' }, h('div', { class: 'load-title' }, `Joining ${code}`), h('div', { class: 'load-step' }, 'Connecting to the server...'));
+    const stepEl = h('div', { class: 'load-step' }, 'Connecting to the server...');
+    const connecting = h('div', { class: 'screen loading-screen mc-load' }, h('div', { class: 'load-title' }, `Joining ${code}`), stepEl);
     this.screens.appendChild(connecting);
     void this.enterFullscreen();
     document.body.classList.add('in-game');
     const g = new Game(this.gameHooks(), this.atlas!);
     this.game = g;
-    try { await g.startRemote(code); connecting.remove(); }
+    try { await g.startRemote(code, (t) => { stepEl.textContent = t; }); connecting.remove(); }
     catch (e) {
       console.error(e);
       connecting.remove();

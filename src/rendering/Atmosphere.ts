@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { TICKS_PER_DAY, SEA_LEVEL } from '../core/constants';
 import type { SkyState } from './Sky';
 
-export type AtmoFx = 'spores' | 'petals' | 'dust' | 'pollen' | 'fireflies' | 'sparkle' | null;
+export type AtmoFx = 'spores' | 'petals' | 'leaves' | 'dust' | 'pollen' | 'fireflies' | 'sparkle' | null;
 
 export interface AtmoProfile { tint: [number, number, number]; amt: number; haze: number; humid: number; heat: number; fx: AtmoFx; }
 
@@ -32,6 +32,7 @@ export const ATMO: Record<string, AtmoProfile> = {
   meadow: P([0.82, 0.9, 1.0], 0.1, 0.0015, 0.45, 0, 'pollen'),
   old_growth_taiga: P([0.64, 0.75, 0.76], 0.26, 0.006, 0.9, 0, null),
   cherry_grove: P([1.0, 0.8, 0.88], 0.32, 0.0026, 0.45, 0, 'petals'),
+  dappled_forest: P([1.0, 0.86, 0.7], 0.22, 0.0024, 0.5, 0, 'leaves'),
   mangrove_swamp: P([0.56, 0.64, 0.46], 0.5, 0.0105, 1.0, 0, 'fireflies'),
   mushroom_fields: P([0.76, 0.62, 0.86], 0.46, 0.006, 0.7, 0, 'spores'),
   ice_spikes: P([0.8, 0.9, 1.0], 0.3, 0.0018, 0.1, 0, 'sparkle'),

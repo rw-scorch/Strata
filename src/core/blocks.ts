@@ -4,7 +4,7 @@ export type RenderType =
 
 export type ToolType = 'pickaxe' | 'axe' | 'shovel' | 'hoe' | 'sword';
 export type SoundGroup = 'stone' | 'wood' | 'grass' | 'dirt' | 'sand' | 'gravel' | 'glass' | 'snow' | 'cloth' | 'metal' | 'water' | 'lava';
-export type TintType = 'grass' | 'foliage' | 'birch' | 'spruce' | null;
+export type TintType = 'grass' | 'foliage' | 'birch' | 'spruce' | 'dry' | null;
 
 export interface FaceTextures {
   px: string; nx: string; py: string; ny: string; pz: string; nz: string;
@@ -588,8 +588,8 @@ COLORS.forEach((c, i) => {
   def(STAIRS2, 'stairs2', 'Stairs', 'Climb without jumping.', { ...stairs, category: 'hidden' });
 }
 
-export function isWoodFence(id: number): boolean { return id >= FENCE_BASE && id < FENCE_BASE + 10; }
-export function isGate(id: number): boolean { return id >= GATE_BASE && id < GATE_BASE + 10; }
+export function isWoodFence(id: number): boolean { return (id >= FENCE_BASE && id < FENCE_BASE + 10) || id === 1253; }
+export function isGate(id: number): boolean { return (id >= GATE_BASE && id < GATE_BASE + 10) || id === 1254; }
 export function isWall(id: number): boolean { return id >= WALL_BASE && id < WALL_BASE + 25; }
 export function isPane(id: number): boolean { return id === B.IRON_BARS || id === GLASS_PANE || (id >= STAINED_PANE_BASE && id < STAINED_PANE_BASE + 16); }
 export function isStainedPane(id: number): boolean { return id >= STAINED_PANE_BASE && id < STAINED_PANE_BASE + 16; }
@@ -696,7 +696,9 @@ export function gateCollision(meta: number): CBox[] {
 export const CAVE_TEX = [
   ...['up', 'down'].flatMap((d) => DRIP_THICK.map((t) => `pointed_dripstone_${d}_${t}`)),
   'cave_vines', 'cave_vines_lit', 'cave_vines_plant', 'cave_vines_plant_lit', 'spore_blossom', 'spore_blossom_base',
+  'weeping_vines', 'weeping_vines_plant', 'twisting_vines', 'twisting_vines_plant',
   'big_dripleaf_top', 'big_dripleaf_side', 'big_dripleaf_stem', 'small_dripleaf_top', 'small_dripleaf_side', 'small_dripleaf_stem_top', 'small_dripleaf_stem_bottom',
+  'shelf_mushroom_stage0', 'shelf_mushroom_stage1',
   'sculk_vein', 'sculk_sensor_tendril_inactive', 'sculk_sensor_tendril_active', 'sculk_shrieker_inner_top', 'sculk_shrieker_can_summon_inner_top', 'azalea_top', 'flowering_azalea_top', 'azalea_plant',
 ];
 
@@ -736,6 +738,29 @@ export function isShulker(id: number): boolean { return id === CB.SHULKER_BOX ||
 for (const c of COLORS) def(shulkerId(c), `${c}_shulker_box`, `${COLOR_NAMES[c]} Shulker Box`, 'A dyed shulker box. Keeps its contents when you break it.', { faces: ALL(`${c}_shulker_box`), hardness: 2, tool: 'pickaxe', interactive: true, drops: null, category: 'functional' });
 def(STARFALL_ORE, 'starfall_ore', 'Starfall Ore', 'Stone fused by a falling star. Glows faintly.', { faces: ALL('starfall_ore'), lightEmit: 7, hardness: 4, tool: 'pickaxe', tier: 2, sound: 'stone', drops: [{ item: 825, min: 1, max: 2 }], xp: [3, 7], category: 'hidden' });
 def(STARSHARD_BLOCK, 'starshard_block', 'Block of Starshard', 'Nine starshards packed into a glowing block.', { faces: ALL('starshard_block'), lightEmit: 12, hardness: 5, tool: 'pickaxe', tier: 2, sound: 'glass', category: 'hidden' });
+export const PB = {
+  POPLAR_LOG: 1244, POPLAR_WOOD: 1245, STRIPPED_POPLAR_LOG: 1246, STRIPPED_POPLAR_WOOD: 1247, POPLAR_PLANKS: 1248,
+  ORANGE_POPLAR_LEAVES: 1249, YELLOW_POPLAR_LEAVES: 1250, RED_POPLAR_LEAVES: 1251, POPLAR_SAPLING: 1252,
+  POPLAR_FENCE: 1253, POPLAR_FENCE_GATE: 1254, LEAF_LITTER: 1255, RED_SHRUB: 1256, SHELF_MUSHROOM: 1257,
+} as const;
+export const POPLAR_LEAVES = [PB.ORANGE_POPLAR_LEAVES, PB.YELLOW_POPLAR_LEAVES, PB.RED_POPLAR_LEAVES] as const;
+export const SHELF_GROWN = 4;
+export function isPoplarLog(id: number): boolean { return id >= PB.POPLAR_LOG && id <= PB.STRIPPED_POPLAR_WOOD; }
+export function litterCount(v: number): number { return ((v >>> 8) & 3) + 1; }
+def(PB.POPLAR_LOG, 'poplar_log', 'Poplar Log', 'Pale, furrowed bark from the dappled woods.', { faces: COL('poplar_log', 'poplar_log_top'), ...LOG });
+def(PB.POPLAR_WOOD, 'poplar_wood', 'Poplar Wood', 'Bark on every side, for pillars and beams.', { faces: ALL('poplar_log'), ...LOG });
+def(PB.STRIPPED_POPLAR_LOG, 'stripped_poplar_log', 'Stripped Poplar Log', 'A log with its bark shaved off by an axe.', { faces: COL('stripped_poplar_log', 'stripped_poplar_log_top'), ...LOG });
+def(PB.STRIPPED_POPLAR_WOOD, 'stripped_poplar_wood', 'Stripped Poplar Wood', 'Smooth bare timber on every side.', { faces: ALL('stripped_poplar_log'), ...LOG });
+def(PB.POPLAR_PLANKS, 'poplar_planks', 'Poplar Planks', 'Soft grey-brown timber with a fine grain.', { faces: ALL('poplar_planks'), ...PLANK });
+([['orange', 'Orange', 'Leaves the colour of a late harvest.'], ['yellow', 'Yellow', 'Leaves that glow gold in low sun.'], ['red', 'Red', 'Leaves gone deep crimson with the cold.']] as const).forEach(([k, n, d], i) => {
+  def(POPLAR_LEAVES[i], `${k}_poplar_leaves`, `${n} Poplar Leaves`, d, { faces: ALL(`${k}_poplar_leaves`), ...LEAVES, drops: [{ item: PB.POPLAR_SAPLING, chance: 0.05 }, { item: 256, chance: 0.02 }] });
+});
+def(PB.POPLAR_SAPLING, 'poplar_sapling', 'Poplar Sapling', 'Grows into a tall poplar in orange, yellow or red.', { faces: ALL('poplar_sapling'), ...PLANT });
+def(PB.POPLAR_FENCE, 'poplar_fence', 'Poplar Fence', 'Links to fences, gates and solid blocks. Too tall to jump.', { faces: ALL('poplar_planks'), render: 'fence', hardness: 2, tool: 'axe', sound: 'wood', ...CONN });
+def(PB.POPLAR_FENCE_GATE, 'poplar_fence_gate', 'Poplar Fence Gate', 'A gate for fences and walls. Use it to swing it open; redstone works too.', { faces: ALL('poplar_planks'), render: 'gate', hardness: 2, tool: 'axe', sound: 'wood', interactive: true, ...CONN });
+def(PB.LEAF_LITTER, 'leaf_litter', 'Leaf Litter', 'A drift of fallen leaves. Place more on the same spot to cover it, up to four.', { faces: ALL('leaf_litter'), render: 'cave', solid: false, opaque: false, lightFilter: 0, hardness: 0, sound: 'grass', replaceable: true, needsSupport: 'solid', tint: 'dry', category: 'nature' });
+def(PB.RED_SHRUB, 'red_shrub', 'Red Shrub', 'A low bush gone scarlet for the season.', { faces: ALL('red_shrub'), ...PLANT, replaceable: true });
+def(PB.SHELF_MUSHROOM, 'shelf_mushroom', 'Shelf Mushroom', 'A bracket fungus that grows on the side of logs. Bone meal fattens it up.', { faces: ALL('shelf_mushroom_particle'), render: 'cave', solid: false, opaque: false, lightFilter: 0, hardness: 0.2, sound: 'grass', category: 'nature' });
 export type SignKind = 'stand' | 'wall' | 'hang' | 'wallhang';
 export function signKind(id: number): SignKind | null {
   if (id < SIGN_BASE || id >= SIGN_BASE + 32) return null;
@@ -767,16 +792,17 @@ export function strippedOf(v: number): number | null {
   const li = LOG_VALUES.findIndex((lv) => bid(lv) === id && (lv >>> 12) === (v >>> 12));
   if (li >= 0) return makeBlock(STRIPPED_LOG_BASE + li, ax);
   if (id >= WOOD_BASE && id < WOOD_BASE + 8) return makeBlock(STRIPPED_WOOD_BASE + id - WOOD_BASE, ax);
+  if (id === PB.POPLAR_LOG || id === PB.POPLAR_WOOD) return makeBlock(id + 2, ax);
   return null;
 }
 export function isLogLike(v: number): boolean {
   const id = bid(v);
-  return id === 14 || id === 16 || id === 18 || id === 20 || id === CB.DEEPSLATE || id === CHAIN || (id >= STRIPPED_LOG_BASE && id < STRIPPED_WOOD_BASE + 8);
+  return id === 14 || id === 16 || id === 18 || id === 20 || id === CB.DEEPSLATE || id === CHAIN || (id >= STRIPPED_LOG_BASE && id < STRIPPED_WOOD_BASE + 8) || isPoplarLog(id);
 }
 export const AXIS_X = 1, AXIS_Z = 2;
 export function logAxis(v: number): number {
   const id = bid(v);
-  if (id >= STRIPPED_LOG_BASE && id < STRIPPED_WOOD_BASE + 8) return (v >>> 8) & 3;
+  if ((id >= STRIPPED_LOG_BASE && id < STRIPPED_WOOD_BASE + 8) || isPoplarLog(id)) return (v >>> 8) & 3;
   if (id === 14 || id === 16 || id === 18 || id === 20 || id === CB.DEEPSLATE || id === CHAIN) return (v >>> 8) & 3;
   return 0;
 }
@@ -926,6 +952,7 @@ export const SHAPE_MATS: { id: number; key: string; name: string }[] = [
   { id: NB.MUD_BRICKS, key: 'mud_brick', name: 'Mud Brick' }, { id: NB.RED_NETHER_BRICKS, key: 'red_nether_brick', name: 'Red Nether Brick' },
   { id: XB + XV.CRIMSON_PLANKS, key: 'crimson', name: 'Crimson' }, { id: XB + XV.WARPED_PLANKS, key: 'warped', name: 'Warped' },
   { id: XB + XV.POLISHED_BLACKSTONE, key: 'polished_blackstone', name: 'Polished Blackstone' },
+  { id: 1248, key: 'poplar', name: 'Poplar' },
 ];
 export const SLAB_ITEM = 400, STAIRS_ITEM = 440, SLAB_TOP = 32, STAIRS_UP = 128;
 export function slabItem(i: number): number { return i < 21 ? SLAB_ITEM + i : i < 27 ? 470 + (i - 21) : 520 + (i - 27); }
@@ -1061,7 +1088,8 @@ export function selectionBox(v: number): [number, number, number, number, number
     const bs = id === CB.BIG_DRIPLEAF ? [[0, 11 / 16, 0, 1, 15 / 16, 1]] : customBoxes(v);
     if (bs.length) return [Math.min(...bs.map((b) => b[0])), Math.min(...bs.map((b) => b[1])), Math.min(...bs.map((b) => b[2])), Math.max(...bs.map((b) => b[3])), Math.max(...bs.map((b) => b[4])), Math.max(...bs.map((b) => b[5]))];
   }
-  if (id === CB.SCULK_VEIN) return [0, 0, 0, 1, 1 / 16, 1];
+  if (id === CB.SCULK_VEIN || id === PB.LEAF_LITTER) return [0, 0, 0, 1, 1 / 16, 1];
+  if (id === PB.SHELF_MUSHROOM) { const b = edgeBox((v >>> 8) & 3, ((v >>> 8) & SHELF_GROWN) ? 10 / 16 : 7 / 16); return [b[0], 6 / 16, b[2], b[3], 11 / 16, b[5]]; }
   if (id === B.MUD || isSoulSand(v)) return [0, 0, 0, 1, 1, 1];
   if (isGate(id)) return gateRot([0, 0, 6, 16, 16, 10], (v >>> 8) & 3);
   if (isSignId(id)) return signBox(v);

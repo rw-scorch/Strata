@@ -1,7 +1,7 @@
 import { DRAGON_HEAD_PARTS, headBox, headLocalFace, headTileKey } from '../core/dragonHead';
 import type { BlockArray } from '../core/chunk';
 import { WORLD_HEIGHT } from '../core/constants';
-import { BLOCKS, B, OPAQUE, LIGHT_FILTER, LIGHT_EMIT, DOOR_OPEN, DOOR_UPPER, doorFacing, edgeBox, FACING_DIRS, isWaterPlant, SHAPE_MATS, shapeBoxes, customBoxes, fenceBoxes, shapeMatIndex, connMask, connVisual, wallPost, gateVisual, isWall, isStainedPane, STAINED_PANE_BASE, COLORS, CROPS, tix, trapdoorBox, TD_SPECIES_MIN, bid, isBaseId, ID_LIMIT, CB, DL_TILT_SHIFT, SMALL_UPPER, DRIP_DOWN, DRIP_THICK, SENSOR_ACTIVE, FRAME_EYE, CHORUS_DEAD, emitOf, CAMPFIRE_LIT, LANTERN_HANGING, isLogLike, makeBlock } from '../core/blocks';
+import { BLOCKS, B, OPAQUE, LIGHT_FILTER, LIGHT_EMIT, DOOR_OPEN, DOOR_UPPER, doorFacing, edgeBox, FACING_DIRS, isWaterPlant, SHAPE_MATS, shapeBoxes, customBoxes, fenceBoxes, shapeMatIndex, connMask, connVisual, wallPost, gateVisual, isWall, isStainedPane, STAINED_PANE_BASE, COLORS, CROPS, tix, trapdoorBox, TD_SPECIES_MIN, bid, isBaseId, ID_LIMIT, CB, DL_TILT_SHIFT, SMALL_UPPER, DRIP_DOWN, DRIP_THICK, SENSOR_ACTIVE, FRAME_EYE, CHORUS_DEAD, emitOf, CAMPFIRE_LIT, LANTERN_HANGING, isLogLike, makeBlock, PB, SHELF_GROWN } from '../core/blocks';
 import { wireShape } from '../core/sim/redstone';
 import { fluidHeight } from '../core/sim/fluids';
 import type { WorldGenerator } from '../core/worldgen/WorldGenerator';
@@ -263,6 +263,7 @@ const tintOut = [0, 0, 0];
 function tintAt(lx: number, lz: number, code: number): void {
   if (code === 3) { tintOut[0] = 128; tintOut[1] = 167; tintOut[2] = 85; return; }
   if (code === 4) { tintOut[0] = 97; tintOut[1] = 153; tintOut[2] = 97; return; }
+  if (code === 5) { tintOut[0] = 176; tintOut[1] = 112; tintOut[2] = 60; return; }
   const off = code === 1 ? 0 : code === 2 ? 3 : 6;
   const fx = Math.min(3.999, lx / 4), fz = Math.min(3.999, lz / 4);
   const gx = Math.floor(fx), gz = Math.floor(fz), tx = fx - gx, tz = fz - gz;
@@ -562,6 +563,46 @@ function boxFaces(bd: Builder, x0: number, y0: number, z0: number, x1: number, y
   }
 }
 
+type ModelEl = [number[], number[], Record<string, number[]>];
+const SHELF_MODEL: ModelEl[][] = [
+  [[[3, 9, 9], [13, 11, 16], { n: [5, 2, 10, 3], e: [5, 0, 8.5, 1], s: [5, 3, 10, 4], w: [5, 1, 8.5, 2], u: [5, 3.5, 0, 0], d: [5, 3.5, 0, 7] }],
+    [[5, 8, 12], [11, 9, 16], { n: [5, 5, 8, 5.5], e: [5, 4, 7, 4.5], s: [5, 5.5, 8, 6], w: [5, 4.5, 7, 5], u: [3, 9, 0, 7], d: [3, 9, 0, 11] }]],
+  [[[1, 8, 6], [15, 11, 16], { n: [7, 3, 14, 4.5], e: [7, 0, 12, 1.5], s: [7, 4.5, 14, 6], w: [7, 1.5, 12, 3], u: [7, 5, 0, 0], d: [7, 5, 0, 10] }],
+    [[4, 6, 10], [12, 8, 16], { n: [4, 12, 8, 13], e: [4, 10, 7, 11], s: [4, 13, 8, 14], w: [4, 11, 7, 12], u: [4, 13, 0, 10], d: [4, 13, 0, 16] }]],
+];
+const ROT_CYCLE = [5, 0, 4, 1], FACE_KEY = ['e', 'w', 'u', 'd', 's', 'n'];
+function modelElement(bd: Builder, x: number, y: number, z: number, el: ModelEl, r: number, tile: number, sk: number, bl: number, flags: number): void {
+  const [f, t, uv] = el;
+  const rot = (px: number, pz: number, n: number): [number, number] => { for (let i = 0; i < n; i++) [px, pz] = [16 - pz, px]; return [px, pz]; };
+  const a = rot(f[0], f[2], r), b = rot(t[0], t[2], r);
+  const x0 = Math.min(a[0], b[0]) / 16, x1 = Math.max(a[0], b[0]) / 16, z0 = Math.min(a[1], b[1]) / 16, z1 = Math.max(a[1], b[1]) / 16, y0 = f[1] / 16, y1 = t[1] / 16;
+  const faces: number[][][] = [
+    [[x1, y0, z1], [x1, y0, z0], [x1, y1, z0], [x1, y1, z1]], [[x0, y0, z0], [x0, y0, z1], [x0, y1, z1], [x0, y1, z0]],
+    [[x0, y1, z1], [x1, y1, z1], [x1, y1, z0], [x0, y1, z0]], [[x0, y0, z0], [x1, y0, z0], [x1, y0, z1], [x0, y0, z1]],
+    [[x0, y0, z1], [x1, y0, z1], [x1, y1, z1], [x0, y1, z1]], [[x1, y0, z0], [x0, y0, z0], [x0, y1, z0], [x1, y1, z0]],
+  ];
+  const lerp = (p: number, q: number, k: number) => (p + (q - p) * k) / 16;
+  for (let d = 0; d < 6; d++) {
+    const md = d === 2 || d === 3 ? d : ROT_CYCLE[(ROT_CYCLE.indexOf(d) - r + 4) & 3];
+    const fu = uv[FACE_KEY[md]];
+    if (!fu) continue;
+    const uvs = faces[d].map(([px, py, pz]) => {
+      const [mx, mz] = rot(px * 16, pz * 16, (4 - r) & 3);
+      const kx = (mx - f[0]) / (t[0] - f[0] || 1), kz = (mz - f[2]) / (t[2] - f[2] || 1), ky = (t[1] - py * 16) / (t[1] - f[1] || 1);
+      switch (md) {
+        case 2: return [lerp(fu[0], fu[2], kx), lerp(fu[1], fu[3], kz)];
+        case 3: return [lerp(fu[0], fu[2], kx), lerp(fu[1], fu[3], 1 - kz)];
+        case 5: return [lerp(fu[0], fu[2], 1 - kx), lerp(fu[1], fu[3], ky)];
+        case 4: return [lerp(fu[0], fu[2], kx), lerp(fu[1], fu[3], ky)];
+        case 0: return [lerp(fu[0], fu[2], 1 - kz), lerp(fu[1], fu[3], ky)];
+        default: return [lerp(fu[0], fu[2], kz), lerp(fu[1], fu[3], ky)];
+      }
+    });
+    quadRaw(bd, faces[d].map(([px, py, pz]) => [x + px, y + py, z + pz]), uvs, tile, sk, bl, SHADE[d], 255, 255, 255, flags, false);
+  }
+}
+const LITTER_RECTS = [[[0, 0, 8, 8]], [[0, 0, 8, 16]], [[0, 0, 8, 16], [8, 8, 16, 16]], [[0, 0, 16, 16]]];
+
 function special(ctx: MesherContext, code: number, id: number, v: number, x: number, y: number, z: number, rx: number, rz: number, smooth: boolean): void {
   const tiles = ctx.atlas.blockTiles;
   const sp = ctx.atlas.special;
@@ -716,12 +757,14 @@ function special(ctx: MesherContext, code: number, id: number, v: number, x: num
         const hh = hash2(x + 7919 * 0, z, y * 31 + 17);
         ox = ((hh & 15) / 15 - 0.5) * 0.35; oz = (((hh >> 4) & 15) / 15 - 0.5) * 0.35;
       }
-      const tile = code === 7 ? (id === B.NETHER_WART ? sp[`wart${meta & 3}`] : CROPS[id] ? sp[`${CROPS[id].tex}${CROPS[id].stages[meta & 7] ?? 0}`] : sp[`wheat${meta & 7}`]) : tiles[tix(v) * FS + 4];
+      const vine = id === B.WEEPING_VINES ? -1 : id === B.TWISTING_VINES ? 1 : 0;
+      const vineBody = vine !== 0 && (vine < 0 ? (y > 0 && bid(region[ridx(rx, y - 1, rz)]) === id) : (y + 1 < H && bid(region[ridx(rx, y + 1, rz)]) === id));
+      const tile = vine ? (sp[vineBody ? (vine < 0 ? 'weeping_vines_plant' : 'twisting_vines_plant') : (vine < 0 ? 'weeping_vines' : 'twisting_vines')] ?? tiles[tix(v) * FS + 4]) : code === 7 ? (id === B.NETHER_WART ? sp[`wart${meta & 3}`] : CROPS[id] ? sp[`${CROPS[id].tex}${CROPS[id].stages[meta & 7] ?? 0}`] : sp[`wheat${meta & 7}`]) : tiles[tix(v) * FS + 4];
       const flags = (id === B.TALL_GRASS || id === B.FERN || code === 7 || isWaterPlant(id) ? 4 : 0) | (tcode ? 1 : 0);
       if (isWaterPlant(id)) special(ctx, 5, B.WATER, B.WATER, x, y, z, rx, rz, smooth);
       const bx = x + ox, bz = z + oz;
       if (code === 6) {
-        const a = 0.15, c = 0.85, top2 = y + (id === B.SUGAR_CANE ? 1 : 0.95);
+        const a = vine ? 0.05 : 0.15, c = 1 - a, top2 = y + (id === B.SUGAR_CANE || vine ? 1 : 0.95);
         quadRaw(cut, [[bx + a, y, bz + a], [bx + c, y, bz + c], [bx + c, top2, bz + c], [bx + a, top2, bz + a]], [[0, 1], [1, 1], [1, 0], [0, 0]], tile, sk, bl, 230, r, g, b, flags, true);
         quadRaw(cut, [[bx + a, y, bz + c], [bx + c, y, bz + a], [bx + c, top2, bz + a], [bx + a, top2, bz + c]], [[0, 1], [1, 1], [1, 0], [0, 0]], tile, sk, bl, 230, r, g, b, flags, true);
       } else {
@@ -762,6 +805,15 @@ function special(ctx: MesherContext, code: number, id: number, v: number, x: num
         x2(sp[`pointed_dripstone_${dn ? 'down' : 'up'}_${DRIP_THICK[t]}`], y, y + 1, 0, 0.12);
       } else if (id === CB.SCULK_VEIN) {
         flat(sp.sculk_vein, y + 1 / 64);
+      } else if (id === PB.LEAF_LITTER) {
+        const rot = (meta >> 2) & 3, tl = tiles[tix(v) * FS + 2], yy = y + 0.25 / 16;
+        const rp = (px: number, pz: number): number[] => { for (let i = 0; i < rot; i++) [px, pz] = [16 - pz, px]; return [x + px / 16, yy, z + pz / 16]; };
+        for (const [u0, v0, u1, v1] of LITTER_RECTS[meta & 3]) {
+          quadRaw(cut, [rp(u0, v1), rp(u1, v1), rp(u1, v0), rp(u0, v0)], [[u0 / 16, v1 / 16], [u1 / 16, v1 / 16], [u1 / 16, v0 / 16], [u0 / 16, v0 / 16]], tl, sk, bl, 255, r, g, b, tcode ? F_TINT : 0, true);
+        }
+      } else if (id === PB.SHELF_MUSHROOM) {
+        const big = (meta & SHELF_GROWN) !== 0, tl = sp[big ? 'shelf_mushroom_stage1' : 'shelf_mushroom_stage0'] ?? tiles[tix(v) * FS];
+        for (const el of SHELF_MODEL[big ? 1 : 0]) modelElement(cut, x, y, z, el, ((meta & 3) + 2) & 3, tl, sk, bl, 0);
       }
       return;
     }

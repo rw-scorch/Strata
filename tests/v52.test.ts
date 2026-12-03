@@ -103,7 +103,7 @@ describe('v52 boats', () => {
 
 describe('v52 deepslate', () => {
   it('fills the deep layers with deepslate and deepslate ores', () => {
-    expect(GEN_LEVEL).toBe(17);
+    expect(GEN_LEVEL).toBeGreaterThanOrEqual(17);
     const g = new WorldGenerator(1234);
     let deep = 0, stone = 0, ores = 0, high = 0;
     for (let cx = 0; cx < 3; cx++) for (let cz = 0; cz < 3; cz++) {

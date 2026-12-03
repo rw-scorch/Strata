@@ -64,6 +64,7 @@ export interface AppHooks {
   rebuildAtlas(packIds?: string[]): Promise<TextureAtlas>;
   activePackRef(): { name: string; hash: string } | null;
   packIdForHash(hash: string, name?: string): Promise<string | null>;
+  currentPackKey(): string;
 }
 
 type State = 'loading' | 'playing' | 'paused' | 'inventory' | 'chat' | 'dead' | 'menu';
@@ -542,19 +543,23 @@ export class Game {
     this.begin();
   }
 
-  async startRemote(code: string): Promise<void> {
+  async startRemote(code: string, step: (t: string) => void = () => {}): Promise<void> {
     const s = getSettings();
     const remote = new RemoteSession(code, getIdentity(), s.playerName || 'Wayfarer', s.appearance);
     const welcome = await remote.connect();
     const room = welcome.room;
     let packIds = s.activePacks;
     let packNote = '';
+    step(`Joined ${room.name ?? code}.`);
     if (room.pack) {
+      step(`Looking for the world's resource pack "${room.pack.name}"...`);
       const id = await this.app.packIdForHash(room.pack.hash, room.pack.name);
       if (id) { packIds = [id]; packNote = `This world shares the resource pack "${room.pack.name}". It is installed, so you will see it.`; }
       else { packIds = room.settings.personalPacks ? s.activePacks : []; packNote = `This world suggests the resource pack "${room.pack.name}". You do not have it installed, so ${room.settings.personalPacks ? 'your own packs' : 'default textures'} are used. To see it, open Resource Packs from the pause menu and import your own copy of "${room.pack.name}". Gameplay is unaffected.`; }
     } else if (!room.settings.personalPacks) { packIds = []; if (s.activePacks.length) packNote = 'This world uses default textures for everyone.'; }
+    if (packIds.join('|') !== this.app.currentPackKey()) step(packIds.length ? 'Building textures from the resource pack. Big packs can take a little while...' : 'Switching to default textures...');
     this.atlas = await this.app.rebuildAtlas(packIds);
+    step('Loading the world...');
     this.setupCommon(room.seed, true, room.arena ?? null, room.climate, false);
     this.session = remote;
     remote.attach(this.chunks, this.ev, welcome);
