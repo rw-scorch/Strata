@@ -6,6 +6,7 @@ import { Menus } from './ui/Menus';
 import { Game } from './game/Game';
 import { TextureAtlas } from './resources/TextureAtlas';
 import { ResourcePackManager } from './resources/ResourcePackManager';
+import { installLeaveGuard, setInWorld, releaseKeys, allowLeave } from './controls/browserGuard';
 import { loginSeen, getSettings, isTouchDevice, onSettings, supporterRequest, getAccount } from './storage/Settings';
 import { showSettings } from './ui/SettingsUI';
 import { showResourcePacks } from './ui/ResourcePackUI';
@@ -45,6 +46,7 @@ class App {
   }
 
   async init(): Promise<void> {
+    installLeaveGuard();
     const unlock = () => audio.unlock();
     window.addEventListener('pointerdown', unlock, { capture: true });
     window.addEventListener('keydown', unlock, { capture: true });
@@ -151,7 +153,7 @@ class App {
 
   private gameHooks() {
     return {
-      exitToTitle: (reason?: string) => { this.game = null; document.body.classList.remove('in-game'); this.menus.title(); if (reason) toast(reason, 'info', 5000); void this.rebuildAtlas(getSettings().activePacks); },
+      exitToTitle: (reason?: string) => { this.game = null; setInWorld(false); releaseKeys(); document.body.classList.remove('in-game'); this.menus.title(); if (reason) toast(reason, 'info', 5000); void this.rebuildAtlas(getSettings().activePacks); },
       openSettings: (c: () => void) => this.openSettings(c),
       openPacks: (c: () => void) => this.openPacks(c),
       currentAtlas: () => this.atlas!,
@@ -172,6 +174,7 @@ class App {
   async playLocal(meta: WorldMeta): Promise<void> {
     this.menus.hide();
     void this.enterFullscreen();
+    setInWorld(true);
     document.body.classList.add('in-game');
     const g = new Game(this.gameHooks(), this.atlas!);
     this.game = g;
@@ -179,6 +182,7 @@ class App {
     catch (e) {
       console.error(e);
       this.game = null;
+      setInWorld(false);
       document.body.classList.remove('in-game');
       document.querySelectorAll('.loading-screen').forEach((x) => x.remove());
       this.menus.worlds();
@@ -192,6 +196,7 @@ class App {
     const connecting = h('div', { class: 'screen loading-screen mc-load' }, h('div', { class: 'load-title' }, `Joining ${code}`), stepEl);
     this.screens.appendChild(connecting);
     void this.enterFullscreen();
+    setInWorld(true);
     document.body.classList.add('in-game');
     const g = new Game(this.gameHooks(), this.atlas!);
     this.game = g;
@@ -200,6 +205,7 @@ class App {
       console.error(e);
       connecting.remove();
       this.game = null;
+      setInWorld(false);
       document.body.classList.remove('in-game');
       document.querySelectorAll('.loading-screen').forEach((x) => x.remove());
       this.menus.multiplayer();
@@ -226,6 +232,7 @@ class App {
       if (reloading) return;
       reloading = true;
       if (this.game) { toast('Update installed. It will apply next time you open Strata.', 'info', 5000); return; }
+      allowLeave();
       location.reload();
     });
   }

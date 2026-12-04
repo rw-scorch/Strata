@@ -1,4 +1,4 @@
-import { CHUNK_SIZE, WORLD_HEIGHT, CHUNK_VOLUME, LEGACY_VOLUME } from './constants';
+import { CHUNK_SIZE, WORLD_HEIGHT, CHUNK_VOLUME, SECTION_VOLUME } from './constants';
 
 export function chunkKey(cx: number, cz: number): string {
   return `${cx},${cz}`;
@@ -21,6 +21,13 @@ export function compactBlocks(b: BlockArray): BlockArray {
   return Uint16Array.from(b);
 }
 
+export function trimBlocks(b: BlockArray): BlockArray {
+  let last = Math.min(b.length, CHUNK_VOLUME) - 1;
+  while (last >= 0 && b[last] === 0) last--;
+  const n = Math.max(1, Math.ceil((last + 1) / SECTION_VOLUME)) * SECTION_VOLUME;
+  return n === b.length ? b : b.slice(0, n);
+}
+
 export function padBlocks(b: BlockArray): BlockArray {
   if (b.length >= CHUNK_VOLUME) return b;
   const out = b instanceof Uint16Array ? new Uint16Array(CHUNK_VOLUME) : new Uint32Array(CHUNK_VOLUME);
@@ -38,18 +45,27 @@ export class ChunkData {
   constructor(cx: number, cz: number, blocks?: BlockArray) {
     this.cx = cx;
     this.cz = cz;
-    this.blocks = blocks ? compactBlocks(padBlocks(blocks)) : new Uint16Array(CHUNK_VOLUME);
+    this.blocks = blocks ? compactBlocks(trimBlocks(blocks)) : new Uint16Array(SECTION_VOLUME);
   }
+
+  get top(): number { return this.blocks.length >> 8; }
 
   get(x: number, y: number, z: number): number {
     if (y < 0 || y >= WORLD_HEIGHT) return 0;
-    return this.blocks[(y * CHUNK_SIZE + z) * CHUNK_SIZE + x];
+    return this.blocks[(y * CHUNK_SIZE + z) * CHUNK_SIZE + x] ?? 0;
   }
 
   set(x: number, y: number, z: number, v: number): void {
     if (y < 0 || y >= WORLD_HEIGHT) return;
+    const i = (y * CHUNK_SIZE + z) * CHUNK_SIZE + x;
+    if (i >= this.blocks.length) {
+      if (!v) return;
+      const n = new (this.blocks instanceof Uint16Array ? Uint16Array : Uint32Array)((Math.floor(i / SECTION_VOLUME) + 1) * SECTION_VOLUME);
+      n.set(this.blocks);
+      this.blocks = n;
+    }
     if (v > 0xffff && this.blocks instanceof Uint16Array) this.blocks = Uint32Array.from(this.blocks);
-    this.blocks[(y * CHUNK_SIZE + z) * CHUNK_SIZE + x] = v;
+    this.blocks[i] = v;
     this.version++;
   }
 }
@@ -89,7 +105,7 @@ export function decodeRLE(rle: Uint16Array, length = CHUNK_VOLUME): Uint32Array 
       o += run;
     }
   }
-  if (o !== length && !(length === CHUNK_VOLUME && o === LEGACY_VOLUME)) throw new Error('RLE length mismatch');
+  if (o !== length && !(length === CHUNK_VOLUME && o < length && o % SECTION_VOLUME === 0)) throw new Error('RLE length mismatch');
   return out;
 }
 

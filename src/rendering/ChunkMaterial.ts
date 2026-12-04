@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { POS_SCALE } from './Mesher';
+import { POS_SCALE, Y_BIAS } from './Mesher';
 import { ATMO_GLSL, atmoUniforms, type AtmoUniforms } from './Atmosphere';
 
 export interface WorldUniforms extends AtmoUniforms {
@@ -564,8 +564,8 @@ export function chunkGeometry(b: { pos: Int16Array; uv: Int16Array; light: Uint8
   g.setAttribute('aLight', new THREE.BufferAttribute(b.light, 4, true));
   g.setAttribute('aTint', new THREE.BufferAttribute(b.tint, 4, true));
   g.setIndex(new THREE.BufferAttribute(b.idx, 1));
-  g.boundingBox = new THREE.Box3(new THREE.Vector3(0, 0, 0), new THREE.Vector3(16 * S, height * S, 16 * S));
-  g.boundingSphere = new THREE.Sphere(new THREE.Vector3(8 * S, (height / 2) * S, 8 * S), Math.sqrt(128 + (height / 2) ** 2) * S);
+  g.boundingBox = new THREE.Box3(new THREE.Vector3(0, -Y_BIAS * S, 0), new THREE.Vector3(16 * S, (height - Y_BIAS) * S, 16 * S));
+  g.boundingSphere = new THREE.Sphere(new THREE.Vector3(8 * S, (height / 2 - Y_BIAS) * S, 8 * S), Math.sqrt(128 + (height / 2) ** 2) * S);
   return g;
 }
 

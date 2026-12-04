@@ -1,10 +1,13 @@
-import { LEGACY_HEIGHT, WORLD_HEIGHT } from '../constants';
+import { LEGACY_HEIGHT, TALL_HEIGHT, WORLD_HEIGHT } from '../constants';
 
-export const GEN_LEVEL = 20;
+export const GEN_LEVEL = 21;
 export const TALL_LEVEL = 20;
 export const STRUCT3_LEVEL = 20;
+export const ORDER_LEVEL = 21;
+export const ORE_LEVEL = 21;
+export const SKY_LEVEL = 21;
 export const GH = { top: LEGACY_HEIGHT };
-export function topFor(level: number): number { return level >= TALL_LEVEL ? WORLD_HEIGHT : LEGACY_HEIGHT; }
+export function topFor(level: number): number { return level >= SKY_LEVEL ? WORLD_HEIGHT : level >= TALL_LEVEL ? TALL_HEIGHT : LEGACY_HEIGHT; }
 export const SULFUR_LEVEL = 19;
 export const DAPPLED_LEVEL = 18;
 export const DEEP_LEVEL = 17;

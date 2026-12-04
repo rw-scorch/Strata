@@ -5,7 +5,8 @@ import { CHUNK_SIZE, WORLD_HEIGHT } from './constants';
 export const ORE_REVEAL_RADIUS = 5;
 
 const HIDDEN = new Uint8Array(ID_LIMIT);
-for (const id of [B.COAL_ORE, B.IRON_ORE, B.GOLD_ORE, B.AETHERITE_ORE, B.COPPER_ORE, B.REDSTONE_ORE, B.LAPIS_ORE]) HIDDEN[id] = 1;
+for (const id of [B.COAL_ORE, B.IRON_ORE, B.GOLD_ORE, B.AETHERITE_ORE, B.COPPER_ORE, B.REDSTONE_ORE, B.LAPIS_ORE, 1274]) HIDDEN[id] = 1;
+HIDDEN[1275] = 2;
 
 for (let i = 0; i < 7; i++) HIDDEN[DEEPSLATE_ORE_BASE + i] = 2;
 const DEEP = makeBlock(CB.DEEPSLATE);
@@ -33,7 +34,7 @@ function chunkGetter(blocks: BlockArray, cx: number, cz: number, world: BlockGet
   const bx = cx * CHUNK_SIZE, bz = cz * CHUNK_SIZE;
   return (x, y, z) => {
     const lx = x - bx, lz = z - bz;
-    if (lx >= 0 && lx < CHUNK_SIZE && lz >= 0 && lz < CHUNK_SIZE) return blocks[(y * CHUNK_SIZE + lz) * CHUNK_SIZE + lx];
+    if (lx >= 0 && lx < CHUNK_SIZE && lz >= 0 && lz < CHUNK_SIZE) return blocks[(y * CHUNK_SIZE + lz) * CHUNK_SIZE + lx] ?? 0;
     return world(x, y, z);
   };
 }

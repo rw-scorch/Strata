@@ -101,7 +101,7 @@ describe('v36 mob farms', () => {
       }
       return c;
     };
-    const store: WorldStore = { getBlock: (x, y, z) => get(x >> 4, z >> 4).get(x & 15, y, z & 15), setBlock: (x, y, z, v) => get(x >> 4, z >> 4).set(x & 15, y, z & 15, v), isLoaded: () => true };
+    const store: WorldStore = { getBlock: (x, y, z) => get(x >> 4, z >> 4).get(x & 15, y, z & 15), setBlock: (x, y, z, v) => get(x >> 4, z >> 4).set(x & 15, y, z & 15, v), isLoaded: () => true, raw: (cx, cz) => get(cx, cz).blocks };
     const sim = new WorldSim({ seed: 3, store, gen, difficulty: 'normal', emit: () => {}, validateMoves: false, authoritative: true });
     sim.time = 6000; sim.settings.dayCycle = false;
     const p = newPlayer('p1', 'Afk', 'survival', { x: 30.5, y: Y - 30, z: 0.5 });

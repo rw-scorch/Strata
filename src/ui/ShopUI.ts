@@ -1,4 +1,5 @@
 import { h, clear, toast, modal, confirmDialog } from './dom';
+import { allowLeave } from '../controls/browserGuard';
 import { shopRequest, type ShopState } from '../storage/Settings';
 import { COSMETICS, COS_BY_ID, CRATES, KEY_CAP, RARITY_COLOR, priceOf, type Cosmetic, type CosKind, type CapeLook, type TitleLook, type TrailLook, type CrateDef } from '../core/shop';
 import { capePreview } from '../rendering/CapeArt';
@@ -55,7 +56,7 @@ export function buildShop(onBack: () => void): HTMLElement {
     const r = await shopRequest(op, extra);
     busy = false;
     if (!r.ok) { toast(r.error, 'error'); return; }
-    if (op === 'checkout') { location.href = r.data.url!; return; }
+    if (op === 'checkout') { allowLeave(); location.href = r.data.url!; return; }
     st = r.data;
     if (okMsg) toast(okMsg(r.data), 'info');
     draw();

@@ -2,6 +2,7 @@ import { loadCustomSkin, saveCustomSkin, readSkinFile, skinFromAppearance, canva
 import { openSkinEditor, SkinPreview } from './SkinEditor';
 import { h, toast } from './dom';
 import { getSettings, updateSettings, GraphicsPreset, isTouchDevice, Settings } from '../storage/Settings';
+import { keysLockable } from '../controls/browserGuard';
 import { storageEstimate, requestPersistence } from '../storage/db';
 import { GAME_VERSION, PROTOCOL_VERSION } from '../core/constants';
 import { MobileControls } from '../controls/MobileControls';
@@ -149,6 +150,8 @@ export function showSettings(parent: HTMLElement, ctx: SettingsContext, onClose:
           mcRow(mcCycle('Crouch', [['hold', 'Hold'], ['toggle', 'Toggle']], s.toggleCrouch ? 'toggle' : 'hold', (v) => set({ toggleCrouch: v === 'toggle' }), { tip: 'Keyboard crouch. Toggle: tap the crouch key once to crouch and again to stand. The touch Crouch button always toggles.' })),
           mcRow(mcCycle('Elytra Flight', [['roll', 'Barrel Roll'], ['classic', 'Classic']], s.flightStyle ?? 'roll', (v) => set({ flightStyle: v }), { tip: 'Barrel Roll: left and right roll the camera and bank into turns, double-tap left or right for a full roll. Classic: vanilla controls. The flight physics are the same either way.' }),
             mcToggle('Elytra Contrails', s.contrails ?? true, (v) => set({ contrails: v }), 'Ribbons stream from the wingtips of anyone flying fast with an Elytra.')),
+          mcRow(mcToggle('Fullscreen on PC', s.pcFullscreen ?? true, (v) => set({ pcFullscreen: v }), keysLockable() ? 'Clicking into the game goes fullscreen and keeps browser shortcuts like Ctrl+W (close tab), Ctrl+T and Ctrl+N inside the game, so sprinting forward can never close the tab. Press Escape to leave fullscreen.' : 'Clicking into the game goes fullscreen. This browser cannot capture shortcuts like Ctrl+W, so turn on Confirm Before Closing as well.'),
+            mcToggle('Confirm Before Closing', s.confirmClose ?? true, (v) => set({ confirmClose: v }), 'While you are in a world, the browser asks before the tab closes or reloads.')),
           mcRow(mcSlider('Speed FOV', 0, 1, 0.05, s.speedFov ?? 0.6, pct, (v) => set({ speedFov: v }), { tip: 'Widens the view the faster you move, so diving, rocketing and sprinting feel quick. 0% turns it off.' })),
           mcHeading('Key Binds'),
           mcText('Tap a binding, then press the new key or mouse button. Escape cancels.', { small: true, center: true }),

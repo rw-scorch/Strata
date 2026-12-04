@@ -17,6 +17,7 @@ const FS = 8;
 export interface MeshBuffers { pos: Int16Array; uv: Int16Array; light: Uint8Array; tint: Uint8Array; idx: Uint16Array | Uint32Array; sec?: Uint32Array; }
 export const SECTIONS = Math.ceil(WORLD_HEIGHT / 16);
 export const POS_SCALE = 64;
+export const Y_BIAS = 256;
 export const F_TINT = 1, F_WAVE = 2, F_FOLIAGE = 4, F_EMIT = 8, F_LEAF = 16, F_GLOW = 32, F_WATER = 64, F_FLOWV = 128;
 export interface MeshResult { opaque: MeshBuffers | null; cutout: MeshBuffers | null; trans: MeshBuffers | null; chests?: Int32Array | null; signs?: Int32Array | null; cages?: Int32Array | null; vis?: Uint16Array; }
 
@@ -54,7 +55,7 @@ class Builder {
   vert(x: number, y: number, z: number, u: number, v: number, tile: number, ov: number, sky: number, blk: number, ao: number, shade: number, r: number, g: number, b: number, flags: number): void {
     if ((this.nv + 1) * 4 > this.uv.length) this.grow();
     const i = this.nv;
-    this.pos[i * 3] = Math.round(x * POS_SCALE); this.pos[i * 3 + 1] = Math.round(y * POS_SCALE); this.pos[i * 3 + 2] = Math.round(z * POS_SCALE);
+    this.pos[i * 3] = Math.round(x * POS_SCALE); this.pos[i * 3 + 1] = Math.round((y - Y_BIAS) * POS_SCALE); this.pos[i * 3 + 2] = Math.round(z * POS_SCALE);
     this.uv[i * 4] = Math.round(u * POS_SCALE); this.uv[i * 4 + 1] = Math.round(v * POS_SCALE); this.uv[i * 4 + 2] = tile; this.uv[i * 4 + 3] = ov;
     this.light[i * 4] = sky; this.light[i * 4 + 1] = blk; this.light[i * 4 + 2] = ao; this.light[i * 4 + 3] = shade;
     this.tint[i * 4] = r; this.tint[i * 4 + 1] = g; this.tint[i * 4 + 2] = b; this.tint[i * 4 + 3] = flags;
@@ -83,7 +84,7 @@ class Builder {
     for (let q = 0; q < nq; q++) {
       let my = Infinity;
       for (let k = 0; k < 6; k++) { const y = P[I[q * 6 + k] * 3 + 1]; if (y < my) my = y; }
-      const sc = Math.max(0, Math.min(SECTIONS - 1, Math.floor((my + 1) / lim)));
+      const sc = Math.max(0, Math.min(SECTIONS - 1, Math.floor((my + Y_BIAS * POS_SCALE + 1) / lim)));
       secOf[q] = sc;
       counts[sc + 1] += 6;
     }
@@ -133,12 +134,13 @@ function buildRegion(chunks: (BlockArray | null)[]): number {
   for (let cz = 0; cz < 3; cz++) for (let cx = 0; cx < 3; cx++) {
     const c = chunks[cz * 3 + cx];
     const ox = cx * 16, oz = cz * 16;
+    const top = c ? Math.min(H, c.length >> 8) : 0;
     for (let y = 0; y < H; y++) for (let z = 0; z < 16; z++) {
       const ro = (y * R + oz + z) * R + ox;
       const co = (y * 16 + z) * 16;
-      if (!c) { region.fill(0, ro, ro + 16); continue; }
+      if (y >= top) { region.fill(0, ro, ro + 16); continue; }
       for (let x = 0; x < 16; x++) {
-        const v = c[co + x];
+        const v = c![co + x];
         region[ro + x] = v;
         if (v !== 0 && y > maxY) maxY = y;
       }

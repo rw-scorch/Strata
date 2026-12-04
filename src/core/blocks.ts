@@ -784,6 +784,9 @@ def(SU.CINNABAR_BRICKS, 'cinnabar_bricks', 'Cinnabar Bricks', 'Rich red masonry.
 def(SU.CHISELED_CINNABAR, 'chiseled_cinnabar', 'Chiseled Cinnabar', 'A carved cinnabar panel.', { faces: ALL('chiseled_cinnabar'), ...STONE_LIKE });
 def(SU.SULFUR_SPIKE, 'sulfur_spike', 'Sulfur Spike', 'Yellow spikes that hang from sulfur cave roofs and rise from their floors. Landing on one hurts.', { faces: ALL('sulfur_spike_up_tip'), render: 'cave', solid: true, opaque: false, lightFilter: 0, hardness: 1.5, tool: 'pickaxe', sound: 'stone', category: 'nature' });
 for (let i = 25; i < WALL_MATS.length; i++) defWall(i);
+export const EMERALD_ORE = 1274, DEEPSLATE_EMERALD_ORE = 1275;
+def(EMERALD_ORE, 'emerald_ore', 'Emerald Ore', 'Green crystal veined through mountain stone. It only forms in high country.', { faces: ALL('emerald_ore'), hardness: 3, tool: 'pickaxe', tier: 3, drops: [{ item: 295 }], xp: [3, 7], category: 'ore' });
+def(DEEPSLATE_EMERALD_ORE, 'deepslate_emerald_ore', 'Deepslate Emerald Ore', 'Emerald caught in deepslate, very rare this far down.', { faces: ALL('deepslate_emerald_ore'), hardness: 4.5, tool: 'pickaxe', tier: 3, drops: [{ item: 295 }], xp: [3, 7], category: 'ore' });
 export function isSpike(id: number): boolean { return id === 1039 || id === SU.SULFUR_SPIKE; }
 export type SignKind = 'stand' | 'wall' | 'hang' | 'wallhang';
 export function signKind(id: number): SignKind | null {
@@ -808,6 +811,7 @@ export function signBox(v: number): Box | null {
   return null;
 }
 export function deepslateOreOf(v: number): number | null {
+  if (bid(v) === 1274) return makeBlock(1275);
   const i = DEEPSLATE_ORES.findIndex(([b]) => b === bid(v));
   return i < 0 ? null : makeBlock(DEEPSLATE_ORE_BASE + i);
 }

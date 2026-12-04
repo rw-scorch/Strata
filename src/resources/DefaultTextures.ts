@@ -814,6 +814,8 @@ function cage(key: string, bar: RGBA, glow: RGBA | null): Px {
   TEX.deepslate_copper_ore = () => oreTex('dcopper', hex(0xd07a4a), hex(0x3e8a6a), true);
   TEX.deepslate_redstone_ore = () => oreTex('dred', hex(0xd02010), hex(0x701008), true);
   TEX.deepslate_lapis_ore = () => oreTex('dlapis', hex(0x3b6fd8), hex(0x1a3a8a), true);
+  TEX.emerald_ore = () => oreTex('emer', hex(0x3ce07a), hex(0x137a3a));
+  TEX.deepslate_emerald_ore = () => oreTex('demer', hex(0x3ce07a), hex(0x137a3a), true);
   TEX.lapis_block = () => framed(speckle(noise('lapb', hex(0x2350b8), 0.1), 'lapb', [hex(0x4a7ae8), hex(0x173a8a), hex(0xd8c070)], 34), hex(0x5a8af0), hex(0x10286a));
   TEX.enchanting_table_bottom = () => speckle(noise('obs', hex(0x1b1426), 0.25), 'obs', [hex(0x3a2a55), hex(0x0c0812)], 30, 2);
   TEX.enchanting_table_side = () => {

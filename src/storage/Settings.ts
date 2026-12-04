@@ -66,6 +66,8 @@ export interface Settings {
   viewBobbing: boolean;
   flightStyle?: 'roll' | 'classic';
   contrails?: boolean;
+  pcFullscreen?: boolean;
+  confirmClose?: boolean;
   speedFov?: number;
   reconnect: boolean;
   region: string;

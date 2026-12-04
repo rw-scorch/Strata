@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { meshChunk, POS_SCALE, type MesherContext } from './Mesher';
+import { meshChunk, POS_SCALE, Y_BIAS, type MesherContext } from './Mesher';
 import { chunkGeometry, createChunkMaterial } from './ChunkMaterial';
 import type { WorldUniforms } from './ChunkMaterial';
 import type { Blueprint } from '../core/blueprint';
@@ -59,7 +59,7 @@ export class BlueprintGhost {
         if (!b || !b.idx.length) continue;
         const m = new THREE.Mesh(chunkGeometry(b, 2), this.mat);
         m.scale.setScalar(1 / POS_SCALE);
-        m.position.set(tx * 16, 0, tz * 16);
+        m.position.set(tx * 16, Y_BIAS, tz * 16);
         m.renderOrder = 9;
         m.frustumCulled = false;
         this.group.add(m);

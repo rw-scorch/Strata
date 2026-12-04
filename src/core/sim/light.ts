@@ -1,3 +1,4 @@
+import { withBit } from '../bits';
 import type { BlockArray } from '../chunk';
 import { CHUNK_SIZE, WORLD_HEIGHT } from '../constants';
 import { LIGHT_EMIT, LIGHT_FILTER, OPAQUE, bid, emitOf } from '../blocks';
@@ -39,7 +40,7 @@ export class ChunkInfo {
     const bx = cx * CHUNK_SIZE, bz = cz * CHUNK_SIZE;
     const raw = this.w.raw?.(cx, cz);
     if (raw) {
-      for (let i = 0; i < raw.length; i++) if (this.tickable(bid(raw[i]))) mask |= 1 << (i >> 12);
+      for (let i = 0, last = -1; i < raw.length; i++) { const s = i >> 12; if (s !== last && this.tickable(bid(raw[i]))) { mask = withBit(mask, s); last = s; } }
       this.masks.set(k, mask);
       return mask;
     }
@@ -48,7 +49,7 @@ export class ChunkInfo {
       for (let y = s * 16; y < Math.min(WORLD_HEIGHT, s * 16 + 16) && !hit; y++) for (let lz = 0; lz < 16 && !hit; lz++) for (let lx = 0; lx < 16; lx++) {
         if (this.tickable(bid(this.w.getBlock(bx + lx, y, bz + lz)))) { hit = true; break; }
       }
-      if (hit) mask |= 1 << s;
+      if (hit) mask = withBit(mask, s);
     }
     this.masks.set(k, mask);
     return mask;
@@ -63,7 +64,7 @@ export class ChunkInfo {
     const raw = this.w.raw?.(cx, cz);
     for (let lz = 0; lz < CHUNK_SIZE; lz++) for (let lx = 0; lx < CHUNK_SIZE; lx++) {
       if (raw) {
-        let y = WORLD_HEIGHT - 1;
+        let y = Math.min(WORLD_HEIGHT, raw.length >> 8) - 1;
         while (y >= 0 && LIGHT_FILTER[bid(raw[(y * CHUNK_SIZE + lz) * CHUNK_SIZE + lx])] === 0) y--;
         h[lz * CHUNK_SIZE + lx] = y;
       } else h[lz * CHUNK_SIZE + lx] = this.scanColumn(cx * CHUNK_SIZE + lx, WORLD_HEIGHT - 1, cz * CHUNK_SIZE + lz);
@@ -121,7 +122,7 @@ export class ChunkInfo {
     }
     if (emitOf(oldV) > 1 || emitOf(newV) > 1 || LIGHT_EMIT[bid(oldV)] > 1) this.emitters.delete(k);
     const m = this.masks.get(k);
-    if (m !== undefined && this.tickable(bid(newV))) this.masks.set(k, m | (1 << (y >> 4)));
+    if (m !== undefined && this.tickable(bid(newV))) this.masks.set(k, withBit(m, y >> 4));
   }
 
   forget(cx: number, cz: number): void {

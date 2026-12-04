@@ -1,4 +1,5 @@
 import { cleanSign } from '../core/signs';
+import { allowLeave } from '../controls/browserGuard';
 import { Blueprint, encodeBlueprint, BP_PART, BP_MAX_PARTS } from '../core/blueprint';
 import { loadCustomSkin } from '../resources/skins';
 import { PROTOCOL_VERSION, GameMode } from '../core/constants';
@@ -117,7 +118,7 @@ export class RemoteSession implements GameSession {
       }
       if (this.lastErrorCode === 'version') {
         try {
-          if (!sessionStorage.getItem('strata.vreload')) { sessionStorage.setItem('strata.vreload', '1'); void navigator.serviceWorker?.getRegistration().then((r) => r?.update()).finally(() => location.reload()); return; }
+          if (!sessionStorage.getItem('strata.vreload')) { sessionStorage.setItem('strata.vreload', '1'); void navigator.serviceWorker?.getRegistration().then((r) => r?.update()).finally(() => { allowLeave(); location.reload(); }); return; }
         } catch { /* storage blocked */ }
       }
       if (this.welcomeWaiter && !FATAL.has(this.lastErrorCode) && this.attempts < 4) {
@@ -352,7 +353,7 @@ export class RemoteSession implements GameSession {
         this.closed = true;
         try { this.ws?.close(); } catch { /* ignore */ }
         ev.connection('offline', String(m.msg ?? 'The world was refreshed.'));
-        setTimeout(() => location.reload(), 1500);
+        setTimeout(() => { allowLeave(); location.reload(); }, 1500);
         return;
       }
       case 'spos': this.shared = Array.isArray(m.l) ? m.l.filter((r) => Array.isArray(r) && r.length === 5).map(([id, name, x, y, z]) => ({ id: String(id), name: String(name), x: Number(x), y: Number(y), z: Number(z) })) : []; return;

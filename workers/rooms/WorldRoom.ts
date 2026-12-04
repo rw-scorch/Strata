@@ -6,7 +6,7 @@ import { decodeBlueprint, BP_PART, BP_MAX_PARTS } from '../../src/core/blueprint
 import { cleanKey, keyHint } from '../adminKey';
 import { DurableObject } from 'cloudflare:workers';
 import { parseBanSpan } from '../../src/core/bans';
-import { CHUNK_SIZE, PROTOCOL_VERSION, GAME_VERSION, MIN_PROTOCOL_VERSION, DEFAULT_MAX_PLAYERS, MAX_PLAYERS_LIMIT, DIFFICULTIES, Difficulty, GameMode, SAVE_VERSION, WORLD_HEIGHT, LEGACY_HEIGHT } from '../../src/core/constants';
+import { CHUNK_SIZE, PROTOCOL_VERSION, GAME_VERSION, MIN_PROTOCOL_VERSION, DEFAULT_MAX_PLAYERS, MAX_PLAYERS_LIMIT, DIFFICULTIES, Difficulty, GameMode, SAVE_VERSION } from '../../src/core/constants';
 import { ChunkData, chunkKey, encodeRLE, decodeRLE, u16ToBase64 } from '../../src/core/chunk';
 import { WorldGenerator, type GeneratedChunk } from '../../src/core/worldgen/WorldGenerator';
 import { GenRegistry, GEN_LEVEL, LEGACY_LEVEL } from '../../src/core/worldgen/genLevel';
@@ -94,7 +94,7 @@ const SIM_RADIUS = 4;
 const CHUNK_BUDGET = 700;
 const BLOCK_BROADCAST = 16 * 16;
 const ENTITY_RANGE = 96;
-const MAX_CACHE = Math.round(450 * LEGACY_HEIGHT / WORLD_HEIGHT);
+const MAX_CACHE = 450;
 
 async function sha256(s: string): Promise<string> {
   const buf = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(s));

@@ -1,13 +1,13 @@
 import { CHUNK_SIZE, SEA_LEVEL, CHUNK_VOLUME } from '../constants';
 import { Simplex, smoothstep, lerp } from '../noise';
 import { Rng, hash2, hash3, hashFloat2, mix32 } from '../rng';
-import { B, CB, makeBlock, X, XV, sp, SPECIES, terracottaId, bid, VINE_BODY, DL_TILT_SHIFT, SMALL_UPPER, DRIP_DOWN, SHRIEK_SUMMON, FACING_DIRS, deepslateOreOf, PB, POPLAR_LEAVES, AXIS_X, AXIS_Z, SU } from '../blocks';
+import { B, CB, makeBlock, X, XV, sp, SPECIES, terracottaId, bid, VINE_BODY, DL_TILT_SHIFT, SMALL_UPPER, DRIP_DOWN, SHRIEK_SUMMON, FACING_DIRS, deepslateOreOf, PB, POPLAR_LEAVES, AXIS_X, AXIS_Z, SU, EMERALD_ORE } from '../blocks';
 import { I, toolId } from '../items';
 import { BIOMES, Biome, BiomeId, biome } from './biomes';
 import type { ItemStack } from '../inventory';
 import { ArenaKind, arenaLayout, generateArenaChunk } from '../labs/minigames/arena';
 import { VillagePlan, VILLAGE_REGION, planVillage, stampVillage } from './village';
-import { GEN_LEVEL, LANDFORM_LEVEL, RIVER_LEVEL, BIOME_LEVEL, BIOME2_LEVEL, CAVE_LEVEL, STRUCT_LEVEL, DEEP_LEVEL, DEEPSLATE_TOP, DEEPSLATE_SOLID, DAPPLED_LEVEL, SULFUR_LEVEL, TALL_LEVEL, STRUCT3_LEVEL, GH, topFor } from './genLevel';
+import { GEN_LEVEL, LANDFORM_LEVEL, RIVER_LEVEL, BIOME_LEVEL, BIOME2_LEVEL, CAVE_LEVEL, STRUCT_LEVEL, DEEP_LEVEL, DEEPSLATE_TOP, DEEPSLATE_SOLID, DAPPLED_LEVEL, SULFUR_LEVEL, TALL_LEVEL, STRUCT3_LEVEL, ORDER_LEVEL, ORE_LEVEL, GH, topFor } from './genLevel';
 import { NetherGen, type NetherBiome } from './nether';
 import { isNether, isEnd, END_X } from '../dimension';
 import { EndGen } from './end';
@@ -650,6 +650,16 @@ export class WorldGenerator {
     this.placeOres(rng, blocks, colAt, cx, cz);
     if (this.lv >= DEEP_LEVEL) this.deepen(cx, cz, blocks);
     this.reserved = this.lv >= STRUCT_LEVEL ? this.landmarksNear(bx - 8, bz - 8, bx + S + 7, bz + S + 7, SURFACE_LANDMARKS).map((p) => ({ x0: p.bounds.x0 - 4, z0: p.bounds.z0 - 4, x1: p.bounds.x1 + 4, z1: p.bounds.z1 + 4 })) : null;
+    if (this.reserved && this.lv >= ORDER_LEVEL) {
+      for (const v of this.villagesNear(bx + 8, bz + 8, 40)) this.reserved.push({ x0: v.bounds.x0 - 5, z0: v.bounds.z0 - 5, x1: v.bounds.x1 + 5, z1: v.bounds.z1 + 5 });
+      for (const pp of this.portalsNear(bx - 16, bz - 16)) this.reserved.push({ x0: pp.x - 12, z0: pp.z - 12, x1: pp.x + 12, z1: pp.z + 12 });
+      for (let rz = Math.floor((bz - 16) / 64); rz <= Math.floor((bz + 32) / 64); rz++) for (let rx = Math.floor((bx - 16) / 64); rx <= Math.floor((bx + 32) / 64); rx++) {
+        const h = hash2(rx, rz, this.seed ^ 0xca1e5);
+        if ((h & 255) > 90) continue;
+        const wx = rx * 64 + 8 + ((h >>> 8) % 48), wz = rz * 64 + 8 + ((h >>> 16) % 48);
+        this.reserved.push({ x0: wx - 7, z0: wz - 7, x1: wx + 7, z1: wz + 7 });
+      }
+    }
     this.placeFeatures(cx, cz, cols, set, get, entities);
     this.reserved = null;
     const structs = this.structuresNear(bx, bz, bx + S - 1, bz + S - 1);
@@ -705,6 +715,11 @@ export class WorldGenerator {
     }
   }
 
+  private nearWater(colAt: (x: number, z: number) => Column, x: number, z: number): boolean {
+    for (let dz = -3; dz <= 3; dz++) for (let dx = -3; dx <= 3; dx++) { const n = colAt(x + dx, z + dz); if (n.water !== undefined || n.height < SEA_LEVEL + 2 || n.river > 0.04) return true; }
+    return false;
+  }
+
   private carveCaves(cx: number, cz: number, blocks: Uint32Array, colAt: (x: number, z: number) => Column): void {
     const GX = 5, GY = Math.ceil(GH.top / 4) + 1;
     const f1 = new Float32Array(GX * GX * GY), f2 = new Float32Array(GX * GX * GY), f3 = new Float32Array(GX * GX * GY);
@@ -734,10 +749,16 @@ export class WorldGenerator {
       const h = col.height;
       const wx = bx + x, wz = bz + z;
       const wet = h < SEA_LEVEL + 2;
-      const topLimit = wet ? h - 6 : h + 1;
+      let near = false, guard = false;
+      if (this.lv >= ORDER_LEVEL && !wet) {
+        near = this.nearWater(colAt, x, z);
+        guard = near;
+        for (let dz = -1; dz <= 1 && !guard; dz++) for (let dx = -1; dx <= 1; dx++) if (this.treeAt(wx + dx, wz + dz, colAt(x + dx, z + dz))) { guard = true; break; }
+      }
+      const topLimit = wet ? h - 6 : guard ? h - 5 : h + 1;
       const rav = Math.abs(this.nRavine.fbm2(wx / 260, wz / 260, 2));
       const ravMask = this.nRavMask.noise2(wx / 600, wz / 600);
-      const ravine = !wet && ravMask > 0.35 && rav < 0.018 * (ravMask - 0.2) * 3;
+      const ravine = !wet && !near && ravMask > 0.35 && rav < 0.018 * (ravMask - 0.2) * 3;
       const ravBottom = Math.max(6, h - 46 + Math.floor(this.nDetail.noise2(wx / 20, wz / 20) * 6));
       for (let y = 4; y <= topLimit && y < GH.top - 1; y++) {
         const idx = (y * S + z) * S + x;
@@ -922,6 +943,7 @@ export class WorldGenerator {
   }
 
   private placeOres(pub: Rng, blocks: Uint32Array, colAt: (x: number, z: number) => Column, cx: number, cz: number): void {
+    if (this.lv >= ORE_LEVEL) return this.placeOres2(blocks, colAt, cx, cz);
     let rng = pub;
     let write = false;
     const vein = (ore: number, count: number, size: number, minY: number, maxY: number) => {
@@ -968,6 +990,87 @@ export class WorldGenerator {
     if (mountain) vein(B.IRON_ORE, 4, 6, 70, 120);
     if (this.lv >= CAVE_LEVEL && this.caveKind(cx * S + 8, 40, cz * S + 8, colAt(8, 8).height) === 2) vein(B.COPPER_ORE, 12, 10, 10, 90);
     if (this.lv >= 4) { vein(B.REDSTONE_ORE, 7, 7, 2, 18); vein(B.LAPIS_ORE, 2, 7, 3, 34); }
+  }
+
+  private placeOres2(blocks: Uint32Array, colAt: (x: number, z: number) => Column, cx: number, cz: number): void {
+    const G = X(XV.GRANITE), D = X(XV.DIORITE), A = X(XV.ANDESITE), TF = B.TUFF;
+    const top = GH.top;
+    const stoneLike = (v: number) => bid(v) === B.STONE || v === G || v === D || v === A || v === TF;
+    const exposedAt = (x: number, y: number, z: number) => {
+      for (const [dx, dy, dz] of [[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1]]) {
+        const nx = x + dx, ny = y + dy, nz = z + dz;
+        if (nx < 0 || nx >= S || nz < 0 || nz >= S || ny <= 0 || ny >= top) continue;
+        const n = blocks[(ny * S + nz) * S + nx];
+        if (n === 0 || bid(n) === B.WATER || bid(n) === B.LAVA) return true;
+      }
+      return false;
+    };
+    let rng = new Rng(hash2(cx, cz, this.seed ^ 0x0e5a21));
+    const blob = (v: number, size: number, sx: number, sy: number, sz: number, replace: (v: number) => boolean, discard: number) => {
+      const f = rng.next() * Math.PI, g = size / 8;
+      const x0 = sx + 0.5 + Math.sin(f) * g, x1 = sx + 0.5 - Math.sin(f) * g, z0 = sz + 0.5 + Math.cos(f) * g, z1 = sz + 0.5 - Math.cos(f) * g;
+      const y0 = sy + rng.int(3) - 1 + 0.5, y1 = sy + rng.int(3) - 1 + 0.5;
+      for (let i = 0; i < size; i++) {
+        const t = i / size, px = x0 + (x1 - x0) * t, py = y0 + (y1 - y0) * t, pz = z0 + (z1 - z0) * t;
+        const r = ((Math.sin(Math.PI * t) + 1) * rng.next() * size / 16 + 1) / 2, r2 = r * r;
+        for (let y = Math.floor(py - r); y <= Math.floor(py + r); y++) {
+          if (y <= 0 || y >= top) continue;
+          for (let z = Math.floor(pz - r); z <= Math.floor(pz + r); z++) {
+            if (z < 0 || z >= S) continue;
+            for (let x = Math.floor(px - r); x <= Math.floor(px + r); x++) {
+              if (x < 0 || x >= S) continue;
+              if ((x + 0.5 - px) ** 2 + (y + 0.5 - py) ** 2 + (z + 0.5 - pz) ** 2 >= r2) continue;
+              const i2 = (y * S + z) * S + x, cur = blocks[i2];
+              if (!replace(cur)) continue;
+              if (discard > 0 && exposedAt(x, y, z) && rng.next() < discard) continue;
+              blocks[i2] = v;
+            }
+          }
+        }
+      }
+    };
+    const jy = (j: number) => (j <= 8 ? (j + 64) / 3 : j <= 63 ? 24 + (j - 8) * 32 / 55 : 56 + (j - 63));
+    const feature = (v: number, tries: number, size: number, lo: number, hi: number, tri: boolean, discard: number, replace = stoneLike) => {
+      const a = Math.max(lo, -64), b = Math.min(hi, 400);
+      const n = tries * (b > a ? (jy(b) - jy(a)) / (b - a) : 1);
+      const count = Math.floor(n) + (rng.next() < n - Math.floor(n) ? 1 : 0);
+      for (let k = 0; k < count; k++) {
+        const j = tri ? lo + (rng.next() + rng.next()) / 2 * (hi - lo) : lo + rng.next() * (hi - lo);
+        if (j < -64) continue;
+        const y = Math.round(jy(j));
+        if (y <= 0 || y >= top) continue;
+        blob(v, size, rng.int(S), y, rng.int(S), replace, discard);
+      }
+    };
+    const soft = (v: number) => stoneLike(v) && v !== TF;
+    feature(B.DIRT, 7, 33, 0, 160, false, 0, soft);
+    feature(B.GRAVEL, 14, 33, -64, 320, false, 0, soft);
+    for (const v of [G, D, A]) { feature(v, 2, 64, 0, 60, false, 0, soft); if (rng.next() < 1 / 6) feature(v, 1, 64, 64, 128, false, 0, soft); }
+    feature(TF, 2, 64, -64, 0, false, 0, (c) => bid(c) === B.STONE);
+    if (this.lv >= 8 && rng.chance(0.15)) feature(X(XV.DRIPSTONE_BLOCK), 1, 28, -32, 40, false, 0, soft);
+    if (this.oreSeed === null) return;
+    rng = new Rng(hash2(cx, cz, this.oreSeed ^ 0x0e521));
+    const biome = colAt(8, 8).biome.id;
+    const onlyStone = (c: number) => bid(c) === B.STONE;
+    feature(B.COAL_ORE, 30, 17, 136, 320, false, 0, onlyStone);
+    feature(B.COAL_ORE, 20, 17, 0, 192, true, 0.5, onlyStone);
+    feature(B.IRON_ORE, 90, 9, 80, 384, true, 0, onlyStone);
+    feature(B.IRON_ORE, 10, 9, -24, 56, true, 0, onlyStone);
+    feature(B.IRON_ORE, 10, 4, -64, 72, false, 0, onlyStone);
+    feature(B.GOLD_ORE, 4, 9, -64, 32, true, 0.5, onlyStone);
+    if (rng.chance(0.5)) feature(B.GOLD_ORE, 1, 9, -64, -48, false, 0, onlyStone);
+    if (biome === 'badlands') feature(B.GOLD_ORE, 50, 9, 32, 256, false, 0, onlyStone);
+    const drip = this.lv >= CAVE_LEVEL && this.caveKind(cx * S + 8, 40, cz * S + 8, colAt(8, 8).height) === 2;
+    feature(B.COPPER_ORE, 16, drip ? 20 : 10, -16, 112, true, 0, onlyStone);
+    feature(B.REDSTONE_ORE, 4, 8, -64, 15, false, 0, onlyStone);
+    feature(B.REDSTONE_ORE, 8, 8, -96, -32, true, 0, onlyStone);
+    feature(B.AETHERITE_ORE, 7, 4, -144, 16, true, 0.5, onlyStone);
+    if (rng.chance(1 / 9)) feature(B.AETHERITE_ORE, 1, 12, -144, 16, true, 0.7, onlyStone);
+    feature(B.AETHERITE_ORE, 4, 8, -144, 16, true, 1, onlyStone);
+    feature(B.AETHERITE_ORE, 2, 8, -64, -4, false, 0.5, onlyStone);
+    feature(B.LAPIS_ORE, 2, 7, -32, 32, true, 0, onlyStone);
+    feature(B.LAPIS_ORE, 4, 7, -64, 64, false, 1, onlyStone);
+    if (biome === 'mountains' || biome === 'snowy_mountains' || biome === 'meadow' || biome === 'cherry_grove') feature(makeBlock(EMERALD_ORE), 100, 3, -16, 480, true, 0, onlyStone);
   }
 
   private treeAt(wx: number, wz: number, col: Column): { kind: number; height: number } | null {

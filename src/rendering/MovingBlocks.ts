@@ -1,7 +1,7 @@
-import { CHUNK_VOLUME } from '../core/constants';
+import { SECTION_VOLUME } from '../core/constants';
 import type { BlockArray } from '../core/chunk';
 import * as THREE from 'three';
-import { meshChunk, POS_SCALE, type MesherContext } from './Mesher';
+import { meshChunk, POS_SCALE, Y_BIAS, type MesherContext } from './Mesher';
 import { chunkGeometry } from './ChunkMaterial';
 import { B, bid } from '../core/blocks';
 
@@ -10,7 +10,7 @@ type Mats = { opaque: THREE.ShaderMaterial; cutout: THREE.ShaderMaterial; trans:
 interface Anim { obj: THREE.Group; from: number[]; to: number[]; t0: number }
 
 const DURATION = 100;
-const SIZE = CHUNK_VOLUME;
+const SIZE = SECTION_VOLUME;
 
 export class MovingBlocks {
   readonly group = new THREE.Group();
@@ -49,6 +49,7 @@ export class MovingBlocks {
         const layer = g.userData.layer as number;
         const m = new THREE.Mesh(g, layer === 0 ? this.mats.opaque : layer === 1 ? this.mats.cutout : this.mats.trans);
         m.scale.setScalar(1 / POS_SCALE);
+        m.position.y = Y_BIAS;
         m.renderOrder = layer;
         m.frustumCulled = false;
         obj.add(m);

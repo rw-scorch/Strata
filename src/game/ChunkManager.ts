@@ -139,7 +139,7 @@ export class ChunkManager implements WorldStore {
     if (y < 0 || y >= WORLD_HEIGHT) return 0;
     const c = this.get_(x >> 4, z >> 4);
     if (!c || !c.data) return 0;
-    return c.data.blocks[(y * 16 + (z & 15)) * 16 + (x & 15)];
+    return c.data.blocks[(y * 16 + (z & 15)) * 16 + (x & 15)] ?? 0;
   }
 
   raw(cx: number, cz: number): BlockArray | null {
@@ -421,8 +421,8 @@ export class ChunkManager implements WorldStore {
     if (hit !== undefined) return hit;
     const c = this.get_(x >> 4, z >> 4);
     if (!c || !c.data) return 0;
-    let y = WORLD_HEIGHT - 1;
     const b = c.data.blocks, lx = x & 15, lz = z & 15;
+    let y = Math.min(WORLD_HEIGHT, b.length >> 8) - 1;
     while (y > 0 && b[(y * 16 + lz) * 16 + lx] === 0) y--;
     const top = y + 1;
     if (this.topCache.size > 20000) this.topCache.clear();

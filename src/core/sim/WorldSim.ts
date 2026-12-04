@@ -1,3 +1,4 @@
+import { hasBit } from '../bits';
 import type { BlockArray } from '../chunk';
 import { fortressAt, fortressesNear, bastionsNear } from '../worldgen/fortress';
 import { PORTAL_GRID } from '../worldgen/ruinedPortal';
@@ -5868,7 +5869,7 @@ export class WorldSim {
       const mask = this.info.tickMask(cx, cz);
       if (!mask) continue;
       for (let sct = 0; sct * 16 < WORLD_HEIGHT; sct++) {
-        if (!(mask & (1 << sct))) continue;
+        if (!hasBit(mask, sct)) continue;
         for (let n = 0; n < speed; n++) {
           const x = cx * 16 + this.rng.int(16), z = cz * 16 + this.rng.int(16), y = sct * 16 + this.rng.int(16);
           if (y >= WORLD_HEIGHT) continue;

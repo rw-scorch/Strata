@@ -419,6 +419,7 @@ export const SMELTING: SmeltRecipe[] = [
   { input: B.IRON_ORE, result: I.IRON_INGOT, xp: 0.7 },
   { input: B.GOLD_ORE, result: I.GOLD_INGOT, xp: 1 },
   { input: B.LAPIS_ORE, result: I.LAPIS, xp: 0.2 },
+  { input: 1274, result: I.EMERALD, xp: 1 },
   { input: XB + XV.NETHER_QUARTZ_ORE, result: I.QUARTZ, xp: 0.2 },
   { input: XB + XV.BASALT, result: XB + XV.SMOOTH_BASALT, xp: 0.1 },
   { input: XB + XV.NETHER_GOLD_ORE, result: I.GOLD_INGOT, xp: 1 },

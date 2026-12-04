@@ -1,3 +1,4 @@
+import { allBits, hasBit, withBit } from '../core/bits';
 import { BlueprintGhost } from './BlueprintGhost';
 import type { BlockArray } from '../core/chunk';
 import * as THREE from 'three';
@@ -7,7 +8,7 @@ import { createWorldUniforms, createChunkMaterial, chunkGeometry, DEPTH_MATERIAL
 import { PostFX } from './PostFX';
 import { deriveGfx, GfxConfig } from './Graphics';
 import type { Settings } from '../storage/Settings';
-import { POS_SCALE, SECTIONS, facePair } from './Mesher';
+import { POS_SCALE, SECTIONS, Y_BIAS, facePair } from './Mesher';
 import { LodManager, LOD_SAMPLES, LOD_SPLIT } from './lod/LodManager';
 import { WaypointBeams } from './WaypointBeams';
 import type { ArenaKind } from '../core/labs/minigames/arena';
@@ -376,7 +377,7 @@ export class Renderer {
     const add = (b: MeshResult['opaque'], mat: THREE.ShaderMaterial, order: number, castShadow: boolean) => {
       if (!b) return;
       const m = new THREE.Mesh(chunkGeometry(b, WORLD_HEIGHT), mat);
-      m.position.set(cx * 16, 0, cz * 16);
+      m.position.set(cx * 16, Y_BIAS, cz * 16);
       m.scale.setScalar(1 / POS_SCALE);
       m.matrixAutoUpdate = false;
       m.updateMatrix();
@@ -391,7 +392,7 @@ export class Renderer {
     add(r.opaque, this.mats.opaque, 0, true);
     add(r.cutout, this.mats.cutout, 1, true);
     add(r.trans, this.mats.trans, 2, false);
-    const cm: ChunkMeshes = { cx, cz, meshes, secs, vis: r.vis ?? null, mask: (1 << SECTIONS) - 1 };
+    const cm: ChunkMeshes = { cx, cz, meshes, secs, vis: r.vis ?? null, mask: allBits(SECTIONS) };
     this.chunks.set(key, cm);
     this.byNum.set(cnum(cx, cz), cm);
     this.chests.setChunk(key, cx, cz, r.chests);
@@ -415,7 +416,7 @@ export class Renderer {
     if (!c) return true;
     const sy = Math.floor(y) >> 4;
     if (sy < 0 || sy >= SECTIONS) return true;
-    return (c.mask & (1 << sy)) !== 0;
+    return hasBit(c.mask, sy);
   }
 
   private applyMask(c: ChunkMeshes, mask: number): void {
@@ -425,8 +426,8 @@ export class Renderer {
       if (!sec) { m.visible = true; continue; }
       if (!mask) { m.visible = false; continue; }
       let lo = 0, hi = SECTIONS - 1;
-      while (lo < SECTIONS && !(mask & (1 << lo))) lo++;
-      while (hi > lo && !(mask & (1 << hi))) hi--;
+      while (lo < SECTIONS && !hasBit(mask, lo)) lo++;
+      while (hi > lo && !hasBit(mask, hi)) hi--;
       const start = sec[lo], count = sec[hi + 1] - start;
       m.visible = count > 0;
       m.geometry.setDrawRange(start, count);
@@ -475,7 +476,7 @@ export class Renderer {
     if (!this.caveCulling || psy < 0 || psy >= SECTIONS) {
       for (const c of this.chunks.values()) {
         let m = 0;
-        for (let sy = 0; sy < SECTIONS; sy++) if (inFrustum(c.cx, sy, c.cz)) { m |= 1 << sy; count++; }
+        for (let sy = 0; sy < SECTIONS; sy++) if (inFrustum(c.cx, sy, c.cz)) { m = withBit(m, sy); count++; }
         masks.set(c, m);
       }
     } else {
@@ -490,7 +491,7 @@ export class Renderer {
         const sy = i % SECTIONS, cell = (i - sy) / SECTIONS;
         const dx = (cell % G) - R, dz = Math.floor(cell / G) - R;
         const c = this.byNum.get(cnum(pcx + dx, pcz + dz));
-        if (c) { masks.set(c, (masks.get(c) ?? 0) | (1 << sy)); count++; }
+        if (c) { masks.set(c, withBit(masks.get(c) ?? 0, sy)); count++; }
         else if (dx || dz) continue;
         const conn = c?.vis ? c.vis[sy] : 0x7fff;
         const entry = this.visEntry[i], dirs = this.visDirs[i];

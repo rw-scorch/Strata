@@ -1,5 +1,6 @@
 import { actionsFor, bindOf, bound, BindAction } from './keybinds';
 import { getSettings, updateSettings } from '../storage/Settings';
+import { guardKeys } from './browserGuard';
 import type { InputState } from './InputState';
 
 export interface DesktopHooks {
@@ -130,6 +131,7 @@ export class DesktopControls {
 
   lock(): void {
     if (document.pointerLockElement === this.canvas || this.pending) return;
+    guardKeys();
     if (performance.now() - this.lastFail < 400) return;
     this.pending = true;
     const done = () => { this.pending = false; };
