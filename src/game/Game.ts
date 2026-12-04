@@ -1,4 +1,5 @@
 import type { CrucibleView } from '../core/sim/crucible';
+import { archetypeOf } from '../core/sim/sulfurCube';
 import { Contrails, type Glider } from '../rendering/Contrails';
 import type { BlockArray } from '../core/chunk';
 import { isNether, isEnd, localX, dimOf } from '../core/dimension';
@@ -46,7 +47,7 @@ import type { ScreenType } from '../core/sim/WorldSim';
 import { getSettings, onSettings, updateSettings, Settings, isTouchDevice, getIdentity } from '../storage/Settings';
 import { WorldStorage, WorldMeta } from '../storage/WorldStorage';
 import { audio } from '../audio/AudioEngine';
-import { B, CB, getBlock, blockId, LIGHT_EMIT, isWaterLike, tix, bid, WIDE_BASE, ID_LIMIT, isReplaceable, isSignId, signKind, signWood, isShulker } from '../core/blocks';
+import { B, CB, getBlock, blockId, LIGHT_EMIT, isWaterLike, tix, bid, WIDE_BASE, ID_LIMIT, isReplaceable, isSignId, signKind, signWood, isShulker, BLOCKS } from '../core/blocks';
 import { openSignEditor } from '../ui/SignEditor';
 import { heldStack, equipmentOf } from '../core/inventory';
 import { attackCharge, attackStats } from '../core/sim/combat';
@@ -209,7 +210,11 @@ export class Game {
     if (st.lookInfo && this.state === 'playing' && ent) {
       if (ent.kind === 'mob') {
         const def = MOB_BY_CODE[ent.type];
-        if (def) { lines = [{ t: def.name }, { t: 'Strata', c: '#5555ff' }]; hearts = [ent.extra, def.health]; }
+        if (def?.type === 'sulfur_cube') {
+          const held = ent.extra >> 8, big = ((ent.flags >> 13) & 1) === 1, arch = held ? archetypeOf(held) : null;
+          lines = [{ t: big ? 'Sulfur Cube' : 'Small Sulfur Cube' }, ...(held ? [{ t: `Holding ${BLOCKS[held]?.name ?? 'a block'}`, c: '#aaaaaa' }, { t: `${arch?.name ?? 'Regular'} cube`, c: '#ffaa00' }] : []), { t: 'Strata', c: '#5555ff' }];
+          if (!held) hearts = [ent.extra & 255, big ? 12 : 4];
+        } else if (def) { lines = [{ t: def.name }, { t: 'Strata', c: '#5555ff' }]; hearts = [ent.extra & 255, def.health]; }
       } else if (ent.kind === 'player') {
         const creative = !!(ent.extra & 256);
         const pvp = !!this.interaction?.pvpCheck?.();
@@ -507,7 +512,7 @@ export class Game {
     equipment: (id, eq) => { this.renderer?.entities.setEquipment(`p:${id}`, eq); },
     dark: (t) => { this.darkT = Math.max(this.darkT, t / 20); },
     travel: (phase, nether, end) => this.onTravel(phase, nether, end),
-    effect: (k, t) => { if (k === 'levitation') this.player.levitateT = t; },
+    effect: (k, t) => { if (k === 'levitation') this.player.levitateT = t; else if (k === 'nausea') this.nauseaT = t / 20; },
     knock: (x, y, z, set) => { this.player.body.vx += x; this.player.body.vy = set ? y : Math.max(this.player.body.vy, y); this.player.body.vz += z; },
     boom: (x, y, z, r) => this.onBoom(x, y, z, r),
     player: (p) => this.onPlayer(p),
@@ -1073,6 +1078,7 @@ export class Game {
       case 'breath': p.puff(x, y, z, 0.85, 0.3, 0.75, 16, 1.6, -0.4, 0.14, 1.6); break;
       case 'firework': { const c = [[1, 0.3, 0.3], [0.3, 0.8, 1], [1, 0.85, 0.3], [0.6, 1, 0.4]][Math.floor(Math.random() * 4)]; p.puff(x, y, z, c[0], c[1], c[2], 40, 9, 3, 0.09, 1.3); break; }
       case 'dragon': p.puff(x, y, z, 0.95, 0.75, 1, 60, 6, -3, 0.18, 2.4); break;
+      case 'gust': p.puff(x, y, z, 0.86, 0.9, 1, 26, 7, 0.4, 0.24, 0.45); p.puff(x, y, z, 0.7, 0.78, 0.98, 14, 3, -0.8, 0.34, 0.7); break;
       case 'star': p.puff(x, y, z, 1, 0.95, 0.75, 26, 1.2, 0.4, 0.32, 2.2); p.puff(x, y, z, 0.7, 0.6, 1, 14, 2.2, 0.2, 0.2, 1.4); break;
     }
   }
@@ -1247,6 +1253,7 @@ export class Game {
   }
 
   private shake = 0;
+  nauseaT = 0;
   private nfAt = 0;
   private nfTarget: [number, number, number] = [0.2, 0.03, 0.03];
   private nfCol: [number, number, number] = [0.2, 0.03, 0.03];
@@ -1430,6 +1437,7 @@ export class Game {
     if (this.hurtShake > 0) { this.hurtShake -= dt; shakeX = Math.sin(this.hurtShake * 60) * 0.02; }
     this.player.rollStyle = (st.flightStyle ?? 'roll') === 'roll';
     cam.rotation.set(this.player.pitch, this.player.yaw, shakeX + bobX * 0.3 - (this.renderer.thirdPerson ? 0 : this.player.roll));
+    if (this.nauseaT > 0) { this.nauseaT = Math.max(0, this.nauseaT - dt); const amp = Math.min(1, this.nauseaT / 2), tt = now * 0.0016; cam.rotation.z += Math.sin(tt) * 0.13 * amp; cam.rotation.x += Math.sin(tt * 0.7 + 1) * 0.05 * amp; }
     const eye = new THREE.Vector3(this.player.x, this.player.eyeY + bobY, this.player.z);
     if (this.renderer.thirdPerson) {
       const dir = new THREE.Vector3();
@@ -1450,7 +1458,7 @@ export class Game {
     } else cam.position.copy(eye);
     const draw = Math.min(1, this.interaction.drawing);
     const zoom = this.zoomHeld && this.state === 'playing' ? this.zoomLevel : 1;
-    const fovTarget = ((st.fov + this.player.fovBoost * 9 * (this.player.flying ? 1.4 : 1) + this.player.speedFov * 26 * (st.speedFov ?? 0.6)) * (1 - 0.15 * draw * draw)) / zoom;
+    const fovTarget = (this.nauseaT > 0 ? Math.sin(now * 0.0023) * 7 * Math.min(1, this.nauseaT / 2) : 0) + ((st.fov + this.player.fovBoost * 9 * (this.player.flying ? 1.4 : 1) + this.player.speedFov * 26 * (st.speedFov ?? 0.6)) * (1 - 0.15 * draw * draw)) / zoom;
     if (Math.abs(cam.fov - fovTarget) > 0.05) this.renderer.setFov(cam.fov + (fovTarget - cam.fov) * Math.min(1, dt * (zoom > 1 || cam.fov < st.fov * 0.8 ? 14 : 10)));
     this.input.lookScale = zoom > 1 ? 1 / Math.sqrt(zoom) : 1;
 

@@ -1,4 +1,4 @@
-import { B, CB, NB, FRAME_EYE, makeBlock, FACING_DIRS, SHAPE_MATS, shapeBlock, SLAB_TOP, STAIRS_UP, sp, SPECIES, FENCE_BASE } from '../blocks';
+import { B, CB, NB, CHAIN, FRAME_EYE, makeBlock, FACING_DIRS, SHAPE_MATS, shapeBlock, SLAB_TOP, STAIRS_UP, sp, SPECIES, FENCE_BASE } from '../blocks';
 import { I, toolId, armorId } from '../items';
 import { Rng, hash2, mix32 } from '../rng';
 import type { ItemStack } from '../inventory';
@@ -17,9 +17,11 @@ export interface Piece {
   seed: number;
   decor?: [number, number, number, number][];
   ents?: GenBlockEntity[];
+  doorY?: number[];
+  fy?: [number, number];
 }
 
-export interface StructurePlan { type: 'stronghold' | 'trial'; id: string; bounds: Box; pieces: Piece[]; x: number; y: number; z: number; v2?: boolean }
+export interface StructurePlan { type: 'stronghold' | 'trial'; id: string; bounds: Box; pieces: Piece[]; x: number; y: number; z: number; v2?: boolean; v3?: boolean }
 
 type Setter = (x: number, y: number, z: number, v: number) => void;
 
@@ -78,6 +80,87 @@ function layout(rng: Rng, start: Piece, st: Style, finalKind: string | null): Pi
   return pieces;
 }
 
+interface Style3 extends Style { stairs: number; rise: [number, number]; minY: number; maxY: number }
+
+const LEVELS: Record<string, [number, Side[] | null][]> = {
+  balcony: [[0, null], [5, null]],
+  atrium: [[0, null], [7, null]],
+  library: [[0, null], [6, null]],
+  spiral: [[0, null], [10, null]],
+  five_way: [[0, null], [4, [1]]],
+};
+
+function doorLevels(kind: string, side: Side): number[] {
+  const l = LEVELS[kind];
+  if (!l) return [0];
+  return l.filter(([, sides]) => !sides || sides.includes(side)).map(([o]) => o);
+}
+
+function layout3(rng: Rng, start: Piece, st: Style3, finalKind: string | null): Piece[] {
+  start.doorY = [];
+  const pieces: Piece[] = [start];
+  const open: { room: Piece; depth: number }[] = [{ room: start, depth: 0 }];
+  let deepest: { room: Piece; depth: number } = open[0];
+  let total = 0;
+  for (const [, w] of st.rooms) total += w;
+  while (open.length && pieces.length < st.maxPieces) {
+    const cur = open.shift()!;
+    if (cur.depth >= st.maxDepth) continue;
+    for (let side = 0 as Side; side < 4; side = (side + 1) as Side) {
+      if (cur.room.doors.includes(side) || !rng.chance(cur.depth === 0 ? 0.97 : 0.66)) continue;
+      const [dx, dz] = DIRS[side];
+      const b = cur.room.box;
+      const cx = Math.floor((b.x0 + b.x1) / 2), cz = Math.floor((b.z0 + b.z1) / 2);
+      const lv = doorLevels(cur.room.kind, side);
+      const f0 = b.y0 + lv[rng.int(lv.length)];
+      let dy = 0;
+      if (rng.chance(st.stairs)) dy = (rng.chance(0.5) ? 1 : -1) * (st.rise[0] + rng.int(st.rise[1] - st.rise[0] + 1));
+      const f1 = f0 + dy;
+      const len = Math.max(Math.abs(dy) + 4, st.corridor[0] + rng.int(st.corridor[1] - st.corridor[0] + 1));
+      const ex = dx > 0 ? b.x1 + 1 : dx < 0 ? b.x0 - 1 : cx, ez = dz > 0 ? b.z1 + 1 : dz < 0 ? b.z0 - 1 : cz;
+      const fx = ex + dx * (len - 1), fz = ez + dz * (len - 1);
+      const lo = Math.min(f0, f1), hi = Math.max(f0, f1) + 4;
+      const cor: Piece = {
+        kind: 'corridor', room: false, doors: [], axis: dx ? 'x' : 'z', seed: rng.nextU32(),
+        box: dx ? { x0: Math.min(ex, fx), x1: Math.max(ex, fx), y0: lo, y1: hi, z0: cz - 2, z1: cz + 2 } : { x0: cx - 2, x1: cx + 2, y0: lo, y1: hi, z0: Math.min(ez, fz), z1: Math.max(ez, fz) },
+      };
+      if (dy) cor.fy = (dx || dz) > 0 ? [f0, f1] : [f1, f0];
+      let pick = rng.next() * total, kind = st.rooms[0][0];
+      for (const [k, w] of st.rooms) { if ((pick -= w) < 0) { kind = k; break; } }
+      const back = ((side + 2) % 4) as Side;
+      const [w, h, d] = st.size(kind, rng);
+      const inLv = doorLevels(kind, back);
+      const y0 = f1 - inLv[rng.int(inLv.length)];
+      const ncx = dx ? fx + dx * (Math.floor(w / 2) + 1) : cx, ncz = dz ? fz + dz * (Math.floor(d / 2) + 1) : cz;
+      const room: Piece = { kind, room: true, doors: [back], doorY: [f1], seed: rng.nextU32(), box: roomBox(ncx, y0, ncz, w, h, d) };
+      if (room.box.y0 < st.minY || room.box.y1 > st.maxY || lo < st.minY) continue;
+      if (pieces.some((p) => overlaps(p.box, cor.box) || overlaps(p.box, room.box))) continue;
+      cur.room.doors.push(side);
+      cur.room.doorY!.push(f0);
+      pieces.push(cor, room);
+      const next = { room, depth: cur.depth + 1 };
+      open.push(next);
+      if (f1 === y0 && (next.depth > deepest.depth || (next.depth === deepest.depth && rng.chance(0.3)))) deepest = next;
+      if (pieces.length >= st.maxPieces) break;
+    }
+  }
+  if (finalKind && deepest.room !== start) {
+    const r = deepest.room;
+    const ok = r.doors.length === 1 && r.doorY![0] === r.box.y0;
+    if (ok) {
+      const [w, h, d] = st.size(finalKind, rng);
+      const b = r.box, cx = Math.floor((b.x0 + b.x1) / 2), cz = Math.floor((b.z0 + b.z1) / 2);
+      const nb = roomBox(cx, b.y0, cz, w, h, d);
+      const s0 = r.doors[0], [ddx, ddz] = DIRS[s0];
+      const shiftX = ddx > 0 ? b.x1 - nb.x1 : ddx < 0 ? b.x0 - nb.x0 : 0, shiftZ = ddz > 0 ? b.z1 - nb.z1 : ddz < 0 ? b.z0 - nb.z0 : 0;
+      const moved = { x0: nb.x0 + shiftX, x1: nb.x1 + shiftX, y0: nb.y0, y1: nb.y1, z0: nb.z0 + shiftZ, z1: nb.z1 + shiftZ };
+      if (!pieces.some((p) => p !== r && overlaps(p.box, moved))) r.box = moved;
+    }
+    r.kind = finalKind;
+  }
+  return pieces;
+}
+
 function bounds(pieces: Piece[]): Box {
   const b = { ...pieces[0].box };
   for (const p of pieces) { b.x0 = Math.min(b.x0, p.box.x0); b.y0 = Math.min(b.y0, p.box.y0); b.z0 = Math.min(b.z0, p.box.z0); b.x1 = Math.max(b.x1, p.box.x1); b.y1 = Math.max(b.y1, p.box.y1); b.z1 = Math.max(b.z1, p.box.z1); }
@@ -101,7 +184,7 @@ const SUPPLY: [number, number, number, number][] = [[I.ARROW, 4, 14, 0.7], [I.BR
 
 export function trialLoot(r: Rng): ItemStack[] {
   const out: ItemStack[] = [{ id: I.TRIAL_KEY, count: 1 }];
-  const t: [number, number, number][] = [[I.ARROW, 4, 8], [I.BREAD, 2, 4], [I.EMERALD, 1, 3], [I.IRON_INGOT, 1, 3], [I.COPPER_INGOT, 2, 6], [I.COOKED_PORK, 1, 3]];
+  const t: [number, number, number][] = [[I.ARROW, 4, 8], [I.BREAD, 2, 4], [I.EMERALD, 1, 3], [I.IRON_INGOT, 1, 3], [I.COPPER_INGOT, 2, 6], [I.COOKED_PORK, 1, 3], [I.WIND_CHARGE, 2, 5]];
   for (let i = 0, n = 1 + r.int(2); i < n; i++) { const [id, a, b] = t[r.int(t.length)]; out.push({ id, count: a + r.int(b - a + 1) }); }
   if (r.chance(0.05)) out.push({ id: I.GOLDEN_APPLE, count: 1 });
   if (r.chance(0.04)) out.push({ id: I.ENCHANTED_BOOK, count: 1, en: { [['wind_burst', 'quick_charge', 'piercing', 'power', 'unbreaking'][r.int(5)]]: 1 } });
@@ -110,7 +193,7 @@ export function trialLoot(r: Rng): ItemStack[] {
 
 export function vaultLoot(r: Rng): ItemStack[] {
   const out: ItemStack[] = [];
-  const t: [number, number, number, number][] = [[I.EMERALD, 2, 4, 3], [I.AETHERITE, 1, 2, 2], [B.IRON_BLOCK, 1, 1, 1], [I.GOLDEN_APPLE, 1, 1, 1], [I.ARROW, 8, 16, 2], [B.COPPER_BLOCK, 1, 2, 2], [toolId(4, 0), 1, 1, 0.3], [toolId(4, 3), 1, 1, 0.3], [I.BOW, 1, 1, 1]];
+  const t: [number, number, number, number][] = [[I.EMERALD, 2, 4, 3], [I.AETHERITE, 1, 2, 2], [B.IRON_BLOCK, 1, 1, 1], [I.GOLDEN_APPLE, 1, 1, 1], [I.ARROW, 8, 16, 2], [B.COPPER_BLOCK, 1, 2, 2], [toolId(4, 0), 1, 1, 0.3], [toolId(4, 3), 1, 1, 0.3], [I.BOW, 1, 1, 1], [I.WIND_CHARGE, 4, 8, 2]];
   const total = t.reduce((n, x) => n + x[3], 0);
   for (let i = 0, n = 2 + r.int(3); i < n; i++) {
     let pick = r.next() * total;
@@ -228,7 +311,7 @@ function decorate2(plan: StructurePlan, p: Piece, secret: number): boolean {
   const st = plan.type === 'stronghold';
   const chest = (x: number, y: number, z: number, table: [number, number, number, number][], f = 0) => { d.push([x, y, z, makeBlock(B.CHEST, f)]); ents.push({ x, y, z, type: 'chest', items: lootFrom(r, table) }); };
   const barrel = (x: number, y: number, z: number, table: [number, number, number, number][]) => { d.push([x, y, z, B.BARREL]); ents.push({ x, y, z, type: 'chest', items: lootFrom(r, table) }); };
-  const trial = (x: number, y: number, z: number) => { d.push([x, y, z, B.TRIAL_SPAWNER]); ents.push({ x, y, z, type: 'trial', items: [], mob: ['hollowed', 'rattlebone', 'duskweaver'][r.int(3)] }); };
+  const trial = (x: number, y: number, z: number, mob?: string) => { d.push([x, y, z, B.TRIAL_SPAWNER]); ents.push({ x, y, z, type: 'trial', items: [], mob: mob ?? (plan.v3 ? ['hollowed', 'rattlebone', 'duskweaver', 'breeze'][r.int(4)] : ['hollowed', 'rattlebone', 'duskweaver'][r.int(3)]) }); };
   const lane = (x: number, z: number) => Math.abs(x - cx) <= 1 || Math.abs(z - cz) <= 1;
   const webs = (n: number) => { for (let i = 0; i < n; i++) { const x = b.x0 + 1 + r.int(b.x1 - b.x0 - 1), z = b.z0 + 1 + r.int(b.z1 - b.z0 - 1); if (!lane(x, z)) d.push([x, b.y1 - 1, z, WEB]); } };
   const SB2 = B.STONE_BRICKS, CH = B.CHISELED_STONE_BRICKS;
@@ -434,6 +517,29 @@ function decorate2(plan: StructurePlan, p: Piece, secret: number): boolean {
       d.push([cx, b.y1, cz, B.COPPER_LAMP]);
       break;
     }
+    case 'atrium': {
+      const my = b.y0 + 7;
+      for (let x = b.x0 + 1; x < b.x1; x++) for (let z = b.z0 + 1; z < b.z1; z++) {
+        const ring = Math.min(x - b.x0, b.x1 - x, z - b.z0, b.z1 - z);
+        d.push([x, b.y0, z, ring > 4 ? (((x + z) & 1) ? PT : B.CUT_COPPER) : T]);
+        if (ring <= 4) d.push([x, my, z, ring === 4 ? PT : T]);
+        if (ring === 4) d.push([x, my + 1, z, lane(x, z) && (x === cx || z === cz) ? AIR_B : BARS]);
+      }
+      for (let k = 0; k <= 6; k++) for (let w = 0; w < 2; w++) {
+        const x = b.x1 - 2 - w, z = b.z0 + 1 + k;
+        for (let y = fy; y < fy + k; y++) d.push([x, y, z, T]);
+        d.push([x, fy + k, z, stair(B.TUFF_BRICKS, 2)]);
+        if (k === 4 || k === 5) d.push([x, my, z, AIR_B]);
+      }
+      for (const [x, z] of [[cx - 5, cz - 5], [cx + 5, cz - 5], [cx - 5, cz + 5], [cx + 5, cz + 5]]) for (let y = fy; y < b.y1; y++) d.push([x, y, z, y === fy + 3 || y === my + 3 ? B.COPPER_LAMP : y === my ? PT : CT]);
+      trial(cx, fy, cz);
+      trial(cx - 3, fy, cz + 3, 'breeze');
+      trial(b.x0 + 2, my + 1, cz + 4, 'breeze');
+      if (r.chance(0.6)) trial(cx, my + 1, b.z1 - 2);
+      barrel(b.x0 + 2, my + 1, b.z0 + 2, SUPPLY);
+      for (let y = b.y1 - 2; y < b.y1; y++) d.push([cx, y, cz, y === b.y1 - 2 ? B.COPPER_LAMP : makeBlock(CHAIN, 0)]);
+      break;
+    }
     default: return false;
   }
   p.decor = d;
@@ -465,27 +571,39 @@ const TRIAL2: Style = {
   corridor: [4, 10], maxPieces: 26, maxDepth: 4,
 };
 
+const STRONGHOLD3: Style3 = {
+  ...STRONGHOLD2,
+  size: (k, r) => (k === 'spiral' ? [9, 14, 9] : STRONGHOLD2.size(k, r)),
+  corridor: [6, 13], maxPieces: 46, maxDepth: 7, stairs: 0.4, rise: [4, 7], minY: 5, maxY: 48,
+};
+const TRIAL3: Style3 = {
+  ...TRIAL2,
+  rooms: [...TRIAL2.rooms, ['atrium', 2]],
+  size: (k, r) => (k === 'atrium' ? [19, 16, 19] : TRIAL2.size(k, r)),
+  corridor: [5, 11], maxPieces: 32, maxDepth: 5, stairs: 0.45, rise: [4, 7], minY: 4, maxY: 44,
+};
+
 export const STRONGHOLD_REGION = 1536;
 export const TRIAL_REGION = 640;
 
-export function planStronghold(secret: number, rx: number, rz: number, height: (x: number, z: number) => number, v2 = false): StructurePlan | null {
+export function planStronghold(secret: number, rx: number, rz: number, height: (x: number, z: number) => number, v2 = false, v3 = false): StructurePlan | null {
   const r = new Rng(hash2(rx, rz, secret ^ 0x57b0e9d1));
   const x = rx * STRONGHOLD_REGION + 200 + r.int(STRONGHOLD_REGION - 400), z = rz * STRONGHOLD_REGION + 200 + r.int(STRONGHOLD_REGION - 400);
   if (Math.hypot(x, z) < 500) return null;
   const y = Math.max(8, Math.min(30, height(x, z) - 22));
   const start: Piece = { kind: 'start', room: true, doors: [], seed: r.nextU32(), box: roomBox(x, y, z, 11, 7, 11) };
-  const pieces = layout(r, start, v2 ? STRONGHOLD2 : STRONGHOLD, 'portal');
-  return { type: 'stronghold', id: `s${rx},${rz}`, bounds: bounds(pieces), pieces, x, y, z, v2 };
+  const pieces = v3 ? layout3(r, start, { ...STRONGHOLD3, maxY: Math.max(y + 16, Math.min(STRONGHOLD3.maxY, height(x, z) - 10)) }, 'portal') : layout(r, start, v2 ? STRONGHOLD2 : STRONGHOLD, 'portal');
+  return { type: 'stronghold', id: `s${rx},${rz}`, bounds: bounds(pieces), pieces, x, y, z, v2: v2 || v3, ...(v3 ? { v3 } : {}) };
 }
 
-export function planTrial(secret: number, rx: number, rz: number, v2 = false): StructurePlan | null {
+export function planTrial(secret: number, rx: number, rz: number, v2 = false, v3 = false): StructurePlan | null {
   const r = new Rng(hash2(rx, rz, secret ^ 0x7a1c4e33));
   if (!r.chance(0.65)) return null;
   const x = rx * TRIAL_REGION + 120 + r.int(TRIAL_REGION - 240), z = rz * TRIAL_REGION + 120 + r.int(TRIAL_REGION - 240);
   const y = 10 + r.int(10);
   const start: Piece = { kind: 'big_arena', room: true, doors: [], seed: r.nextU32(), box: roomBox(x, y, z, 19, 10, 19) };
-  const pieces = layout(r, start, v2 ? TRIAL2 : TRIAL, null);
-  return { type: 'trial', id: `t${rx},${rz}`, bounds: bounds(pieces), pieces, x, y, z, v2 };
+  const pieces = v3 ? layout3(r, start, TRIAL3, null) : layout(r, start, v2 ? TRIAL2 : TRIAL, null);
+  return { type: 'trial', id: `t${rx},${rz}`, bounds: bounds(pieces), pieces, x, y, z, v2: v2 || v3, ...(v3 ? { v3 } : {}) };
 }
 
 function shellBlock(plan: StructurePlan, p: Piece, x: number, y: number, z: number): number {
@@ -500,6 +618,17 @@ function isDoor(p: Piece, x: number, y: number, z: number): boolean {
   if (!p.room) return false;
   const b = p.box;
   const cx = Math.floor((b.x0 + b.x1) / 2), cz = Math.floor((b.z0 + b.z1) / 2);
+  if (p.doorY) {
+    for (let i = 0; i < p.doors.length; i++) {
+      const s = p.doors[i], F = p.doorY[i] ?? b.y0;
+      if (y < F + 1 || y > Math.min(F + 3, b.y1 - 1)) continue;
+      if (s === 0 && x === b.x1 && Math.abs(z - cz) <= 1) return true;
+      if (s === 2 && x === b.x0 && Math.abs(z - cz) <= 1) return true;
+      if (s === 1 && z === b.z1 && Math.abs(x - cx) <= 1) return true;
+      if (s === 3 && z === b.z0 && Math.abs(x - cx) <= 1) return true;
+    }
+    return false;
+  }
   if (y < b.y0 + 1 || y > b.y0 + 3) return false;
   for (const s of p.doors) {
     if (s === 0 && x === b.x1 && Math.abs(z - cz) <= 1) return true;
@@ -549,6 +678,7 @@ export function stampStructure(plan: StructurePlan, secret: number, bx: number, 
   for (const p of plan.pieces) {
     const b = p.box;
     if (b.x1 < bx || b.x0 > cx1 || b.z1 < bz || b.z0 > cz1) continue;
+    if (p.fy && p.fy[0] !== p.fy[1]) { stampStairs(plan, p, bx, bz, cx1, cz1, set); continue; }
     for (let x = Math.max(bx, b.x0); x <= Math.min(cx1, b.x1); x++) for (let z = Math.max(bz, b.z0); z <= Math.min(cz1, b.z1); z++) for (let y = b.y0; y <= b.y1; y++) {
       const edge = y === b.y0 || y === b.y1 || (p.axis === 'x' ? z === b.z0 || z === b.z1 : p.axis === 'z' ? x === b.x0 || x === b.x1 : x === b.x0 || x === b.x1 || z === b.z0 || z === b.z1);
       set(x - bx, y, z - bz, edge && !isDoor(p, x, y, z) ? shellBlock(plan, p, x, y, z) : B.AIR);
@@ -557,6 +687,58 @@ export function stampStructure(plan: StructurePlan, secret: number, bx: number, 
     let decor = p.decor!, pents = p.ents!;
     if (p.kind === 'portal' && plan.type === 'stronghold' && lv >= END_PORTAL_LEVEL) { const e = endPortalDecor(p, secret); decor = e.d; pents = e.ents; }
     for (const [x, y, z, v] of decor) if (x >= bx && x <= cx1 && z >= bz && z <= cz1) set(x - bx, y, z - bz, v);
+    if (plan.v3 && p.room && p.doorY) clearDoors(plan, p, bx, bz, cx1, cz1, set);
     for (const e of pents) if (e.x >= bx && e.x <= cx1 && e.z >= bz && e.z <= cz1) entities.push({ ...e, x: e.x - bx, z: e.z - bz, items: e.items.map((s) => (s ? { ...s } : null)) });
+  }
+}
+
+function stairFloor(p: Piece): (i: number) => number {
+  const b = p.box, L = (p.axis === 'x' ? b.x1 - b.x0 : b.z1 - b.z0) + 1;
+  const [f0, f1] = p.fy!, D = f1 - f0, n = Math.abs(D), sg = Math.sign(D);
+  const s0 = 1 + Math.floor((L - 2 - n) / 2);
+  return (i: number) => f0 + sg * Math.max(0, Math.min(n, i - s0 + 1));
+}
+
+function stampStairs(plan: StructurePlan, p: Piece, bx: number, bz: number, cx1: number, cz1: number, set: Setter): void {
+  const b = p.box, ax = p.axis === 'x';
+  const L = (ax ? b.x1 - b.x0 : b.z1 - b.z0) + 1;
+  const f = stairFloor(p);
+  const st = plan.type === 'stronghold';
+  const mat = st ? B.STONE_BRICKS : B.TUFF_BRICKS;
+  const cc = ax ? (b.z0 + b.z1) >> 1 : (b.x0 + b.x1) >> 1;
+  for (let i = 0; i < L; i++) {
+    const fi = f(i), fp = i > 0 ? f(i - 1) : fi, fn = i < L - 1 ? f(i + 1) : fi;
+    const ceil = Math.max(fp, fi, fn) + 4;
+    for (let w = -2; w <= 2; w++) {
+      const x = ax ? b.x0 + i : cc + w, z = ax ? cc + w : b.z0 + i;
+      if (x < bx || x > cx1 || z < bz || z > cz1) continue;
+      for (let y = Math.min(fi, fp, fn); y <= ceil; y++) {
+        let v: number;
+        if (Math.abs(w) === 2 || y <= fi || y === ceil) v = st ? sbrick(p.seed, x, y, z) : y === ceil || y === fi ? (y === fi ? B.POLISHED_TUFF : B.TUFF_BRICKS) : B.TUFF_BRICKS;
+        else v = B.AIR;
+        if (Math.abs(w) < 2 && y === fi + 1 && fn > fi) v = stair(mat, ax ? 1 : 2);
+        if (Math.abs(w) < 2 && y === fi + 1 && fp > fi) v = stair(mat, ax ? 3 : 0);
+        if (y < fi && Math.abs(w) < 2) continue;
+        set(x - bx, y, z - bz, v);
+      }
+      if (w === 0 && i % 4 === 2) { if (st) { const tx = ax ? x : cc - 1, tz = ax ? cc - 1 : z; if (tx >= bx && tx <= cx1 && tz >= bz && tz <= cz1) set(tx - bx, fi + 3, tz - bz, ax ? wallTorch(0, -1) : wallTorch(-1, 0)); } else set(x - bx, ceil, z - bz, B.COPPER_LAMP); }
+    }
+  }
+}
+
+function clearDoors(plan: StructurePlan, p: Piece, bx: number, bz: number, cx1: number, cz1: number, set: Setter): void {
+  const b = p.box, cx = (b.x0 + b.x1) >> 1, cz = (b.z0 + b.z1) >> 1;
+  const floor = plan.type === 'stronghold' ? B.STONE_BRICKS : B.POLISHED_TUFF;
+  for (let i = 0; i < p.doors.length; i++) {
+    const s = p.doors[i], F = p.doorY![i];
+    const up = F > b.y0;
+    const [dx, dz] = DIRS[s];
+    const wx = dx > 0 ? b.x1 : dx < 0 ? b.x0 : cx, wz = dz > 0 ? b.z1 : dz < 0 ? b.z0 : cz;
+    for (let k = 1; k <= (up ? 3 : 1); k++) for (let w = -1; w <= 1; w++) {
+      const x = wx - dx * k + (dz ? w : 0), z = wz - dz * k + (dx ? w : 0);
+      if (x < bx || x > cx1 || z < bz || z > cz1) continue;
+      for (let y = F + 1; y <= Math.min(F + 3, b.y1 - 1); y++) set(x - bx, y, z - bz, B.AIR);
+      if (up) set(x - bx, F, z - bz, floor);
+    }
   }
 }

@@ -274,7 +274,7 @@ function tintAt(lx: number, lz: number, code: number): void {
   }
 }
 
-const maskTex = new Int32Array(160 * 16), maskLight = new Int32Array(160 * 16), maskAo = new Int32Array(160 * 16), maskTint = new Int32Array(160 * 16);
+const maskTex = new Int32Array(H * 16), maskLight = new Int32Array(H * 16), maskAo = new Int32Array(H * 16), maskTint = new Int32Array(H * 16);
 
 function cubePass(code: number): number {
   return code === 1 ? 0 : code === 4 ? 2 : 1;
@@ -800,9 +800,9 @@ function special(ctx: MesherContext, code: number, id: number, v: number, x: num
         }
       } else if (id === CB.SMALL_DRIPLEAF) {
         x2(meta & SMALL_UPPER ? sp.small_dripleaf_side : sp.small_dripleaf_stem_bottom, y, y + 1);
-      } else if (id === CB.POINTED_DRIPSTONE) {
+      } else if (id === CB.POINTED_DRIPSTONE || id === 1267) {
         const dn = (meta & DRIP_DOWN) !== 0, t = Math.min(4, meta & 7);
-        x2(sp[`pointed_dripstone_${dn ? 'down' : 'up'}_${DRIP_THICK[t]}`], y, y + 1, 0, 0.12);
+        x2(sp[`${id === 1267 ? 'sulfur_spike' : 'pointed_dripstone'}_${dn ? 'down' : 'up'}_${DRIP_THICK[t]}`], y, y + 1, 0, 0.12);
       } else if (id === CB.SCULK_VEIN) {
         flat(sp.sculk_vein, y + 1 / 64);
       } else if (id === PB.LEAF_LITTER) {

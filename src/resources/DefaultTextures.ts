@@ -749,6 +749,15 @@ function cage(key: string, bar: RGBA, glow: RGBA | null): Px {
   TEX.tuff_bricks = () => bricks('tuff_bricks', hex(0x6e6f68), hex(0x4f504a), 8, 8);
   TEX.chiseled_tuff = () => { const p = framed(noise('ctuff', hex(0x6c6d66), 0.05), hex(0x86877e), hex(0x4f504a)); for (let i = 4; i < 12; i++) { p.set(i, 4, hex(0x4f504a)); p.set(i, 11, hex(0x4f504a)); p.set(4, i, hex(0x4f504a)); p.set(11, i, hex(0x4f504a)); } return p; };
   TEX.chiseled_tuff_top = () => framed(noise('ctufft', hex(0x707169), 0.04), hex(0x86877e), hex(0x4f504a));
+  const stoneSet = (k: string, base: number, lo: number, hi: number) => {
+    TEX[k] = () => speckle(noise(k, hex(base), 0.12), k, [hex(lo), hex(hi)], 46);
+    TEX[`polished_${k}`] = () => framed(noise(`p${k}`, hex(base), 0.04), hex(hi), hex(lo));
+    TEX[`${k}_bricks`] = () => bricks(`${k}_bricks`, hex(base), hex(lo), 8, 8);
+    TEX[`chiseled_${k}`] = () => { const p = framed(noise(`c${k}`, hex(base), 0.05), hex(hi), hex(lo)); for (let i = 4; i < 12; i++) { p.set(i, 4, hex(lo)); p.set(i, 11, hex(lo)); p.set(4, i, hex(lo)); p.set(11, i, hex(lo)); } return p; };
+  };
+  stoneSet('sulfur', 0xd8c440, 0xa8902a, 0xf2e070);
+  stoneSet('cinnabar', 0x9a2e2a, 0x6a1a18, 0xc24a3a);
+  TEX.potent_sulfur = () => { const p = speckle(noise('potent', hex(0xb8c43a), 0.14), 'potent', [hex(0x86902a), hex(0xe8f070)], 40); const r = rngFor('potent_pits'); for (let i = 0; i < 9; i++) { const x = r.int(15), y = r.int(15); p.set(x, y, hex(0x4a5218)); p.set(x + 1, y, hex(0x5a6220)); } return p; };
   TEX.copper_block = () => framed(speckle(noise('cub', hex(0xc06a48), 0.06), 'cub', [hex(0xe08a62), hex(0x9a4e34)], 25), hex(0xeaa07a), hex(0x8a4430));
   TEX.cut_copper = () => { const p = noise('cutc', hex(0xc06a48), 0.05); for (let i = 0; i < 16; i++) { p.set(i, 0, hex(0xe8a07a)); p.set(0, i, hex(0xe8a07a)); p.set(i, 7, hex(0x8a4430)); p.set(7, i, hex(0x8a4430)); p.set(i, 8, hex(0xe8a07a)); p.set(8, i, hex(0xe8a07a)); p.set(i, 15, hex(0x8a4430)); p.set(15, i, hex(0x8a4430)); } return p; };
   TEX.copper_lamp = () => { const p = cage('clamp', hex(0xb0603e), null); for (let y = 1; y < 15; y++) for (let x = 1; x < 15; x++) if (x % 5 && y % 5) p.set(x, y, mixc(hex(0xffe8a0), hex(0xffb040), (x + y) / 30)); return p; };
@@ -967,6 +976,8 @@ function cage(key: string, bar: RGBA, glow: RGBA | null): Px {
   T.glow_lichen = () => { const p = new Px(); const r = rngFor('glich'); for (let i = 0; i < 9; i++) { const cx = r.int(16), cy = r.int(16), rad = 1 + r.int(3); for (let y = -rad; y <= rad; y++) for (let x = -rad; x <= rad; x++) if (x * x + y * y <= rad * rad && r.next() > 0.25) p.set((cx + x + 16) % 16, (cy + y + 16) % 16, r.next() < 0.3 ? hex(0xb8f0d0) : hex(0x6ab890)); } return p; };
   const drip = (up: boolean, thick: number) => { const p = new Px(); const r = rngFor(`drip${up}${thick}`); const base = [2, 3, 4.5, 5.5, 6.5][thick], tip = [0.5, 0.5, 2, 4.5, 5.5][thick]; for (let y = 0; y < 16; y++) { const t = up ? y / 15 : 1 - y / 15; const w = tip + (base - tip) * t; if (thick <= 1 && t < 0.3) continue; for (let x = 0; x < 16; x++) if (Math.abs(x - 7.5) < w) p.set(x, y, shade(hex(0x8a6a50), 0.8 + r.next() * 0.3)); } return p; };
   ['up', 'down'].forEach((d, di) => ['tip_merge', 'tip', 'frustum', 'middle', 'base'].forEach((t, ti) => { T[`pointed_dripstone_${d}_${t}`] = () => drip(di === 0, ti); }));
+  const spike = (up: boolean, thick: number) => { const p = new Px(); const r = rngFor(`spike${up}${thick}`); const base = [2, 3, 4.5, 5.5, 6.5][thick], tip = [0.5, 0.5, 2, 4.5, 5.5][thick]; for (let y = 0; y < 16; y++) { const t = up ? y / 15 : 1 - y / 15; const w = tip + (base - tip) * t; if (thick <= 1 && t < 0.3) continue; for (let x = 0; x < 16; x++) if (Math.abs(x - 7.5) < w) p.set(x, y, shade(hex((x + y) % 5 ? 0xd8c440 : 0xa8902a), 0.82 + r.next() * 0.3)); } return p; };
+  ['up', 'down'].forEach((d, di) => ['tip_merge', 'tip', 'frustum', 'middle', 'base'].forEach((t, ti) => { T[`sulfur_spike_${d}_${t}`] = () => spike(di === 0, ti); }));
   const sk: RGBA = hex(0x0b2a32), skL: RGBA = hex(0x2fd6d6);
   T.sculk = () => speckle(noise('sculk', sk, 0.18), 'sculk', [hex(0x0f3c46), skL], 14);
   T.sculk_vein = () => { const p = new Px(); const r = rngFor('svein'); for (let i = 0; i < 6; i++) { let x = r.int(16), y = r.int(16); for (let k = 0; k < 10; k++) { p.set(x, y, r.next() < 0.15 ? skL : sk); x = (x + r.int(3) + 15) % 16; y = (y + r.int(3) + 15) % 16; } } return p; };
@@ -1123,6 +1134,7 @@ function drawSprite(rows: string[], pal: Record<string, number>): Px {
 
 const ITEM_MAP: Record<string, () => Px> = {
   leaf_litter: () => litterSprite('litter_item', false),
+  sulfur_spike: () => { const p = new Px(); const r = rngFor('spikeitem'); for (let y = 1; y < 16; y++) { const w = 0.6 + (y / 15) * 4.2; for (let x = 0; x < 16; x++) if (Math.abs(x - 7.5) < w) p.set(x, y, shade(hex(y % 4 === 0 ? 0xa8902a : 0xd8c440), 0.8 + r.next() * 0.3)); } return p; },
   shelf_mushroom: () => { const p = new Px(); for (let y = 4; y < 12; y++) for (let x = 1; x < 15; x++) { const d = (x - 7.5) ** 2 / 49 + (y - 8) ** 2 / (y < 8 ? 14 : 5); if (d < 1) p.set(x, y, y < 7 ? hex(0xe8c08a) : (x + y) % 3 ? hex(0xb8783c) : hex(0xd9a05a)); } for (let x = 5; x < 11; x++) p.set(x, 12, hex(0x8a5a2a)); return p; },
   shield: () => { const p = new Px(); const r = rngFor('shield'); for (let y = 1; y < 15; y++) { const w = y < 11 ? 5.5 : 5.5 - (y - 10) * 1.2; for (let x = 0; x < 16; x++) { const d = Math.abs(x - 7.5); if (d >= w) continue; const rim = d > w - 1.1 || y === 1 || y === 14; p.set(x, y, rim ? shade(hex(0x8a8a90), 0.85 + r.next() * 0.25) : shade(hex(x % 5 === 2 ? 0x7a5432 : 0x8f6a40), 0.85 + r.next() * 0.2)); } } for (let y = 5; y < 10; y++) p.set(7, y, hex(0x9a9aa2)); return p; },
   ender_eye: () => { const p = new Px(); for (let y = 3; y < 13; y++) for (let x = 3; x < 13; x++) { const d = Math.hypot(x - 7.5, y - 7.5); if (d < 4.8) p.set(x, y, Math.abs(x - 7.5) < 0.8 && d < 3.6 ? hex(0x0a1410) : d < 3.2 ? hex(0x5ad09a) : hex(0x1f6e4a)); } p.set(6, 5, hex(0xd8fff0)); return p; },
@@ -1216,6 +1228,9 @@ const ITEM_MAP: Record<string, () => Px> = {
   brick: () => drawSprite(SPRITES.brick.rows, SPRITES.brick.pal),
   bucket: () => drawSprite(SPRITES.bucket.rows, SPRITES.bucket.pal),
   water_bucket: () => drawSprite(SPRITES.water_bucket.rows, SPRITES.water_bucket.pal),
+  wind_charge: () => drawSprite(['................', '................', '.....aaaaa......', '...aabbbbbaa....', '..abbccccbbba...', '..abccaaacccba..', '.abcca...accba..', '.abca..b..acba..', '.abca.bcb.acba..', '.abcca.b.accba..', '..abcca..ccba...', '..abbcccccbba...', '...aabbbbbaa....', '.....aaaaa......', '................', '................'], { a: 0x5a6fb8, b: 0x9fb4ef, c: 0xdde6ff }),
+  breeze_rod: () => drawSprite(['................', '.............ab.', '............abc.', '...........abc..', '..........abc...', '.........abc....', '........abc.....', '.......abc......', '......abc.......', '.....abc........', '....abc.........', '...abc..........', '..abc...........', '.abc............', '.bc.............', '................'], { a: 0x46507e, b: 0x8f9ee0, c: 0xc9d3ff }),
+  sulfur_cube_bucket: () => drawSprite(['................', '................', '....aaaaaaaa....', '...a..yyyy..a...', '..a..yhyyy...a..', '..awwyyyyywwwa..', '..accccccccbba..', '...abcbbbbbba...', '...abbbbbbbba...', '....abbbbbba....', '....abbbbbba....', '.....aaaaaa.....', '................', '................', '................', '................'], { a: 0x3a3a3a, b: 0x9a9a9a, c: 0xd8d8d8, w: 0x3060e0, y: 0xe0c850, h: 0xfff0a0 }),
   lava_bucket: () => drawSprite(SPRITES.lava_bucket.rows, SPRITES.lava_bucket.pal),
   rotten_flesh: () => drawSprite(SPRITES.rotten_flesh.rows, SPRITES.rotten_flesh.pal),
   paper: () => drawSprite(SPRITES.paper.rows, SPRITES.paper.pal),

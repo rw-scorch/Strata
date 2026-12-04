@@ -343,7 +343,7 @@ void main() {
 #endif
 #ifdef CLOUD_SHADOWS
   if (uCloudShadow > 0.0 && uSunDir.y > 0.05) {
-    vec3 cp = vWorld + uSunDir * ((178.0 - vWorld.y) / max(uSunDir.y, 0.2));
+    vec3 cp = vWorld + uSunDir * ((198.0 - vWorld.y) / max(uSunDir.y, 0.2));
     vec2 cuv = vec2((cp.x + uWorldOrigin.x + uCloudShift) / 1152.0, 1.0 - (cp.z + uWorldOrigin.y) / 1152.0);
     float tx = 1.0 / 96.0, cl = 0.0;
     for (int i = 0; i < 3; i++) for (int j = 0; j < 3; j++) cl += texture2D(uCloudMap, cuv + vec2(float(i) - 1.0, float(j) - 1.0) * tx * 0.35).a;

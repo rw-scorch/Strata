@@ -1,13 +1,13 @@
-import { CHUNK_SIZE, WORLD_HEIGHT, SEA_LEVEL, CHUNK_VOLUME } from '../constants';
+import { CHUNK_SIZE, SEA_LEVEL, CHUNK_VOLUME } from '../constants';
 import { Simplex, smoothstep, lerp } from '../noise';
 import { Rng, hash2, hash3, hashFloat2, mix32 } from '../rng';
-import { B, CB, makeBlock, X, XV, sp, SPECIES, terracottaId, bid, VINE_BODY, DL_TILT_SHIFT, SMALL_UPPER, DRIP_DOWN, SHRIEK_SUMMON, FACING_DIRS, deepslateOreOf, PB, POPLAR_LEAVES, AXIS_X, AXIS_Z } from '../blocks';
+import { B, CB, makeBlock, X, XV, sp, SPECIES, terracottaId, bid, VINE_BODY, DL_TILT_SHIFT, SMALL_UPPER, DRIP_DOWN, SHRIEK_SUMMON, FACING_DIRS, deepslateOreOf, PB, POPLAR_LEAVES, AXIS_X, AXIS_Z, SU } from '../blocks';
 import { I, toolId } from '../items';
 import { BIOMES, Biome, BiomeId, biome } from './biomes';
 import type { ItemStack } from '../inventory';
 import { ArenaKind, arenaLayout, generateArenaChunk } from '../labs/minigames/arena';
 import { VillagePlan, VILLAGE_REGION, planVillage, stampVillage } from './village';
-import { GEN_LEVEL, LANDFORM_LEVEL, RIVER_LEVEL, BIOME_LEVEL, BIOME2_LEVEL, CAVE_LEVEL, STRUCT_LEVEL, DEEP_LEVEL, DEEPSLATE_TOP, DEEPSLATE_SOLID, DAPPLED_LEVEL } from './genLevel';
+import { GEN_LEVEL, LANDFORM_LEVEL, RIVER_LEVEL, BIOME_LEVEL, BIOME2_LEVEL, CAVE_LEVEL, STRUCT_LEVEL, DEEP_LEVEL, DEEPSLATE_TOP, DEEPSLATE_SOLID, DAPPLED_LEVEL, SULFUR_LEVEL, TALL_LEVEL, STRUCT3_LEVEL, GH, topFor } from './genLevel';
 import { NetherGen, type NetherBiome } from './nether';
 import { isNether, isEnd, END_X } from '../dimension';
 import { EndGen } from './end';
@@ -45,7 +45,7 @@ export class WorldGenerator {
   private nPatch: Simplex;
   private nRidge: Simplex; private nWarp: Simplex; private nValley: Simplex; private nPlateau: Simplex; private nPlatH: Simplex;
   private nHilly: Simplex; private nRoll: Simplex; private nCrag: Simplex;
-  private nVariety: Simplex; private nBand: Simplex; private nLush: Simplex; private nDrip: Simplex; private nDeep: Simplex;
+  private nVariety: Simplex; private nBand: Simplex; private nLush: Simplex; private nDrip: Simplex; private nDeep: Simplex; private nSulfur: Simplex;
 
   readonly arena: ArenaKind | null;
   private flatCol: Column | null = null;
@@ -80,12 +80,12 @@ export class WorldGenerator {
 
   private structure(type: 'stronghold' | 'trial', rx: number, rz: number): StructurePlan | null {
     if (this.arena || this.studio || this.oreSeed === null) return null;
-    const v2 = this.lv >= STRUCT_LEVEL;
-    const k = `${type[0]}${v2 ? 2 : 1}${rx},${rz}`;
+    const v3 = this.lv >= STRUCT3_LEVEL, v2 = !v3 && this.lv >= STRUCT_LEVEL;
+    const k = `${type[0]}${v3 ? 3 : v2 ? 2 : 1}${rx},${rz}`;
     if (!this.structCache.has(k)) {
       if (this.structCache.size > 96) this.structCache.clear();
       const sec = this.oreSeed;
-      this.structCache.set(k, type === 'stronghold' ? planStronghold(sec, rx, rz, (x, z) => this.column(x, z).height, v2) : planTrial(sec, rx, rz, v2));
+      this.structCache.set(k, type === 'stronghold' ? planStronghold(sec, rx, rz, (x, z) => this.column(x, z).height, v2, v3) : planTrial(sec, rx, rz, v2, v3));
     }
     return this.structCache.get(k)!;
   }
@@ -130,7 +130,7 @@ export class WorldGenerator {
 
   private probe(x: number, z: number): Column {
     const lv = this.lv, bl = this.blend, st = this.sites;
-    this.lv = GEN_LEVEL; this.blend = null; this.sites = null;
+    this.lv = TALL_LEVEL - 1; this.blend = null; this.sites = null;
     try { return this.column(x, z); } finally { this.lv = lv; this.blend = bl; this.sites = st; }
   }
 
@@ -227,6 +227,7 @@ export class WorldGenerator {
     this.nHilly = mk(); this.nRoll = mk(); this.nCrag = mk();
     this.nVariety = mk(); this.nBand = mk();
     this.nLush = mk(); this.nDrip = mk(); this.nDeep = mk();
+    this.nSulfur = mk();
   }
 
   private studioCol: Column | null = null;
@@ -252,7 +253,7 @@ export class WorldGenerator {
     const h2 = this.landform(x, z, c1, h1, land, sw, lk, d, hills);
     const h = h1 + (h2 - h1) * w;
     r.h = h1; r.d = d; r.h2 = h;
-    const height = Math.max(4, Math.min(WORLD_HEIGHT - 12, Math.floor(h)));
+    const height = Math.max(4, Math.min(topFor(this.lv) - 12, Math.floor(h)));
     return height === c1.height ? c1 : { ...c1, height };
   }
 
@@ -275,11 +276,13 @@ export class WorldGenerator {
       ridge /= sum;
       const mass = smoothstep(0.02, 0.6, mw);
       const crag = Math.abs(this.nCrag.fbm2(x / 17, z / 17, 2));
-      let peak = SEA_LEVEL + 10 + mass * (8 + Math.pow(ridge, 1.25) * 92) + crag * 4 * ridge * mass + d * 3 + hills * 5;
+      const tall = this.lv >= TALL_LEVEL;
+      let peak = SEA_LEVEL + 10 + mass * (8 + Math.pow(ridge, tall ? 1.3 : 1.25) * (tall ? 196 : 92)) + crag * (tall ? 6 : 4) * ridge * mass + d * 3 + hills * 5;
       const vn = Math.abs(this.nValley.fbm2(wx / 260, wz / 260, 3));
-      const valley = (1 - smoothstep(0.02, 0.22, vn)) * mass;
-      peak = lerp(peak, Math.max(SEA_LEVEL + 8, Math.min(peak, SEA_LEVEL + 10 + ridge * 22 + d * 3)), valley * 0.8);
-      if (peak > 124) peak = 124 + (peak - 124) * 0.55;
+      const valley = (1 - smoothstep(0.02, tall ? 0.26 : 0.22, vn)) * mass;
+      peak = lerp(peak, Math.max(SEA_LEVEL + (tall ? 4 : 8), Math.min(peak, SEA_LEVEL + 10 + ridge * (tall ? 34 : 22) + d * 3)), valley * (tall ? 0.9 : 0.8));
+      if (tall) { if (peak > 230) peak = 230 + (peak - 230) * 0.5; }
+      else if (peak > 124) peak = 124 + (peak - 124) * 0.55;
       h = lerp(h, Math.max(h * 0.4 + peak * 0.6, peak), smoothstep(0.01, 0.35, mw) * (1 - riverW * 0.7));
     }
     const flat = land * (1 - smoothstep(0.05, 0.45, mw)) * (1 - riverW) * (1 - swampW) * (1 - lakeW) * coast;
@@ -342,13 +345,13 @@ export class WorldGenerator {
 
   private terrainAt(x: number, z: number): number {
     const lv = this.lv, bl = this.blend, st = this.sites;
-    this.lv = GEN_LEVEL; this.blend = null; this.sites = null;
+    this.lv = lv >= TALL_LEVEL ? GEN_LEVEL : TALL_LEVEL - 1; this.blend = null; this.sites = null;
     try { this.columnV2(x, z, true); return this.raw.h2; } finally { this.lv = lv; this.blend = bl; this.sites = st; }
   }
 
   private hsCorner(gx: number, gz: number): number {
     if (this.hsCache.size > 8192) this.hsCache.clear();
-    const k = (gx + 32768) * 65536 + (gz + 32768);
+    const k = ((gx + 32768) * 65536 + (gz + 32768)) * 2 + (this.lv >= TALL_LEVEL ? 1 : 0);
     let v = this.hsCache.get(k);
     if (v === undefined) { v = this.terrainAt(gx * RG, gz * RG); this.hsCache.set(k, v); }
     return v;
@@ -377,7 +380,7 @@ export class WorldGenerator {
     let h = T + (Math.min(bottom, T) - T) * riverW;
     const wR = this.riverBlendW(x, z);
     if (wR < 1) { this.columnV2(x, z); h = this.raw.h2 + (h - this.raw.h2) * wR; }
-    const height = Math.max(4, Math.min(WORLD_HEIGHT - 12, Math.floor(h)));
+    const height = Math.max(4, Math.min(topFor(this.lv) - 12, Math.floor(h)));
     const out: Column = { ...base, biome: c1.biome, river: c1.river, mountain: c1.mountain, height };
     if (height < Sq && riverW > 0.04 && Sq > SEA_LEVEL) {
       const gx = this.riverSurface(x + 1, z) - this.riverSurface(x - 1, z), gz = this.riverSurface(x, z + 1) - this.riverSurface(x, z - 1);
@@ -467,7 +470,7 @@ export class WorldGenerator {
     const lakeW = smoothstep(0.5, 0.68, lk) * land * (1 - mw) * (1 - swampW);
     h = lerp(h, SEA_LEVEL - 5 + d * 2, lakeW);
 
-    const height = Math.max(4, Math.min(WORLD_HEIGHT - 12, Math.floor(h)));
+    const height = Math.max(4, Math.min(topFor(this.lv) - 12, Math.floor(h)));
     const rw = this.raw; rw.h = h; rw.land = land; rw.swamp = swampW; rw.lake = lakeW; rw.d = d; rw.hills = hills;
 
     let id: BiomeId;
@@ -547,8 +550,9 @@ export class WorldGenerator {
       else top = B.SNOWY_GRASS;
     } else if (b === 'mountains') {
       if (slope > 4) { top = B.STONE; filler = B.STONE; }
-      else if (h > 104) { top = B.SNOW; filler = B.SNOW; depth = 2; }
+      else if (h > (this.lv >= TALL_LEVEL ? 158 + patch * 10 : 104)) { top = B.SNOW; filler = B.SNOW; depth = 2; }
       else if (patch > 0.55) { top = B.GRAVEL; filler = B.GRAVEL; }
+      else if (this.lv >= TALL_LEVEL && h > 128 && patch < -0.35) { top = B.STONE; filler = B.STONE; }
     } else if (b === 'swamp' && patch > 0.3) { top = B.MUD; filler = B.MUD; }
     else if (b === 'savanna' && patch > 0.42) top = sp(B.DIRT, SPECIES.ACACIA);
     else if (b === 'badlands') { top = sp(B.SAND, 1); filler = B.TERRACOTTA; depth = 2; }
@@ -557,6 +561,7 @@ export class WorldGenerator {
     else if (b === 'ice_spikes') { top = B.SNOW; filler = B.DIRT; }
     else if (b === 'mangrove_swamp') { top = patch > -0.2 ? B.MUD : B.GRASS; filler = B.MUD; depth = 4; }
     if (this.lv >= LANDFORM_LEVEL && slope >= 5 && !underwater && b !== 'desert' && b !== 'beach') { top = B.STONE; filler = B.STONE; }
+    if (this.lv >= TALL_LEVEL && h > 205 + patch * 8 && b !== 'desert' && b !== 'badlands' && slope < 7) { top = B.SNOW; filler = B.SNOW; depth = 2; }
     if (underwater) {
       if (b === 'ocean' || b === 'deep_ocean') { top = h < SEA_LEVEL - 16 ? B.GRAVEL : patch > 0.4 ? B.CLAY : B.SAND; filler = B.SAND; }
       else if (b === 'warm_ocean') { top = B.SAND; filler = B.SAND; }
@@ -575,15 +580,17 @@ export class WorldGenerator {
     if (this.arena) return { blocks: generateArenaChunk(this.arena, cx, cz), entities: [] };
     if (this.studio && !isNether(cx * S) && !isEnd(cx * S + S - 1)) return { blocks: studioChunk(cx, cz), entities: [] };
     if (isNether(cx * S)) return (this.nether ??= new NetherGen(this.seed)).generate(cx, cz, level);
-    if (isEnd(cx * S + S - 1)) return this.endGen().generate(cx, cz);
+    if (isEnd(cx * S + S - 1)) return this.endGen().generate(cx, cz, level);
     this.lv = level;
     this.blend = old && Array.prototype.some.call(old, (v: number) => v) ? old : null;
     this.bcx = cx; this.bcz = cz;
+    const gtop = GH.top;
+    GH.top = topFor(level);
     try {
       if (level >= LANDFORM_LEVEL) this.sites = this.sitesNear(cx * S - M, cz * S - M, cx * S + S + M, cz * S + S + M);
       return this.generateOverworld(cx, cz);
     } finally {
-      this.lv = GEN_LEVEL; this.blend = null; this.sites = null;
+      this.lv = GEN_LEVEL; this.blend = null; this.sites = null; GH.top = gtop;
     }
   }
 
@@ -597,11 +604,11 @@ export class WorldGenerator {
     const rng = new Rng(hash2(cx, cz, this.seed ^ 0x51ed270b));
 
     const set = (x: number, y: number, z: number, v: number) => {
-      if (x < 0 || x >= S || z < 0 || z >= S || y < 0 || y >= WORLD_HEIGHT) return;
+      if (x < 0 || x >= S || z < 0 || z >= S || y < 0 || y >= GH.top) return;
       blocks[(y * S + z) * S + x] = v;
     };
     const get = (x: number, y: number, z: number) => {
-      if (x < 0 || x >= S || z < 0 || z >= S || y < 0 || y >= WORLD_HEIGHT) return -1;
+      if (x < 0 || x >= S || z < 0 || z >= S || y < 0 || y >= GH.top) return -1;
       return blocks[(y * S + z) * S + x];
     };
 
@@ -653,7 +660,32 @@ export class WorldGenerator {
     if (this.lv >= STRUCT_LEVEL) for (const lm of this.landmarksNear(bx, bz, bx + S - 1, bz + S - 1)) stampLandmark(lm, bx, bz, set, get, entities);
     this.placeVegetation(cx, cz, rng, set, get, colAt);
     this.placeWaterfalls(rng, set, get, colAt);
+    if (this.lv >= SULFUR_LEVEL) this.sulfurSpring(cx, cz, set, colAt);
     return structs.length ? { blocks, entities, special: true } : { blocks, entities };
+  }
+
+  private sulfurSpring(cx: number, cz: number, set: (x: number, y: number, z: number, v: number) => void, colAt: (x: number, z: number) => Column): void {
+    const hh = hash2(cx, cz, this.seed ^ 0x5f1e7a9);
+    if ((hh & 3) !== 0 || !this.sulfurAt(cx * S + 8, cz * S + 8)) return;
+    const lx = 5 + ((hh >>> 2) & 5), lz = 5 + ((hh >>> 5) & 5), r = 2 + ((hh >>> 9) & 1);
+    const c = colAt(lx, lz), h0 = c.height;
+    if (h0 <= SEA_LEVEL + 1 || h0 > 150 || (c.water !== undefined && c.water > h0) || /ocean|river|beach|swamp/.test(c.biome.id)) return;
+    for (let dz = -r - 1; dz <= r + 1; dz++) for (let dx = -r - 1; dx <= r + 1; dx++) {
+      const n = colAt(lx + dx, lz + dz);
+      if (Math.abs(n.height - h0) > 1 || (n.water !== undefined && n.water > n.height)) return;
+    }
+    const S1 = makeBlock(SU.SULFUR), C1 = makeBlock(SU.CINNABAR), PS = makeBlock(SU.POTENT_SULFUR);
+    for (let dz = -r - 1; dz <= r + 1; dz++) for (let dx = -r - 1; dx <= r + 1; dx++) {
+      const d = Math.hypot(dx, dz), x = lx + dx, z = lz + dz;
+      if (d > r + 1.2) continue;
+      for (let y = h0 + 1; y <= h0 + 7; y++) set(x, y, z, 0);
+      if (d <= r - 0.3) {
+        const deep = d <= r - 1.3 ? 2 : 1;
+        for (let k = 0; k < deep; k++) set(x, h0 - k, z, B.WATER);
+        set(x, h0 - deep, z, PS);
+        set(x, h0 - deep - 1, z, dx === 0 && dz === 0 ? B.MAGMA_BLOCK : S1);
+      } else set(x, h0, z, ((hh >>> ((dx + dz * 3 + 20) & 15)) & 1) ? C1 : S1);
+    }
   }
 
   private deepen(cx: number, cz: number, blocks: Uint32Array): void {
@@ -674,7 +706,7 @@ export class WorldGenerator {
   }
 
   private carveCaves(cx: number, cz: number, blocks: Uint32Array, colAt: (x: number, z: number) => Column): void {
-    const GX = 5, GY = Math.ceil(WORLD_HEIGHT / 4) + 1;
+    const GX = 5, GY = Math.ceil(GH.top / 4) + 1;
     const f1 = new Float32Array(GX * GX * GY), f2 = new Float32Array(GX * GX * GY), f3 = new Float32Array(GX * GX * GY);
     const bx = cx * S, bz = cz * S;
     for (let gy = 0; gy < GY; gy++) for (let gz = 0; gz < GX; gz++) for (let gx = 0; gx < GX; gx++) {
@@ -707,7 +739,7 @@ export class WorldGenerator {
       const ravMask = this.nRavMask.noise2(wx / 600, wz / 600);
       const ravine = !wet && ravMask > 0.35 && rav < 0.018 * (ravMask - 0.2) * 3;
       const ravBottom = Math.max(6, h - 46 + Math.floor(this.nDetail.noise2(wx / 20, wz / 20) * 6));
-      for (let y = 4; y <= topLimit && y < WORLD_HEIGHT - 1; y++) {
+      for (let y = 4; y <= topLimit && y < GH.top - 1; y++) {
         const idx = (y * S + z) * S + x;
         const cur = bid(blocks[idx]);
         if (cur === B.BEDROCK || cur === B.WATER || cur === 0) continue;
@@ -724,7 +756,7 @@ export class WorldGenerator {
         }
         if (carve) {
           if (y <= h && y > 0) {
-            const above = y + 1 < WORLD_HEIGHT ? bid(blocks[idx + S * S]) : 0;
+            const above = y + 1 < GH.top ? bid(blocks[idx + S * S]) : 0;
             if (above === B.WATER || above === B.SAND || above === B.GRAVEL && y > h - 3) continue;
           }
           blocks[idx] = y <= 10 ? B.LAVA : 0;
@@ -747,10 +779,13 @@ export class WorldGenerator {
     if (this.arena) return 0;
     if (wy <= 26 && h > 70 && this.nDeep.noise2(wx / 230, wz / 230) > 0.4) return 3;
     if (wy > h - 7 || wy < 6) return 0;
+    if (this.lv >= SULFUR_LEVEL && wy > 8 && wy < h - 9 && this.sulfurAt(wx, wz)) return 4;
     if (this.nLush.noise2(wx / 190, wz / 190) > 0.42) return 1;
     if (this.nDrip.noise2(wx / 170 + 300, wz / 170 - 200) > 0.42) return 2;
     return 0;
   }
+
+  sulfurAt(wx: number, wz: number): boolean { return this.nSulfur.noise2(wx / 210, wz / 210) > 0.62; }
 
   caveBiomeName(x: number, y: number, z: number, lv?: number): string | null {
     const prev = this.lv;
@@ -760,7 +795,7 @@ export class WorldGenerator {
       const h = this.column(Math.floor(x), Math.floor(z)).height;
       if (y > h - 4) return null;
       const k = this.caveKind(Math.floor(x), Math.floor(y), Math.floor(z), h);
-      return k === 1 ? 'Verdant Hollow' : k === 2 ? 'Fangspire Caverns' : k === 3 ? 'The Hushdeep' : null;
+      return k === 1 ? 'Verdant Hollow' : k === 2 ? 'Fangspire Caverns' : k === 3 ? 'The Hushdeep' : k === 4 ? 'Brimstone Hollows' : null;
     } finally { this.lv = prev; }
   }
 
@@ -769,13 +804,13 @@ export class WorldGenerator {
     const G = X(XV.GRANITE), D = X(XV.DIORITE), A = X(XV.ANDESITE), DRIP = X(XV.DRIPSTONE_BLOCK);
     const DS = makeBlock(CB.DEEPSLATE), MOSS = makeBlock(CB.MOSS_BLOCK);
     const host = (v: number) => v === B.STONE || v === B.DIRT || v === B.GRAVEL || v === B.TUFF || v === G || v === D || v === A || v === DS || v === B.CLAY;
-    const at = (x: number, y: number, z: number) => (x < 0 || x >= S || z < 0 || z >= S || y < 0 || y >= WORLD_HEIGHT ? -1 : blocks[(y * S + z) * S + x]);
-    const put = (x: number, y: number, z: number, v: number) => { if (x >= 0 && x < S && z >= 0 && z < S && y > 0 && y < WORLD_HEIGHT) blocks[(y * S + z) * S + x] = v; };
+    const at = (x: number, y: number, z: number) => (x < 0 || x >= S || z < 0 || z >= S || y < 0 || y >= GH.top ? -1 : blocks[(y * S + z) * S + x]);
+    const put = (x: number, y: number, z: number, v: number) => { if (x >= 0 && x < S && z >= 0 && z < S && y > 0 && y < GH.top) blocks[(y * S + z) * S + x] = v; };
     const drip = (down: boolean, t: number) => makeBlock(CB.POINTED_DRIPSTONE, (down ? DRIP_DOWN : 0) | t);
     const thick = (k: number, len: number) => (k === len - 1 ? 1 : k === len - 2 ? 2 : k === 0 ? 4 : 3);
     for (let z = 0; z < S; z++) for (let x = 0; x < S; x++) {
       const h = colAt(x, z).height, wx = bx + x, wz = bz + z;
-      const top = Math.min(h - 5, WORLD_HEIGHT - 3);
+      const top = Math.min(h - 5, GH.top - 3);
       if (this.caveKind(wx, 20, wz, h) === 3) for (let y = 4; y <= 26; y++) { const i = (y * S + z) * S + x; if (host(blocks[i]) && blocks[i] !== B.CLAY) blocks[i] = DS; }
       for (let y = 5; y <= top; y++) {
         if (blocks[(y * S + z) * S + x] !== 0) continue;
@@ -837,6 +872,42 @@ export class WorldGenerator {
             while (len > 1 && at(x, y + len - 1, z) !== 0) len--;
             for (let k = 0; k < len; k++) put(x, y + k, z, drip(false, thick(k, len)));
           }
+        } else if (kind === 4) {
+          const S1 = makeBlock(SU.SULFUR), C1 = makeBlock(SU.CINNABAR), PS = makeBlock(SU.POTENT_SULFUR);
+          const hs = (v: number) => host(v) || v === S1 || v === C1 || v === PS || v === DRIP;
+          const rock = (yy: number) => (this.nSulfur.noise3(wx / 9, yy / 6, wz / 9) > 0.22 ? C1 : S1);
+          const sfloor = hs(below), sceil = hs(above);
+          for (const [dx, dz] of FACING_DIRS) { const n = at(x + dx, y, z + dz); if (host(n) && ((hh >>> (dx + 2 * dz + 8)) & 3)) put(x + dx, y, z + dz, rock(y)); }
+          if (sceil) put(x, y + 1, z, rock(y + 1));
+          if (sfloor) {
+            const pool = this.nSulfur.noise2(wx / 8 + 90, wz / 8 - 40) > 0.35;
+            if (pool) {
+              let closed = hs(at(x, y - 2, z));
+              for (const [dx, dz] of FACING_DIRS) { const n = at(x + dx, y - 1, z + dz); if (n !== B.WATER && !hs(n)) closed = false; }
+              if (closed) {
+                put(x, y - 1, z, B.WATER); put(x, y - 2, z, PS);
+                if (((hh >>> 12) & 15) === 0 && hs(at(x, y - 3, z))) put(x, y - 3, z, B.MAGMA_BLOCK);
+                continue;
+              }
+            }
+            put(x, y - 1, z, r2 < 0.05 ? PS : rock(y - 1));
+          }
+          if (sceil && r < 0.09) {
+            let len = 1 + Math.floor(r2 * 5);
+            let gap = 0;
+            while (gap < 10 && at(x, y - gap, z) === 0) gap++;
+            len = Math.min(len, gap);
+            const mite = hs(at(x, y - gap, z));
+            const up = mite && (hh >>> 20) % 10 < 6 ? Math.min(1 + ((hh >>> 24) & 3), gap - len) : 0;
+            const merge = mite && up > 0 && len + up === gap;
+            const sp = (down: boolean, t: number) => makeBlock(SU.SULFUR_SPIKE, (down ? DRIP_DOWN : 0) | t);
+            for (let k = 0; k < len; k++) put(x, y - k, z, sp(true, merge && k === len - 1 ? 0 : thick(k, len)));
+            for (let k = 0; k < up; k++) put(x, y - gap + 1 + k, z, sp(false, merge && k === up - 1 ? 0 : thick(k, up)));
+          } else if (sfloor && r < 0.12 && at(x, y, z) === 0) {
+            let len = 1 + Math.floor(r2 * 3);
+            while (len > 1 && at(x, y + len - 1, z) !== 0) len--;
+            for (let k = 0; k < len; k++) put(x, y + k, z, makeBlock(SU.SULFUR_SPIKE, thick(k, len)));
+          }
         } else {
           if (floor) {
             const patch = this.nDeep.noise2(wx / 7, wz / 7 + y) > -0.25;
@@ -857,7 +928,7 @@ export class WorldGenerator {
       for (let n = 0; n < count; n++) {
         let x = rng.int(S), y = minY + rng.int(maxY - minY), z = rng.int(S);
         for (let k = 0; k < size; k++) {
-          if (write && x >= 0 && x < S && z >= 0 && z < S && y > 0 && y < WORLD_HEIGHT) {
+          if (write && x >= 0 && x < S && z >= 0 && z < S && y > 0 && y < GH.top) {
             const i = (y * S + z) * S + x;
             if ((bid(blocks[i])) === B.STONE) blocks[i] = ore;
           }

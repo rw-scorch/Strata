@@ -192,7 +192,9 @@ export class LocalSession implements GameSession {
         this.pendingMobs = this.pendingMobs.filter((m) => {
           if (!MOBS[m.type]) return false;
           if (!this.chunks.isLoaded(Math.floor(m.x), Math.floor(m.z))) return m.type === 'shellward';
-          const e = this.sim.spawnMob(m.type, m.x, m.y, m.z); e.health = m.health;
+          const e = this.sim.spawnMob(m.type, m.x, m.y, m.z, m.size); e.health = m.health;
+          if (m.cube) e.cube = m.cube;
+          if (m.name) { e.cname = m.name; e.persistent = true; }
           if (m.type === 'shellward') { e.persistent = true; e.att = m.att; }
           return false;
         });
@@ -256,7 +258,7 @@ export class LocalSession implements GameSession {
     const chunks = this.chunks.collectDirtySaves();
     if (!this.meta.arena) await WorldStorage.saveChunks(this.meta.id, chunks);
     const mobs: WorldState['mobs'] = [];
-    for (const e of this.sim.entities.values()) if (e.kind === 'mob' && ((!MOBS[e.type as MobType].hostile && e.type !== 'riftcore') || e.type === 'shellward')) mobs.push({ type: e.type as MobType, x: e.x, y: e.y, z: e.z, health: e.health, att: e.att });
+    for (const e of this.sim.entities.values()) if (e.kind === 'mob' && ((!MOBS[e.type as MobType].hostile && e.type !== 'riftcore') || e.type === 'shellward')) mobs.push({ type: e.type as MobType, x: e.x, y: e.y, z: e.z, health: e.health, att: e.att, ...(e.type === 'sulfur_cube' ? { size: e.size, cube: e.cube, name: e.cname } : {}) });
     const now = Date.now();
     this.meta.playTime += now - this.playStart;
     this.playStart = now;

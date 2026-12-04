@@ -1,4 +1,4 @@
-import { CHUNK_SIZE, WORLD_HEIGHT, CHUNK_VOLUME } from './constants';
+import { CHUNK_SIZE, WORLD_HEIGHT, CHUNK_VOLUME, LEGACY_VOLUME } from './constants';
 
 export function chunkKey(cx: number, cz: number): string {
   return `${cx},${cz}`;
@@ -21,6 +21,13 @@ export function compactBlocks(b: BlockArray): BlockArray {
   return Uint16Array.from(b);
 }
 
+export function padBlocks(b: BlockArray): BlockArray {
+  if (b.length >= CHUNK_VOLUME) return b;
+  const out = b instanceof Uint16Array ? new Uint16Array(CHUNK_VOLUME) : new Uint32Array(CHUNK_VOLUME);
+  out.set(b);
+  return out;
+}
+
 export class ChunkData {
   readonly cx: number;
   readonly cz: number;
@@ -31,7 +38,7 @@ export class ChunkData {
   constructor(cx: number, cz: number, blocks?: BlockArray) {
     this.cx = cx;
     this.cz = cz;
-    this.blocks = blocks ? compactBlocks(blocks) : new Uint16Array(CHUNK_VOLUME);
+    this.blocks = blocks ? compactBlocks(padBlocks(blocks)) : new Uint16Array(CHUNK_VOLUME);
   }
 
   get(x: number, y: number, z: number): number {
@@ -82,7 +89,7 @@ export function decodeRLE(rle: Uint16Array, length = CHUNK_VOLUME): Uint32Array 
       o += run;
     }
   }
-  if (o !== length) throw new Error('RLE length mismatch');
+  if (o !== length && !(length === CHUNK_VOLUME && o === LEGACY_VOLUME)) throw new Error('RLE length mismatch');
   return out;
 }
 

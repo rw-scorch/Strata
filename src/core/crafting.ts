@@ -1,4 +1,4 @@
-import { XB, XV, SB, B, BLOCKS, COLORS, DyeColor, woolId, terracottaId, powderId, stainedGlassId, SHAPE_MATS, slabItem, stairsItem, TRAPDOOR_WOODS, CB, NB, WOODS, WALL_MATS, FENCE_BASE, GATE_BASE, WALL_BASE, GLASS_PANE, STAINED_PANE_BASE, WOOD_KINDS, STRIPPED_LOG_BASE, WOOD_BASE, STRIPPED_WOOD_BASE, DEEPSLATE_ORE_BASE, STARSHARD_BLOCK, shulkerId, PB } from './blocks';
+import { XB, XV, SB, B, BLOCKS, COLORS, DyeColor, woolId, terracottaId, powderId, stainedGlassId, SHAPE_MATS, slabItem, stairsItem, TRAPDOOR_WOODS, CB, NB, WOODS, WALL_MATS, FENCE_BASE, GATE_BASE, WALL_BASE, GLASS_PANE, STAINED_PANE_BASE, WOOD_KINDS, STRIPPED_LOG_BASE, WOOD_BASE, STRIPPED_WOOD_BASE, DEEPSLATE_ORE_BASE, STARSHARD_BLOCK, shulkerId, PB, SU, wallId } from './blocks';
 import { I, toolId, armorId, dyeId, SPEAR_MATS, getItem } from './items';
 import type { ItemStack } from './inventory';
 
@@ -135,7 +135,7 @@ WOODS.forEach(([k, , plank], i) => {
   shaped(`${k}_fence`, 'decor', FENCE_BASE + i, 3, ['PSP', 'PSP'], { P: plank, S: I.STICK });
   shaped(`${k}_fence_gate`, 'decor', GATE_BASE + i, 1, ['SPS', 'SPS'], { P: plank, S: I.STICK });
 });
-WALL_MATS.forEach(([k, , src], i) => shaped(`${k}_wall`, 'building', WALL_BASE + i, 6, ['XXX', 'XXX'], { X: src }));
+WALL_MATS.forEach(([k, , src], i) => shaped(`${k}_wall`, 'building', wallId(i), 6, ['XXX', 'XXX'], { X: src }));
 shaped('glass_pane', 'decor', GLASS_PANE, 16, ['GGG', 'GGG'], { G: B.GLASS });
 COLORS.forEach((c, i) => {
   shaped(`${c}_stained_glass_pane`, 'decor', STAINED_PANE_BASE + i, 16, ['GGG', 'GGG'], { G: stainedGlassId(c) });
@@ -189,6 +189,7 @@ shaped('iron_bars', 'decor', B.IRON_BARS, 16, ['III', 'III'], { I: I.IRON_INGOT 
 shaped('quartz_block', 'building', XB + XV.QUARTZ_BLOCK, 1, ['QQ', 'QQ'], { Q: I.QUARTZ });
 shaped('nether_bricks', 'building', XB + XV.NETHER_BRICKS, 1, ['NN', 'NN'], { N: XB + XV.NETHERRACK });
 shapeless('blaze_powder', 'basics', I.BLAZE_POWDER, 2, [I.BLAZE_ROD]);
+shapeless('wind_charge', 'combat', I.WIND_CHARGE, 4, [I.BREEZE_ROD]);
 shaped('nether_brick_fence', 'building', B.NETHER_BRICK_FENCE, 6, ['NRN', 'NRN'], { N: XB + XV.NETHER_BRICKS, R: XB + XV.NETHERRACK });
 shapeless('cinderite_ingot', 'basics', I.CINDERITE_INGOT, 1, [I.CINDERITE_SCRAP, I.CINDERITE_SCRAP, I.CINDERITE_SCRAP, I.CINDERITE_SCRAP, I.GOLD_INGOT, I.GOLD_INGOT, I.GOLD_INGOT, I.GOLD_INGOT]);
 shaped('cinderite_block', 'building', XB + XV.CINDERITE_BLOCK, 1, ['III', 'III', 'III'], { I: I.CINDERITE_INGOT });
@@ -270,6 +271,12 @@ shapeless('mossy_cobblestone_vine', 'building', B.MOSSY_COBBLESTONE, 1, [B.COBBL
 shapeless('mossy_stone_bricks_vine', 'building', B.MOSSY_STONE_BRICKS, 1, [B.STONE_BRICKS, B.VINE]);
 shaped('polished_tuff', 'building', B.POLISHED_TUFF, 4, ['TT', 'TT'], { T: B.TUFF });
 shaped('tuff_bricks', 'building', B.TUFF_BRICKS, 4, ['TT', 'TT'], { T: B.POLISHED_TUFF });
+shaped('polished_sulfur', 'building', SU.POLISHED_SULFUR, 4, ['TT', 'TT'], { T: SU.SULFUR });
+shaped('sulfur_bricks', 'building', SU.SULFUR_BRICKS, 4, ['TT', 'TT'], { T: SU.POLISHED_SULFUR });
+shaped('chiseled_sulfur', 'building', SU.CHISELED_SULFUR, 1, ['P', 'P'], { P: SU.POLISHED_SULFUR });
+shaped('polished_cinnabar', 'building', SU.POLISHED_CINNABAR, 4, ['TT', 'TT'], { T: SU.CINNABAR });
+shaped('cinnabar_bricks', 'building', SU.CINNABAR_BRICKS, 4, ['TT', 'TT'], { T: SU.POLISHED_CINNABAR });
+shaped('chiseled_cinnabar', 'building', SU.CHISELED_CINNABAR, 1, ['P', 'P'], { P: SU.POLISHED_CINNABAR });
 shapeless('yellow_wool', 'decor', B.YELLOW_WOOL, 1, [B.WHITE_WOOL, I.YELLOW_DYE]);
 shaped('clay_block', 'building', B.CLAY, 1, ['CC', 'CC'], { C: I.CLAY_BALL });
 shaped('golden_apple', 'food', I.GOLDEN_APPLE, 1, ['GGG', 'GAG', 'GGG'], { G: I.GOLD_INGOT, A: I.APPLE });

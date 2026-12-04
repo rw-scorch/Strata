@@ -40,7 +40,7 @@ export interface WorldState {
   spawn: { x: number; y: number; z: number } | null;
   blockEntities: [string, BlockEntity][];
   beChunks: string[];
-  mobs: { type: MobType; x: number; y: number; z: number; health: number; att?: number }[];
+  mobs: { type: MobType; x: number; y: number; z: number; health: number; att?: number; size?: number; cube?: number; name?: string }[];
   fixtures?: unknown[];
   end?: EndState;
   dayCycle: boolean;

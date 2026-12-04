@@ -1,7 +1,7 @@
 import { I } from '../items';
 import { B } from '../blocks';
 
-export type MobType = 'woolhorn' | 'mudsnout' | 'fernhen' | 'hollowed' | 'rattlebone' | 'duskweaver' | 'rival' | 'quartermaster' | 'villager' | 'cinderhusk' | 'wailer' | 'emberslime' | 'lavastrider' | 'flarewisp' | 'witherbone' | 'piglin' | 'piglin_brute' | 'hoglin' | 'voidstalker' | 'voidwyrm' | 'riftcore' | 'shellward' | 'zoglin' | 'voidmite';
+export type MobType = 'woolhorn' | 'mudsnout' | 'fernhen' | 'hollowed' | 'rattlebone' | 'duskweaver' | 'rival' | 'quartermaster' | 'villager' | 'cinderhusk' | 'wailer' | 'emberslime' | 'lavastrider' | 'flarewisp' | 'witherbone' | 'piglin' | 'piglin_brute' | 'hoglin' | 'voidstalker' | 'voidwyrm' | 'riftcore' | 'shellward' | 'zoglin' | 'voidmite' | 'sulfur_cube' | 'breeze';
 
 export interface MobDrop { item: number; min: number; max: number; chance?: number; }
 
@@ -171,6 +171,16 @@ export const MOBS: Record<MobType, MobDef> = {
     type: 'voidmite', code: 23, name: 'Endermite', hostile: true, health: 8, speed: 2.4, hw: 0.2, h: 0.3, damage: 2,
     drops: [], xp: 3,
     desc: 'A tiny purple pest that sometimes hatches where an ender pearl lands. It crumbles away after two minutes.',
+  },
+  sulfur_cube: {
+    type: 'sulfur_cube', code: 24, name: 'Sulfur Cube', hostile: false, health: 12, speed: 1.6, hw: 0.56, h: 1.12, damage: 0,
+    drops: [], xp: 2,
+    desc: 'A wobbly cube from the sulfur caves. Hand it a block and it swallows it, taking on that block\'s bounce, slide or weight. Shears take the block back out.',
+  },
+  breeze: {
+    type: 'breeze', code: 25, name: 'Breeze', hostile: true, health: 30, speed: 2.4, hw: 0.3, h: 1.77, damage: 1,
+    drops: [{ item: I.BREEZE_ROD, min: 1, max: 2 }], xp: 10, ranged: true,
+    desc: 'A restless whirl of air that guards the trial chambers. It bounds about, hurls wind charges and turns arrows aside. It never takes a fall.',
   },
 };
 

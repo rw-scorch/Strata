@@ -31,7 +31,7 @@ export interface ItemDef {
 export const I = {
   GLOW_BERRIES: 4096,
   SHIELD: 490, ENDER_PEARL: 491,
-  EYE_OF_ENDER: 492, END_CRYSTAL: 493, CHORUS_FRUIT: 494, POPPED_CHORUS_FRUIT: 495, SHULKER_SHELL: 496, ELYTRA: 497, FIREWORK_ROCKET: 498, DRAGON_BREATH: 499, EXPERIENCE_BOTTLE: 500, TOTEM: 508, SPLASH_HEALING: 509, BOAT_BASE: 510, CHEST_BOAT_BASE: 800, SIGN_BASE: 808, HANGING_SIGN_BASE: 816, CHAIN: 824, STARSHARD: 825, AMETHYST_PICKAXE: 826, AMETHYST_AXE: 827, AMETHYST_SHOVEL: 828, AMETHYST_HOE: 829, AMETHYST_SWORD: 830, AMETHYST_BUCKET: 831, ITEM_FRAME: 501, GLOW_ITEM_FRAME: 502, HOPPER_MINECART: 503, CHEST_MINECART: 504, GLOW_INK_SAC: 505, PRISMARINE_SHARD: 506, PRISMARINE_CRYSTALS: 507,
+  EYE_OF_ENDER: 492, END_CRYSTAL: 493, CHORUS_FRUIT: 494, POPPED_CHORUS_FRUIT: 495, SHULKER_SHELL: 496, ELYTRA: 497, FIREWORK_ROCKET: 498, DRAGON_BREATH: 499, EXPERIENCE_BOTTLE: 500, TOTEM: 508, SPLASH_HEALING: 509, BOAT_BASE: 510, CHEST_BOAT_BASE: 800, SIGN_BASE: 808, HANGING_SIGN_BASE: 816, CHAIN: 824, STARSHARD: 825, AMETHYST_PICKAXE: 826, AMETHYST_AXE: 827, AMETHYST_SHOVEL: 828, AMETHYST_HOE: 829, AMETHYST_SWORD: 830, AMETHYST_BUCKET: 831, SULFUR_CUBE_BUCKET: 832, WIND_CHARGE: 833, BREEZE_ROD: 834, ITEM_FRAME: 501, GLOW_ITEM_FRAME: 502, HOPPER_MINECART: 503, CHEST_MINECART: 504, GLOW_INK_SAC: 505, PRISMARINE_SHARD: 506, PRISMARINE_CRYSTALS: 507,
   STICK: 256, APPLE: 258, COAL: 260, CHARCOAL: 261, IRON_INGOT: 262, FLINT: 263, AETHERITE: 264,
   GOLD_INGOT: 265, FEATHER: 266, STRING: 267, BONE: 268, LEATHER: 269, RAW_PORK: 270, COOKED_PORK: 271,
   RAW_MUTTON: 272, COOKED_MUTTON: 273, RAW_POULTRY: 274, COOKED_POULTRY: 275, SEEDS: 276, WHEAT: 277,
@@ -252,6 +252,9 @@ special(I.AMETHYST_SHOVEL, 'amethyst_shovel', 'Netherite Shovel', 2, 'Digs a 3 b
 special(I.AMETHYST_HOE, 'amethyst_hoe', 'Netherite Hoe', 4, 'Replants crops with their own seeds when you harvest them.');
 special(I.AMETHYST_SWORD, 'amethyst_sword', 'Netherite Sword', 3, 'Sends the loot and experience of creatures you slay straight to you.');
 add({ id: I.AMETHYST_BUCKET, key: 'amethyst_bucket', name: 'Amethyst Bucket', desc: 'Holds up to 27 buckets of water.', special: 'Holds up to 27 buckets of water. Use it on water to fill it and anywhere else to pour.', kind: 'bucket', texture: 'water_bucket', maxStack: 1, tab: 'tools' });
+add({ id: I.SULFUR_CUBE_BUCKET, key: 'sulfur_cube_bucket', name: 'Bucket of Sulfur Cube', desc: 'A large sulfur cube, scooped up with whatever block it was holding. Use it on a block to let it out.', kind: 'bucket', texture: 'sulfur_cube_bucket', maxStack: 1, tab: 'tools' });
+add({ id: I.WIND_CHARGE, key: 'wind_charge', name: 'Wind Charge', desc: 'A knot of trapped air. Throw it and it bursts into a gust that shoves everything nearby. Aim at your feet to vault upward.', kind: 'material', texture: 'wind_charge', maxStack: 64, tab: 'combat' });
+add({ id: I.BREEZE_ROD, key: 'breeze_rod', name: 'Breeze Rod', desc: 'One of the spinning rods a Breeze leaves behind when its wind gives out. Snap it to free the gusts inside.', kind: 'material', texture: 'breeze_rod', maxStack: 64, tab: 'materials' });
 export const SPECIAL_IDS = [I.AMETHYST_PICKAXE, I.AMETHYST_AXE, I.AMETHYST_SHOVEL, I.AMETHYST_HOE, I.AMETHYST_SWORD, I.AMETHYST_BUCKET];
 export function isSpecial(id: number): boolean { return !!items[id]?.special; }
 export const BUCKET_CAP = 27;

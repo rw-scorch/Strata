@@ -1,4 +1,5 @@
-import { SEA_LEVEL, WORLD_HEIGHT } from '../constants';
+import { SEA_LEVEL } from '../constants';
+import { GH } from './genLevel';
 import { B, makeBlock, doorMeta, FACING_DIRS } from '../blocks';
 import { I, toolId } from '../items';
 import { Rng, hash2 } from '../rng';
@@ -139,14 +140,14 @@ const SOFT = new Set<number>([0, B.TALL_GRASS, B.FERN, B.DANDELION, B.POPPY, B.D
 export function stampVillage(plan: VillagePlan, bx: number, bz: number, size: number, set: Setter, get: Getter, column: (x: number, z: number) => Column, entities: GenBlockEntity[], level = 7): void {
   const inChunk = (x: number, z: number) => x >= bx && x < bx + size && z >= bz && z < bz + size;
   const P = PALETTES[plan.style];
-  const S = (x: number, y: number, z: number, v: number) => { if (inChunk(x, z) && y > 0 && y < WORLD_HEIGHT) set(x - bx, y, z - bz, v); };
+  const S = (x: number, y: number, z: number, v: number) => { if (inChunk(x, z) && y > 0 && y < GH.top) set(x - bx, y, z - bz, v); };
   const G = (x: number, y: number, z: number) => (inChunk(x, z) ? get(x - bx, y, z - bz) : -1);
 
   const bb = plan.bounds;
   for (let x = Math.max(bx, bb.x0 - 3); x <= Math.min(bx + size - 1, bb.x1 + 3); x++) {
     for (let z = Math.max(bz, bb.z0 - 3); z <= Math.min(bz + size - 1, bb.z1 + 3); z++) {
       const h = column(x, z).height;
-      for (let y = h + 1; y <= Math.min(WORLD_HEIGHT - 1, h + 24); y++) { const c = G(x, y, z); if (c !== 0 && SOFT.has(c)) S(x, y, z, 0); }
+      for (let y = h + 1; y <= Math.min(GH.top - 1, h + 24); y++) { const c = G(x, y, z); if (c !== 0 && SOFT.has(c)) S(x, y, z, 0); }
     }
   }
 

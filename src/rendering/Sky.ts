@@ -230,7 +230,7 @@ export class Sky {
     const bx = Math.floor((cp.x + scroll) / 12), bz = Math.floor(cp.z / 12);
     const ck = `${bx},${bz}`;
     if (this.cloudsEnabled && ck !== this.cloudKey) { this.cloudKey = ck; this.buildClouds(bx, bz); }
-    this.clouds.position.set(bx * 12 - scroll, 176, bz * 12);
+    this.clouds.position.set(bx * 12 - scroll, 196, bz * 12);
     const cc = new THREE.Color(1, 1, 1).multiplyScalar(0.25 + state.day * 0.75);
     if (rain) cc.lerp(new THREE.Color(0.45, 0.47, 0.5), rain * 0.7);
     this.cloudMat.uniforms.uColor.value.copy(cc);

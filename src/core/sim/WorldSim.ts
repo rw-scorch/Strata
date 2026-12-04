@@ -17,7 +17,8 @@ import {
   SHAPE_MATS, SLAB_TOP, STAIRS_UP, slabItem, stairsItem, BLAST_RES, X, XV, isFullCube,
 } from '../blocks';
 import { dyeId } from '../items';
-import { COLORS, PB, POPLAR_LEAVES, SHELF_GROWN, litterCount } from '../blocks';
+import { COLORS, PB, POPLAR_LEAVES, SHELF_GROWN, litterCount, isSpike, SU } from '../blocks';
+import { archetypeOf, CUBE_FUSE, CUBE_GROW_TICKS } from './sulfurCube';
 import { boatWood, isChestBoat, getItem, I, fuelSeconds, spearIndex, maxDurability, ITEM_BY_KEY, armorId, toolId, isSpecial, BUCKET_CAP } from '../items';
 import { catOf, lvl, tableOffers, tableList, anvilResult, JavaRandom, ENCH, ENCHANTS, supports, compatible, enchantLabel, type TableOffer } from '../enchants';
 import {
@@ -32,7 +33,7 @@ import { Redstone, isButton, isPlate, isTorch, isDiode, attachOut, DIR6, LEVER_O
 import { TreeSet, megaJungle, megaSpruce, jungleVines, acacia, darkOak, cherry, mangrove, poplar } from '../worldgen/trees';
 import { enchantBonus, WIND_BURST, attackStats, attackCharge, scaledDamage, armorReduce, armorToughness, knockResist, difficultyDamage, maceBonus, arrowDamage, attackRange, SPEAR_STATS, SPEAR_MIN, SPEAR_MARGIN, CHARGE_HURT_SPEED, CHARGE_KNOCK_SPEED, chargeDamage, SMASH_RANGE, SMASH_PUSH, SMASH_HEAVY, type AttackStats } from './combat';
 import { JOB_SITES, JOB_BLOCK, PROFESSIONS, villagerOffers, unlocked, performTrade, tradeXp, levelFor, Profession } from '../trades';
-import { BlockReader, Body, moveBody, raycast, boxCollides, sampleMedium, fluidFlow, bubbleColumn, bubbleSurface, slipperiness } from '../physics';
+import { BlockReader, Body, moveBody, raycast, boxCollides, sampleMedium, fluidFlow, bubbleColumn, sulfurGas, bubbleSurface, slipperiness } from '../physics';
 import { Rng } from '../rng';
 import { WorldGenerator } from '../worldgen/WorldGenerator';
 import { MOBS, MobType, MobDef, PASSIVE_TYPES, HOSTILE_TYPES, MOB_BY_CODE } from './mobs';
@@ -67,6 +68,7 @@ function getItemByName(key: string): ReturnType<typeof getItem> | undefined {
 
 export function entExtra(e: Entity): number {
   if (e.kind === 'item') return e.item!.count;
+  if (e.type === 'sulfur_cube') return ((e.cube ?? 0) << 8) | Math.min(255, Math.ceil(Math.max(0, e.health)));
   if (e.kind === 'frame') return e.item?.id ?? 0;
   return Math.ceil(e.health);
 }
@@ -85,6 +87,7 @@ export function entTypeCode(e: Entity): number {
   if (e.kind === 'arrow' && e.type === 'xpbottle') return I.EXPERIENCE_BOTTLE;
   if (e.kind === 'arrow' && e.type === 'potion') return I.SPLASH_HEALING;
   if (e.kind === 'arrow' && e.type === 'eye') return I.EYE_OF_ENDER;
+  if (e.kind === 'arrow' && e.type === 'wind') return I.WIND_CHARGE;
   return 0;
 }
 
@@ -128,7 +131,7 @@ export interface SimPlayer {
   rocketAt?: number;
   lastDragonHit?: number;
   travel?: { tx: number; ty: number; tz: number; t: number; ox: number; oy: number; oz: number; axis: number; nether: boolean; src?: string; dest?: { x: number; y: number; z: number; axis: number; exist: boolean } };
-  hurtCd: number; fireT: number; peakY: number; absorb?: number; absorbT?: number; regenT?: number; witherT?: number;
+  hurtCd: number; fireT: number; peakY: number; absorb?: number; absorbT?: number; regenT?: number; witherT?: number; nauseaT?: number; windY?: number; windCd?: number; launchT?: number;
   t: { lava: number; suffocate?: number; drown: number; cactus: number; void: number; starve: number; regen: number; fire: number };
   riding?: number;
   speed?: number;
@@ -201,7 +204,7 @@ export interface GameHooks {
 export interface Entity extends Body {
   id: number;
   kind: EntityKind;
-  type: MobType | 'item' | 'arrow' | 'tnt' | CartType | 'fireball' | 'pearl' | 'xpbottle' | 'potion' | 'boat' | 'eye' | 'bullet' | 'firework' | 'dfire' | 'frame' | 'glowframe';
+  type: MobType | 'item' | 'arrow' | 'tnt' | CartType | 'fireball' | 'pearl' | 'xpbottle' | 'potion' | 'boat' | 'eye' | 'bullet' | 'firework' | 'dfire' | 'frame' | 'glowframe' | 'wind';
   sup?: [number, number, number];
   face?: number;
   rot?: number;
@@ -210,6 +213,9 @@ export interface Entity extends Body {
   tz?: number;
   ty?: number;
   size?: number;
+  cube?: number;
+  absorbCd?: number;
+  grow?: number;
   charge?: number;
   wield?: number;
   tseed?: number;
@@ -316,7 +322,7 @@ export type Weather = 'clear' | 'rain' | 'thunder';
 export type SimEvent =
   | { e: 'block'; x: number; y: number; z: number; v: number; old: number; src?: string }
   | { e: 'sound'; s: string; x: number; y: number; z: number; vol?: number; pitch?: number; src?: string; to?: string }
-  | { e: 'particles'; k: 'break' | 'hurt' | 'smoke' | 'splash' | 'xp' | 'crit' | 'heart' | 'sweep' | 'shriek' | 'portal' | 'breath' | 'firework' | 'dragon' | 'star'; x: number; y: number; z: number; d?: number; src?: string }
+  | { e: 'particles'; k: 'break' | 'hurt' | 'smoke' | 'splash' | 'xp' | 'crit' | 'heart' | 'sweep' | 'shriek' | 'portal' | 'breath' | 'firework' | 'dragon' | 'star' | 'gust'; x: number; y: number; z: number; d?: number; src?: string }
   | { e: 'spawn'; ent: Entity }
   | { e: 'remove'; id: number; why: 'death' | 'pickup' | 'despawn' | 'hit'; by?: string }
   | { e: 'vitals'; p: SimPlayer }
@@ -354,7 +360,7 @@ export type SimEvent =
   | { e: 'chestLid'; x: number; y: number; z: number; n: number }
   | { e: 'sign'; x: number; y: number; z: number; d: SignData | null }
   | { e: 'signEdit'; p: SimPlayer; x: number; y: number; z: number; b: boolean }
-  | { e: 'effect'; p: SimPlayer; k: 'levitation'; t: number };
+  | { e: 'effect'; p: SimPlayer; k: 'levitation' | 'nausea'; t: number };
 
 export interface SimOptions {
   seed: number;
@@ -379,6 +385,8 @@ const WOOD_NAMES = ['Oak', 'Birch', 'Spruce', 'Jungle', 'Acacia', 'Dark Oak', 'C
 const PLANK_ITEMS = [B.OAK_PLANKS, B.BIRCH_PLANKS, B.SPRUCE_PLANKS, B.JUNGLE_PLANKS, SB.ACACIA_PLANKS, SB.DARK_OAK_PLANKS, SB.CHERRY_PLANKS, SB.MANGROVE_PLANKS];
 const PEARL_SPEED = 30;
 const PEARL_GRAVITY = 0.6;
+export const BREEZE_WIND_SPEED = 16;
+export const WIND_SPEED = 30, WIND_COOLDOWN = 500, WIND_LIFE = 80, WIND_RADIUS = 3, WIND_PUSH = 1.6;
 const DT = 1 / 20;
 export const RULE_KEYS = ['simDistance', 'randomTickSpeed', 'mobSpawning', 'mobCap', 'maxHomes', 'tpa', 'allowMinimap', 'allowCoords', 'dayLength', 'nightLength', 'allowBlueprints', 'fireTick', 'tpDelay', 'combatTime', 'lootdrop', 'anticheat', 'crucible', 'kits'] as const;
 export type RuleSet = Partial<Pick<SimSettings, (typeof RULE_KEYS)[number]>>;
@@ -434,7 +442,7 @@ const LOCATE_ALIASES: Record<string, LocateKind> = {
   ruined_portal: 'ruined_portal', ruined_portals: 'ruined_portal', portal: 'ruined_portal',
   fortress: 'fortress', nether_fortress: 'fortress', bastion: 'bastion_remnant', bastion_remnant: 'bastion_remnant',
 };
-const V_SCALE = 384 / WORLD_HEIGHT;
+const V_SCALE = 2.4;
 const mobDist2 = (dx: number, dy: number, dz: number): number => dx * dx + (dy * V_SCALE) ** 2 + dz * dz;
 const MAX_NATURAL = 480;
 const TICKABLE = new Uint8Array(ID_LIMIT);
@@ -662,7 +670,7 @@ export class WorldSim {
     this.emit = (ev) => {
       if (ev.e === 'container' && this.authoritative) { const [x, y, z] = parsePosKey(ev.key); this.rs.containerChanged(x, y, z); }
       if (ev.e === 'tp') this.wardReset(ev.p, this.wardQuiet ? 0 : 1500);
-      if (ev.e === 'knock') this.wardKnock(ev.p, 1500 + Math.hypot(ev.x, ev.y, ev.z) * 800);
+      if (ev.e === 'knock') { const ms = 1500 + Math.hypot(ev.x, ev.y, ev.z) * 800; this.wardKnock(ev.p, ms); if (Math.hypot(ev.x, ev.y, ev.z) > 0.6) ev.p.launchT = Math.max(ev.p.launchT ?? 0, this.now + ms); }
       if ((ev.e === 'hurt' || ev.e === 'knock' || ev.e === 'tp' || ev.e === 'respawn') && ev.p.bot) this.onBotEvent?.(ev);
       o.emit(ev);
     };
@@ -770,7 +778,7 @@ export class WorldSim {
       if (nid === CB.CHORUS_PLANT) this.fixChorus(x, y, z);
       if (nid === 0) for (const [dx, dy, dz] of SIX) if (dy >= 0) this.checkSupport(x + dx, y + dy, z + dz);
     }
-    if (this.authoritative && (oid === CB.POINTED_DRIPSTONE || nid === CB.POINTED_DRIPSTONE)) { this.fixDripstone(x, y + 1, z); this.fixDripstone(x, y - 1, z); if (nid === CB.POINTED_DRIPSTONE) this.fixDripstone(x, y, z); }
+    if (this.authoritative && (isSpike(oid) || isSpike(nid))) { this.fixDripstone(x, y + 1, z); this.fixDripstone(x, y - 1, z); if (nid === CB.POINTED_DRIPSTONE) this.fixDripstone(x, y, z); }
     if (!this.noLeafDecay && (oid === B.OAK_LOG || oid === B.BIRCH_LOG || oid === B.SPRUCE_LOG || oid === B.JUNGLE_LOG)) this.scheduleLeafDecay(x, y, z);
     if (nid === B.SAND || nid === B.GRAVEL || isPowder(nid)) this.fallQueue.push([x, y, z, this.tickCount + 2]);
     const up = blockId(this.get(x, y + 1, z));
@@ -926,6 +934,7 @@ export class WorldSim {
       return true;
     }
     if (heldStack(p.inv)?.id === I.NAME_TAG && heldStack(p.inv)?.nm) return this.nameMob(p, e);
+    if (e.type === 'sulfur_cube') return this.useSulfurCube(p, e);
     if (def?.trader) return this.openTrade(p, e);
     const held = heldStack(p.inv);
     if (!def?.lure || !held || !def.lure.includes(held.id)) return false;
@@ -1271,7 +1280,7 @@ export class WorldSim {
     if (id >= CB.MOSS_BLOCK && id <= CB.COBBLED_DEEPSLATE) {
       if (id === CB.GLOW_LICHEN) { const [dx, dz] = FACING_DIRS[blockMeta(v) & 3]; return isSolid(this.get(x + dx, y, z + dz)); }
       if (id === CB.CAVE_VINES || id === CB.CAVE_VINES_LIT) { const a = this.get(x, y + 1, z), ai = blockId(a); return ai === CB.CAVE_VINES || ai === CB.CAVE_VINES_LIT || isSolid(a); }
-      if (id === CB.POINTED_DRIPSTONE) return isSolid(this.get(x, blockMeta(v) & DRIP_DOWN ? y + 1 : y - 1, z));
+      if (isSpike(id)) return isSolid(this.get(x, blockMeta(v) & DRIP_DOWN ? y + 1 : y - 1, z));
       if (id === CB.SMALL_DRIPLEAF && blockMeta(v) & SMALL_UPPER) return blockId(this.get(x, y - 1, z)) === CB.SMALL_DRIPLEAF;
       if (id === CB.BIG_DRIPLEAF || id === CB.BIG_DRIPLEAF_STEM) {
         const b = blockId(this.get(x, y - 1, z)), a = blockId(this.get(x, y + 1, z));
@@ -2251,6 +2260,7 @@ export class WorldSim {
       if (support === 'ground' && !free && !grace && !(flags & MF.PRONE) && s.phase === 0) s.safe = { x, y, z };
     } else {
       s.airMaxY = Math.max(s.airMaxY, y);
+      if (now <= s.knock) { s.airY = s.airMaxY; s.airAt = mt; }
       s.yHist.push({ t: mt, y });
       while (s.yHist.length > 2 && mt - s.yHist[0].t > 1200) s.yHist.shift();
       const air = (mt - s.airAt) / 1000, rise = s.airMaxY - s.airY;
@@ -2306,8 +2316,9 @@ export class WorldSim {
       const dtMs = Math.max(50, this.now - p.lastMove);
       const dist = Math.hypot(x - p.x, z - p.z);
       const glide = !!(flags & MF.GLIDE) && this.wearsElytra(p);
-      const maxH = (glide ? 100 : p.mode === 'creative' && flags & MF.FLY ? 32 : 13) * (dtMs / 1000) + 1.5;
-      const maxUp = (glide ? 60 : p.mode === 'creative' ? 32 : 14) * (dtMs / 1000) + 1.6;
+      const launched = (p.launchT ?? 0) > this.now;
+      const maxH = (glide ? 100 : p.mode === 'creative' && flags & MF.FLY ? 32 : launched ? 40 : 13) * (dtMs / 1000) + 1.5;
+      const maxUp = (glide ? 60 : p.mode === 'creative' ? 32 : launched ? 50 : 14) * (dtMs / 1000) + 1.6;
       if (dist > maxH || y - p.y > maxUp || y < -64 || y > WORLD_HEIGHT + 64) {
         this.emit({ e: 'tp', p });
         return false;
@@ -2362,14 +2373,15 @@ export class WorldSim {
     }
     const onSlime = !(flags & MF.CROUCH) && blockId(this.get(Math.floor(x), Math.floor(y - 0.6), Math.floor(z))) === B.SLIME_BLOCK;
     const safe = flags & (MF.WATER | MF.LADDER | MF.FLY | MF.LEVITATE) || p.mode === 'creative' || onSlime;
-    if (safe) p.peakY = y;
+    if (safe) { p.peakY = y; p.windY = undefined; }
     else if (flags & MF.GROUND) {
       const under = blockId(this.get(Math.floor(x), Math.floor(y - 0.2), Math.floor(z)));
       let fall = p.peakY - y;
+      if (p.windY !== undefined) { fall = Math.min(fall, Math.max(0, p.windY - y)); p.windY = undefined; }
       if (under === B.SLIME_BLOCK && !(flags & MF.CROUCH)) fall = 0;
       if (under === B.HONEY_BLOCK) fall = 3 + (fall - 3) * 0.2;
       const uv = this.get(Math.floor(x), Math.floor(y - 0.2), Math.floor(z));
-      if (under === CB.POINTED_DRIPSTONE && !(blockMeta(uv) & DRIP_DOWN) && (blockMeta(uv) & 7) <= 1 && fall > 1) this.damage(p, Math.max(1, Math.ceil((fall - 2) * 2)), 'stalagmite', p.x, p.z, false);
+      if (isSpike(under) && !(blockMeta(uv) & DRIP_DOWN) && (blockMeta(uv) & 7) <= 1 && fall > 1) this.damage(p, Math.max(1, Math.ceil((fall - 2) * 2)), 'stalagmite', p.x, p.z, false);
       else if (fall > 3.0001) this.damage(p, Math.ceil(fall - 3), 'fall', p.x, p.z, false);
       p.peakY = y;
     } else p.peakY = Math.max(p.peakY, y);
@@ -2517,17 +2529,18 @@ export class WorldSim {
 
   fixDripstone(x: number, y: number, z: number): void {
     const v = this.get(x, y, z);
-    if (blockId(v) !== CB.POINTED_DRIPSTONE) return;
-    const dn = blockMeta(v) & DRIP_DOWN, step = dn ? 1 : -1, same = (yy: number) => { const w = this.get(x, yy, z); return blockId(w) === CB.POINTED_DRIPSTONE && (blockMeta(w) & DRIP_DOWN) === dn; };
+    const sid = blockId(v);
+    if (!isSpike(sid)) return;
+    const dn = blockMeta(v) & DRIP_DOWN, step = dn ? 1 : -1, same = (yy: number) => { const w = this.get(x, yy, z); return blockId(w) === sid && (blockMeta(w) & DRIP_DOWN) === dn; };
     let root = y;
     while (same(root + step)) root += step;
     const cells: number[] = [];
     for (let yy = root; same(yy) && cells.length < 32; yy -= step) cells.push(yy);
     const n = cells.length, tipY = cells[n - 1], beyond = this.get(x, tipY - step, z);
-    const merge = blockId(beyond) === CB.POINTED_DRIPSTONE && (blockMeta(beyond) & DRIP_DOWN) !== dn;
+    const merge = blockId(beyond) === sid && (blockMeta(beyond) & DRIP_DOWN) !== dn;
     cells.forEach((yy, k) => {
       const t = k === n - 1 ? (merge ? 0 : 1) : k === n - 2 ? 2 : k === 0 ? 4 : 3;
-      const nv = makeBlock(CB.POINTED_DRIPSTONE, dn | t);
+      const nv = makeBlock(sid, dn | t);
       if (this.get(x, yy, z) !== nv) this.store.setBlock(x, yy, z, nv), this.emit({ e: 'block', x, y: yy, z, v: nv, old: this.get(x, yy, z) });
     });
   }
@@ -2652,7 +2665,7 @@ export class WorldSim {
     p.back = { x: p.x, y: p.y, z: p.z };
     p.dig = null;
     const msgs: Record<string, string> = {
-      fall: 'hit the ground too hard', kinetic: 'experienced kinetic energy', stalagmite: 'was impaled on a stalagmite', lava: 'tried to swim in lava', drown: 'ran out of air', suffocate: 'suffocated in a wall', cactus: 'was pricked to death', wither: 'withered away', small_fireball: 'was fireballed by a Blaze', combatlog: 'was killed for logging out in combat',
+      fall: 'hit the ground too hard', kinetic: 'experienced kinetic energy', stalagmite: 'was impaled on a stalagmite', lava: 'tried to swim in lava', drown: 'ran out of air', suffocate: 'suffocated in a wall', sulfurCubeHot: 'got far too close to a hot sulfur cube', cactus: 'was pricked to death', wither: 'withered away', small_fireball: 'was fireballed by a Blaze', combatlog: 'was killed for logging out in combat', wind: 'was blown away by a gust',
       void: 'fell out of the world', breath: "was withered by the Ender Dragon's breath", starve: 'starved to death', fire: 'burned to a crisp', arrow: 'was shot by a Skeleton',
       kill: 'gave up on this life', player: `was struck down by ${killer ?? 'a rival'}`, crucible: "was consumed by the Crucible's edge",
     };
@@ -3459,6 +3472,7 @@ export class WorldSim {
   private useBucket(p: SimPlayer, x: number, y: number, z: number, nx: number, ny: number, nz: number, stack: ItemStack): boolean {
     const v = this.get(x, y, z);
     if (stack.id === I.AMETHYST_BUCKET) return this.amethystBucket(p, x, y, z, nx, ny, nz, stack, v);
+    if (stack.id === I.SULFUR_CUBE_BUCKET) return this.releaseCube(p, x, y, z, nx, ny, nz, stack, v);
     if (blockId(v) === B.CAULDRON && !(p.flags & MF.CROUCH)) return this.bucketCauldron(p, x, y, z, v, stack);
     if (stack.id === I.BUCKET) {
       const id = blockId(v);
@@ -3650,7 +3664,7 @@ export class WorldSim {
       if (ny !== 0) return fail();
       meta = FACING_DIRS.findIndex(([dx, dz]) => dx === -nx && dz === -nz);
     }
-    if (bid === CB.POINTED_DRIPSTONE) meta = (ny === -1 ? DRIP_DOWN : ny === 1 ? 0 : isSolid(this.get(tx, ty + 1, tz)) && !isSolid(this.get(tx, ty - 1, tz)) ? DRIP_DOWN : 0) | 1;
+    if (isSpike(bid)) meta = (ny === -1 ? DRIP_DOWN : ny === 1 ? 0 : isSolid(this.get(tx, ty + 1, tz)) && !isSolid(this.get(tx, ty - 1, tz)) ? DRIP_DOWN : 0) | 1;
     if (bid === CB.BIG_DRIPLEAF) meta = (look + 2) & 3;
     if (bid === CB.DRAGON_HEAD) { const [dx, dz] = FACING_DIRS[(look + 2) & 3]; meta = dx > 0 ? 0 : dz > 0 ? 1 : dx < 0 ? 2 : 3; }
     if (isLantern(bid)) {
@@ -3779,6 +3793,12 @@ export class WorldSim {
     if (st.smash) {
       p.peakY = p.y;
       const wb = Math.min(3, lvl(heldStack(p.inv), 'wind_burst'));
+      if (wb > 0) {
+        p.windY = p.y;
+        this.wardKnock(p, 2500 + WIND_BURST[wb] * 1500);
+        this.emit({ e: 'particles', k: 'gust', x: p.x, y: p.y + 0.2, z: p.z });
+        this.emit({ e: 'sound', s: 'wind.burst', x: p.x, y: p.y, z: p.z });
+      }
       this.emit({ e: 'knock', p, x: 0, y: wb > 0 ? WIND_BURST[wb] : 0.01, z: 0, set: true });
     }
     if (p.mode === 'survival') { p.exh += 0.1; if (st.stats.wear) { damageHeld(p.inv, st.stats.wear); this.emit({ e: 'inv', p }); } }
@@ -4202,6 +4222,126 @@ export class WorldSim {
     return true;
   }
 
+  private throwWind(p: SimPlayer, yaw: number, pitch: number): boolean {
+    if (this.now < (p.windCd ?? 0)) return false;
+    const st = heldStack(p.inv);
+    if (!st || st.id !== I.WIND_CHARGE) return false;
+    p.windCd = this.now + WIND_COOLDOWN;
+    if (p.mode !== 'creative' && --st.count <= 0) p.inv.slots[p.inv.selected] = null;
+    const cy = Math.cos(pitch);
+    const ux = -Math.sin(yaw) * cy, uy = Math.sin(pitch), uz = -Math.cos(yaw) * cy;
+    this.launchWind(p.x + ux * 0.3, p.y + 1.5 + uy * 0.3, p.z + uz * 0.3, ux, uy, uz, WIND_SPEED, { pl: p.id });
+    this.emit({ e: 'inv', p });
+    this.emit({ e: 'sound', s: 'wind.throw', x: p.x, y: p.y + 1.5, z: p.z });
+    return true;
+  }
+
+  launchWind(x: number, y: number, z: number, ux: number, uy: number, uz: number, sp: number, by: { pl?: string; mob?: number }): Entity {
+    const l = Math.hypot(ux, uy, uz) || 1;
+    const e: Entity = {
+      id: this.allocId(), kind: 'arrow', type: 'wind', x, y, z, vx: (ux / l) * sp, vy: (uy / l) * sp, vz: (uz / l) * sp,
+      hw: 0.15, h: 0.3, onGround: false, hitH: false, hitCeil: false, yaw: Math.atan2(-ux, -uz), health: 1, maxHealth: 1, hurt: 0, age: 0, fire: 0, flags: 0,
+      shooterP: by.pl, shooter: by.mob, dmg: 1,
+    };
+    this.entities.set(e.id, e);
+    this.emit({ e: 'spawn', ent: e });
+    return e;
+  }
+
+  private tickWind(e: Entity): void {
+    e.age++;
+    if (e.age > WIND_LIFE || e.y < -16 || e.y > WORLD_HEIGHT + 64) { this.entities.delete(e.id); this.emit({ e: 'remove', id: e.id, why: 'despawn' }); return; }
+    const sp = Math.hypot(e.vx, e.vy, e.vz) || 1e-6, step = sp * DT;
+    const dx = e.vx / sp, dy = e.vy / sp, dz = e.vz / sp;
+    const wall = raycast(this.store, e.x, e.y, e.z, dx, dy, dz, step);
+    const solid = wall && (isSolid(wall.value) || isFluid(wall.value));
+    const reach = solid ? wall!.dist : step;
+    let hit: [number, number, number] | null = solid ? [e.x + dx * Math.max(0, wall!.dist - 0.05), e.y + dy * Math.max(0, wall!.dist - 0.05), e.z + dz * Math.max(0, wall!.dist - 0.05)] : null;
+    let direct: Entity | SimPlayer | null = null;
+    for (let k = 0; k <= 4 && !direct; k++) {
+      const t = (reach * k) / 4, px = e.x + dx * t, py = e.y + dy * t, pz = e.z + dz * t;
+      for (const m of this.entities.values()) {
+        if (m.kind !== 'mob' || m.health <= 0 || m.id === e.shooter || m.type === 'breeze') continue;
+        if (Math.abs(px - m.x) < m.hw + 0.15 && py > m.y - 0.1 && py < m.y + m.h + 0.1 && Math.abs(pz - m.z) < m.hw + 0.15) { direct = m; hit = [px, py, pz]; break; }
+      }
+      if (direct) break;
+      for (const o of this.players.values()) {
+        if (o.dead || o.id === e.shooterP && e.age < 4) continue;
+        if (Math.abs(px - o.x) < 0.45 && py > o.y - 0.1 && py < o.y + 1.9 && Math.abs(pz - o.z) < 0.45) { direct = o; hit = [px, py, pz]; break; }
+      }
+    }
+    if (!hit) { e.x += dx * step; e.y += dy * step; e.z += dz * step; return; }
+    this.entities.delete(e.id);
+    this.emit({ e: 'remove', id: e.id, why: 'hit' });
+    const owner = e.shooterP ? this.players.get(e.shooterP) : undefined;
+    if (direct) {
+      if ('inv' in direct) {
+        if (!owner || owner === direct || this.pvpOk(owner, direct)) {
+          const mob = e.shooter !== undefined ? this.entities.get(e.shooter) : undefined;
+          if (mob) this.hitBy = { mob, breach: 0 };
+          this.projectileHit = true;
+          this.damage(direct, 1, owner ? 'player' : mob ? (mob.type as string) : 'wind', e.x, e.z, false, false, owner?.name);
+          this.projectileHit = false;
+          this.hitBy = null;
+        }
+      } else this.hurtMob(direct, 1, owner?.id ?? null, 0, 0, 0);
+    }
+    this.windBurst(hit[0], hit[1], hit[2], owner ?? null, e.shooter !== undefined ? 'breeze' : 'player');
+  }
+
+  windBurst(x: number, y: number, z: number, owner: SimPlayer | null, from: 'player' | 'breeze' = 'player'): void {
+    const R = WIND_RADIUS, pow = from === 'breeze' ? 0.85 : 1;
+    this.emit({ e: 'particles', k: 'gust', x, y, z });
+    this.emit({ e: 'sound', s: 'wind.burst', x, y, z });
+    const push = (cx: number, cy: number, cz: number): { x: number; y: number; z: number; k: number } | null => {
+      let ox = cx - x, oy = cy - y, oz = cz - z;
+      const d = Math.hypot(ox, oy, oz);
+      if (d > R) return null;
+      if (d < 0.05) { ox = 0; oy = 1; oz = 0; } else { ox /= d; oy /= d; oz /= d; }
+      const f = 1 - d / R, k = WIND_PUSH * f * pow;
+      return { x: ox * k, y: oy * k + 0.12 * f, z: oz * k, k };
+    };
+    for (const o of this.players.values()) {
+      if (o.dead || dimOf(o.x) !== dimOf(x)) continue;
+      if (owner && o !== owner && !this.pvpOk(owner, o)) continue;
+      const v = push(o.x, o.y + 0.9, o.z);
+      if (!v) continue;
+      if (v.y > 0) { o.windY = Math.max(o.y, o.windY ?? -1e9); o.peakY = o.y; }
+      this.wardKnock(o, 2500 + v.k * 2500);
+      this.emit({ e: 'knock', p: o, x: v.x, y: v.y, z: v.z });
+    }
+    for (const m of this.entities.values()) {
+      if (m.kind === 'mob') {
+        if (m.health <= 0 || m.type === 'breeze' || m.type === 'voidwyrm' || m.type === 'riftcore' || m.type === 'shellward' || MOBS[m.type as MobType]?.npc) continue;
+      } else if (m.kind !== 'item' && m.kind !== 'tnt') continue;
+      const v = push(m.x, m.y + m.h / 2, m.z);
+      if (!v) continue;
+      m.vx += v.x * 20; m.vz += v.z * 20; m.vy = Math.max(m.vy, v.y * 20); m.onGround = false;
+    }
+    if (!this.authoritative) return;
+    const r = Math.ceil(R / 2), seen = new Set<string>();
+    for (let bx = Math.floor(x) - r; bx <= Math.floor(x) + r; bx++) for (let by = Math.floor(y) - r; by <= Math.floor(y) + r; by++) for (let bz = Math.floor(z) - r; bz <= Math.floor(z) + r; bz++) {
+      if (Math.hypot(bx + 0.5 - x, by + 0.5 - y, bz + 0.5 - z) > R * 0.6) continue;
+      const v = this.get(bx, by, bz);
+      if (!v) continue;
+      const id = blockId(v), d = getBlock(v);
+      if (id === B.LEVER || isButton(id)) { if (!(id !== B.LEVER && blockMeta(v) & LEVER_ON)) this.rs.use(bx, by, bz, v); continue; }
+      if (!d.interactive) continue;
+      if (isGate(id)) {
+        this.setBlock(bx, by, bz, makeBlock(id, blockMeta(v) ^ GATE_OPEN));
+        this.emit({ e: 'sound', s: blockMeta(v) & GATE_OPEN ? 'gate.close' : 'gate.open', x: bx + 0.5, y: by + 0.5, z: bz + 0.5 });
+      } else if (isTrapdoor(v)) {
+        this.setBlock(bx, by, bz, makeBlock(B.OAK_DOOR, blockMeta(v) ^ TD_OPEN));
+        this.emit({ e: 'sound', s: blockMeta(v) & TD_OPEN ? 'door.close' : 'door.open', x: bx + 0.5, y: by + 0.5, z: bz + 0.5 });
+      } else if (isDoorBlock(v)) {
+        const base = blockMeta(v) & DOOR_UPPER ? by - 1 : by, key = `${bx},${base},${bz}`;
+        if (seen.has(key)) continue;
+        seen.add(key);
+        this.setDoor(bx, base, bz, !(blockMeta(this.get(bx, base, bz)) & DOOR_OPEN));
+      }
+    }
+  }
+
   attackPlayer(p: SimPlayer, targetId: string): boolean {
     if (p.dead) return false;
     const t = this.players.get(targetId);
@@ -4235,6 +4375,14 @@ export class WorldSim {
     if (this.game?.mobInvulnerable(e)) return;
     if (this.game?.mobDamageScale) dmg *= this.game.mobDamageScale(e);
     if (e.type === 'riftcore') { this.burstCrystal(e); return; }
+    if (e.type === 'sulfur_cube' && e.cube) {
+      const a = archetypeOf(e.cube);
+      const k = (a?.kb ?? 1) * Math.max(0.3, knock) * 22;
+      e.vx += kx * k; e.vz += kz * k; e.vy = Math.max(e.vy, 2.5 + (a?.kb ?? 1) * 1.5);
+      if (a?.boom && !e.fuse && by === null && dmg > 3) e.fuse = 15 + this.rng.int(45);
+      this.emit({ e: 'sound', s: 'mob.sulfur_cube.hit', x: e.x, y: e.y + 0.5, z: e.z });
+      return;
+    }
     if (e.type === 'voidwyrm') { this.hurtDragon(e, dmg, by); return; }
     if (e.type === 'shellward') {
       if ((e.peek ?? 0) < 0.3) dmg = Math.max(0, dmg - 8);
@@ -4289,6 +4437,9 @@ export class WorldSim {
       if (killer && killer.mode === 'survival') this.giveXp(killer, def.xp);
       const wpn = e.type === 'piglin' ? (e.wield === 1 ? I.CROSSBOW : toolId(3, 3)) : e.type === 'piglin_brute' ? toolId(3, 1) : e.type === 'cinderhusk' ? toolId(3, 3) : 0;
       if (wpn && killer && this.rng.chance(0.085)) drop({ id: wpn, count: 1, dmg: Math.floor(this.rng.next() * maxDurability(wpn) * 0.8) });
+      if (e.type === 'sulfur_cube' && (e.size ?? 2) > 1) {
+        for (let i = 0; i < 2; i++) { const c = this.spawnMob('sulfur_cube', e.x + (this.rng.next() - 0.5) * 0.4, e.y + 0.3, e.z + (this.rng.next() - 0.5) * 0.4, 1); c.persistent = e.persistent; if (e.cname) { c.cname = e.cname; this.emit({ e: 'mobname', id: c.id, name: c.cname }); } }
+      }
       if (e.type === 'emberslime' && (e.size ?? 1) > 1) {
         const n = 2 + this.rng.int(3), half = (e.size ?? 2) / 2;
         for (let i = 0; i < n; i++) { const c = this.spawnMob('emberslime', e.x + (this.rng.next() - 0.5) * half * 0.5, e.y + 0.5, e.z + (this.rng.next() - 0.5) * half * 0.5, half); c.target = e.target; c.persistent = e.persistent; }
@@ -4296,6 +4447,11 @@ export class WorldSim {
       this.game?.onMobDeath(e, by);
       this.catalystBloom(e.x, e.y, e.z, def.xp);
     }
+  }
+
+  private sizeSulfur(e: Entity, n: number): void {
+    e.size = n > 1 ? 2 : 1;
+    if (e.size === 2) { e.hw = 0.56; e.h = 1.12; e.health = e.maxHealth = 12; } else { e.hw = 0.31; e.h = 0.62; e.health = e.maxHealth = 4; }
   }
 
   private sizeCube(e: Entity, n: number): void {
@@ -4311,6 +4467,7 @@ export class WorldSim {
       target: null, path: null, pathT: 0, wanderT: this.rng.int(100), panic: 0, attackCd: 0, provoked: 0,
     };
     if (type === 'emberslime') this.sizeCube(e, size ?? [1, 2, 4][this.rng.int(3)]);
+    if (type === 'sulfur_cube') this.sizeSulfur(e, size ?? 2);
     if (type === 'piglin') { e.wield = this.rng.chance(0.5) ? 1 : 0; if (e.wield) e.flags = 32; }
     if (type === 'piglin_brute') { e.wield = 2; e.persistent = true; }
     this.entities.set(e.id, e);
@@ -4425,6 +4582,8 @@ export class WorldSim {
       if (p.fireT > 0) { p.fireT--; if (--p.t.fire <= 0) { p.t.fire = 20; if (!med.lava) this.damage(p, 1, 'fire', p.x, p.z, false); } }
       if (p.absorbT && --p.absorbT <= 0) { p.absorb = 0; changed = true; }
       if (p.witherT && p.witherT > 0) { if (p.witherT-- % 40 === 0) this.damage(p, 1, 'wither', p.x, p.z, false, true); }
+      if (p.nauseaT && p.nauseaT > 0) p.nauseaT--;
+      if (this.tickCount % 20 === 0 && (p.nauseaT ?? 0) < 120 && sulfurGas(this.store, p.x, p.y, p.z)) { p.nauseaT = 240; this.emit({ e: 'effect', p, k: 'nausea', t: 240 }); }
       if (p.regenT && p.regenT > 0) { if (p.regenT-- % 25 === 0 && p.health < 20) { p.health = Math.min(20, p.health + 1); changed = true; } }
       if (f & MF.EYE_WATER && bubbleColumn(this.store, p.x, p.y + 1.62, p.z)) { if (p.air < 300) { p.air = 300; changed = true; } }
       else if (f & MF.EYE_WATER) {
@@ -5266,6 +5425,7 @@ export class WorldSim {
       const imp = impactOf(e.id, e.x, e.y, e.z, e.hw, e.h);
       if (imp <= 0) continue;
       const ddx = e.x - x, ddy = e.y + e.h / 2 - y, ddz = e.z - z, dl = Math.hypot(ddx, ddy, ddz) || 1;
+      if (e.type === 'sulfur_cube' && e.cube === B.TNT && !e.fuse) e.fuse = 15 + this.rng.int(45);
       if (e.kind === 'mob') this.hurtMob(e, Math.floor((imp * imp + imp) / 2 * 7 * r + 1), null, ddx / dl * imp, ddz / dl * imp, imp);
       else if (e.kind === 'item' && imp > 0.5) { this.entities.delete(e.id); this.emit({ e: 'remove', id: e.id, why: 'despawn' }); continue; }
       else if (e.kind === 'cart') { this.cartBlasted(e); if (!this.entities.has(e.id)) continue; }
@@ -6034,6 +6194,7 @@ export class WorldSim {
     if (top < 0 && !this.info.heightMap(cx, cz)) return 0;
     const y = this.rng.int(Math.min(WORLD_HEIGHT - 2, top + 1) + 1);
     if (y < 1 || isSolid(this.get(sx, y, sz))) return 0;
+    if (!hostile) { const c = this.spawnSulfurCubes(sx, y, sz); if (c) return c; }
     let spawned = 0;
     for (let g = 0; g < 3; g++) {
       let x = sx, z = sz;
@@ -6068,6 +6229,26 @@ export class WorldSim {
         if (spawned >= 4) return spawned;
         if (inGroup >= size) break;
       }
+    }
+    return spawned;
+  }
+
+  private spawnSulfurCubes(sx: number, sy: number, sz: number): number {
+    let y = sy;
+    while (y > 2 && sy - y < 16 && !isSolid(this.get(sx, y - 1, sz))) y--;
+    const fl = blockId(this.get(sx, y - 1, sz));
+    if (fl !== SU.SULFUR && fl !== SU.CINNABAR && fl !== SU.POTENT_SULFUR) return 0;
+    for (const p of this.players.values()) if ((p.x - sx) ** 2 + (p.y - y) ** 2 + (p.z - sz) ** 2 <= 576) return 0;
+    let near = 0;
+    for (const o of this.entities.values()) if (o.type === 'sulfur_cube' && Math.abs(o.x - sx) < 32 && Math.abs(o.z - sz) < 32) near++;
+    if (near >= 6) return 0;
+    const n = 2 + this.rng.int(3);
+    let spawned = 0;
+    for (let i = 0; i < n * 2 && spawned < n; i++) {
+      const x = sx + (i ? this.rng.int(5) - 2 : 0), z = sz + (i ? this.rng.int(5) - 2 : 0);
+      if (!this.store.isLoaded(x, z) || !this.spawnRoom(MOBS.sulfur_cube, x, y, z)) continue;
+      this.spawnMob('sulfur_cube', x + 0.5, y, z + 0.5, 2);
+      spawned++;
     }
     return spawned;
   }
@@ -6116,6 +6297,7 @@ export class WorldSim {
     else if (e.kind !== 'fireball' && e.age % 4 === 0 && !isEnd(e.x) && blockId(this.get(Math.floor(e.x), Math.floor(e.y + 0.1), Math.floor(e.z))) === B.NETHER_PORTAL && !e.rider && !this.game) { this.entityPortal(e); return; }
     if (e.kind === 'item') return this.tickItem(e);
     if (e.kind === 'arrow' && e.type === 'pearl') return this.tickPearl(e);
+    if (e.kind === 'arrow' && e.type === 'wind') return this.tickWind(e);
     if (e.kind === 'arrow' && (e.type === 'xpbottle' || e.type === 'potion')) return this.tickXpBottle(e);
     if (e.kind === 'arrow' && e.type === 'eye') return this.tickEye(e);
     if (e.kind === 'arrow' && e.type === 'bullet') return this.tickBullet(e);
@@ -6238,6 +6420,7 @@ export class WorldSim {
             }
             this.dragonPart = part;
             if (m.type === 'voidstalker') { if (!m.dodgeT || this.tickCount - m.dodgeT > 4) { m.dodgeT = this.tickCount; this.endermanTeleport(m); } break; }
+            if (m.type === 'breeze') { this.deflectByBreeze(e, dx, dy, dz); return; }
             if (m.type === 'shellward' && (m.peek ?? 0) < 0.3) { e.vx *= -0.1; e.vy = Math.abs(e.vy) * 0.1; e.vz *= -0.1; e.shooterP = undefined; this.emit({ e: 'sound', s: 'shulker.bounce', x: e.x, y: e.y, z: e.z }); return; }
             const l = Math.hypot(dx, dz) || 1;
             this.hurtMob(m, this.arrowHit(e, sp), e.shooterP, dx / l * 0.6, dz / l * 0.6, 0.4 + 0.6 * (e.punch ?? 0));
@@ -6294,6 +6477,8 @@ export class WorldSim {
     const med = sampleMedium(this.store, e.x, e.y, e.z, e.hw, e.h, e.h * 0.8);
     e.inWater = med.water;
     if (med.water || (med.lava && !def.lavaWalker)) this.pushByFluid(e, 0.5);
+    if (e.type === 'sulfur_cube') return this.tickSulfurCube(e, med);
+    if (e.type === 'breeze') return this.tickBreeze(e, def, med);
     if (def.fireImmune) { e.fire = 0; if (e.type === 'wailer') return this.tickGhast(e, def); if (e.type === 'emberslime') return this.tickCube(e, def, med); if (e.type === 'lavastrider') return this.tickStrider(e, def, med); if (e.type === 'flarewisp') return this.tickBlaze(e, def, med); }
     if (med.lava && !def.fireImmune) { e.fire = 160; if (e.age % 10 === 0) this.hurtMob(e, 4, null, 0, 0); }
     if (def.burnsInDay && dimOf(e.x) === 'overworld' && this.dayFactor() > 0.6 && this.weather === 'clear' && !med.water && e.age % 20 === 0 && this.skyExposed(e.x, e.y + e.h, e.z)) e.fire = 100;
@@ -7316,6 +7501,161 @@ export class WorldSim {
     e.flags = flags;
   }
 
+  private tickSulfurCube(e: Entity, med: { lava: boolean; water: boolean }): void {
+    if (e.y < -16) { this.entities.delete(e.id); this.emit({ e: 'remove', id: e.id, why: 'despawn' }); return; }
+    if (e.absorbCd) e.absorbCd--;
+    let big = (e.size ?? 2) > 1;
+    if (!big) {
+      e.grow = (e.grow ?? 0) + 1;
+      if (e.grow >= CUBE_GROW_TICKS) { e.grow = 0; this.sizeSulfur(e, 2); big = true; this.emit({ e: 'sound', s: 'mob.sulfur_cube.grow', x: e.x, y: e.y, z: e.z }); }
+    }
+    let flags = big ? 1 << 13 : 0;
+    const arch = e.cube ? archetypeOf(e.cube) : null;
+    if (arch) {
+      e.fire = 0;
+      if (arch.boom) {
+        if (!e.fuse && (med.lava || blockId(this.get(Math.floor(e.x), Math.floor(e.y + 0.2), Math.floor(e.z))) === B.FIRE)) e.fuse = CUBE_FUSE;
+        if (e.fuse) {
+          e.fuse--;
+          if ((e.fuse >> 2) & 1) flags |= 64;
+          if (e.fuse <= 0) { this.entities.delete(e.id); this.emit({ e: 'remove', id: e.id, why: 'despawn' }); this.explode(e.x, e.y + e.h / 2, e.z, 4); return; }
+        }
+      }
+      if (med.water) { if (arch.floats) e.vy = Math.min(e.vy + 34 * DT, 3); else e.vy = Math.max(e.vy - 8 * DT, -3); e.vx *= 0.92; e.vz *= 0.92; }
+      else e.vy = Math.max(e.vy - (28 / (1 + arch.drag * 2)) * DT, -40);
+      const pvx = e.vx, pvy = e.vy, pvz = e.vz;
+      moveBody(e, e.vx * DT, e.vy * DT, e.vz * DT, this.store);
+      if (e.vx === 0 && Math.abs(pvx) > 0.5) e.vx = -pvx * arch.bounce;
+      if (e.vz === 0 && Math.abs(pvz) > 0.5) e.vz = -pvz * arch.bounce;
+      if (e.hitCeil && pvy > 0) e.vy = -pvy * arch.bounce;
+      if (e.onGround && pvy < -2.5 && arch.bounce > 0) {
+        e.vy = -pvy * arch.bounce;
+        if (e.vy < 1.5) e.vy = 0; else { e.onGround = false; this.emit({ e: 'sound', s: 'mob.sulfur_cube.bounce', x: e.x, y: e.y, z: e.z, vol: Math.min(1, -pvy / 14) }); }
+      }
+      const f = e.onGround ? Math.max(0, 1 - arch.friction * 0.22) : 1 - Math.min(0.3, arch.drag * 0.04);
+      e.vx *= f; e.vz *= f;
+      if (Math.abs(e.vx) < 0.03) e.vx = 0;
+      if (Math.abs(e.vz) < 0.03) e.vz = 0;
+      if (arch.hot && e.age % 10 === 0) {
+        for (const p of this.players.values()) {
+          if (p.dead || p.mode !== 'survival') continue;
+          if (Math.abs(p.x - e.x) < e.hw + 0.4 && Math.abs(p.z - e.z) < e.hw + 0.4 && p.y < e.y + e.h + 0.1 && p.y + 1.8 > e.y - 0.1) this.damage(p, 2, 'sulfurCubeHot', e.x, e.z, false);
+        }
+        for (const o of [...this.entities.values()]) if (o !== e && o.kind === 'mob' && !MOBS[o.type as MobType]?.fireImmune && Math.abs(o.x - e.x) < e.hw + o.hw && Math.abs(o.z - e.z) < e.hw + o.hw && o.y < e.y + e.h && o.y + o.h > e.y) this.hurtMob(o, 2, null, 0, 0);
+      }
+    } else {
+      if (med.lava) { e.fire = 100; if (e.age % 10 === 0) { this.hurtMob(e, 4, null, 0, 0); if (!this.entities.has(e.id)) return; } }
+      if (e.fire > 0) { e.fire--; if (e.fire % 20 === 0) { this.hurtMob(e, 1, null, 0, 0); if (!this.entities.has(e.id)) return; } }
+      let goal: { x: number; z: number } | null = null;
+      if (big && !e.absorbCd && e.age % 10 === 0) {
+        let best = 64;
+        for (const p of this.players.values()) {
+          if (p.dead) continue;
+          const st = heldStack(p.inv), d2 = (p.x - e.x) ** 2 + (p.z - e.z) ** 2;
+          if (st && archetypeOf(st.id) && d2 < best && Math.abs(p.y - e.y) < 4) { best = d2; goal = { x: p.x, z: p.z }; }
+        }
+        if (!goal) for (const o of this.entities.values()) {
+          if (o.kind !== 'item' || !o.item || !archetypeOf(o.item.id)) continue;
+          const d2 = (o.x - e.x) ** 2 + (o.z - e.z) ** 2;
+          if (d2 < 36 && d2 < best && Math.abs(o.y - e.y) < 3) { best = d2; goal = { x: o.x, z: o.z }; }
+        }
+        if (goal) { e.gx = goal.x; e.gz = goal.z; e.pt = e.age + 40; }
+      }
+      if (e.pt !== undefined && e.age > e.pt) { e.gx = undefined; e.gz = undefined; e.pt = undefined; }
+      if (e.onGround) {
+        e.vx *= 0.5; e.vz *= 0.5;
+        e.wanderT = (e.wanderT ?? 0) - 1;
+        const chase = e.gx !== undefined && Math.hypot(e.gx - e.x, e.gz! - e.z) > 1.6;
+        if (e.wanderT! <= 0 || (chase && e.wanderT! > 12)) {
+          e.wanderT = chase ? 8 + this.rng.int(8) : 30 + this.rng.int(60);
+          if (chase) e.yaw = Math.atan2(-(e.gx! - e.x), -(e.gz! - e.z)); else e.yaw += (this.rng.next() - 0.5) * 2;
+          const sp = MOBS.sulfur_cube.speed * (big ? 1 : 1.2) * (chase ? 1.4 : 0.8);
+          e.vx = -Math.sin(e.yaw) * sp; e.vz = -Math.cos(e.yaw) * sp;
+          e.vy = big ? 6.5 : 5.5;
+          this.emit({ e: 'sound', s: 'mob.sulfur_cube.jump', x: e.x, y: e.y, z: e.z, vol: big ? 0.5 : 0.35 });
+        }
+      }
+      if (med.water) e.vy = Math.min(e.vy + 34 * DT, 2.5); else e.vy = Math.max(e.vy - 28 * DT, -40);
+      moveBody(e, e.vx * DT, e.vy * DT, e.vz * DT, this.store);
+      if (big && !e.absorbCd) {
+        for (const o of this.entities.values()) {
+          if (o.kind !== 'item' || !o.item || (o.pickupDelay ?? 0) > 0 || !archetypeOf(o.item.id)) continue;
+          if (Math.abs(o.x - e.x) > e.hw + 0.3 || Math.abs(o.z - e.z) > e.hw + 0.3 || o.y < e.y - 0.3 || o.y > e.y + e.h) continue;
+          this.absorbInto(e, o.item.id);
+          o.item.count--;
+          if (o.item.count <= 0) { this.entities.delete(o.id); this.emit({ e: 'remove', id: o.id, why: 'pickup' }); }
+          break;
+        }
+      }
+    }
+    if (!e.onGround) flags |= 4096;
+    if (e.hurt > 0) flags |= 1;
+    e.flags = flags;
+  }
+
+  private absorbInto(e: Entity, id: number): void {
+    if (e.cube) this.spawnItem(e.x, e.y + e.h + 0.2, e.z, { id: e.cube, count: 1 });
+    e.cube = id; e.vx = e.vz = 0; e.gx = undefined; e.gz = undefined; e.persistent = true;
+    this.emit({ e: 'sound', s: 'mob.sulfur_cube.absorb', x: e.x, y: e.y + 0.5, z: e.z });
+  }
+
+  private useSulfurCube(p: SimPlayer, e: Entity): boolean {
+    const held = heldStack(p.inv);
+    const big = (e.size ?? 2) > 1;
+    const survival = p.mode === 'survival';
+    const take = () => { if (survival && held) { held.count--; if (held.count <= 0) p.inv.slots[p.inv.selected] = null; this.emit({ e: 'inv', p }); } };
+    if (held?.id === I.SHEARS && e.cube && !e.fuse) {
+      this.spawnItem(e.x, e.y + e.h, e.z, { id: e.cube, count: 1 });
+      e.cube = undefined; e.absorbCd = 100;
+      if (survival) { damageHeld(p.inv, 1); this.emit({ e: 'inv', p }); }
+      this.emit({ e: 'sound', s: 'mob.sulfur_cube.eject', x: e.x, y: e.y + 0.5, z: e.z });
+      return true;
+    }
+    if (held?.id === I.BUCKET && big && !e.fuse) {
+      this.entities.delete(e.id);
+      this.emit({ e: 'remove', id: e.id, why: 'pickup' });
+      const st: ItemStack = { id: I.SULFUR_CUBE_BUCKET, count: 1, ...(e.cube ? { cb: e.cube } : {}), ...(e.cname ? { nm: e.cname } : {}) };
+      if (held.count <= 1) p.inv.slots[p.inv.selected] = st;
+      else { held.count--; if (giveItem(p.inv, st) > 0) this.invCtx(p).drop(st); }
+      this.emit({ e: 'inv', p });
+      this.emit({ e: 'sound', s: 'bucket.fill', x: e.x, y: e.y, z: e.z });
+      return true;
+    }
+    if (held?.id === I.FLINT_AND_STEEL && e.cube === B.TNT && !e.fuse) {
+      e.fuse = CUBE_FUSE;
+      if (survival) { damageHeld(p.inv, 1); this.emit({ e: 'inv', p }); }
+      this.emit({ e: 'sound', s: 'fire.ignite', x: e.x, y: e.y + 0.5, z: e.z });
+      return true;
+    }
+    if (held && !big && held.id === SU.SULFUR) {
+      e.grow = (e.grow ?? 0) + CUBE_GROW_TICKS / 4;
+      take();
+      this.emit({ e: 'sound', s: 'mob.sulfur_cube.eat', x: e.x, y: e.y + 0.3, z: e.z });
+      this.emit({ e: 'particles', k: 'heart', x: e.x, y: e.y + e.h + 0.2, z: e.z });
+      return true;
+    }
+    if (held && big && !e.fuse && !e.absorbCd && archetypeOf(held.id) && held.id !== e.cube) {
+      this.absorbInto(e, held.id);
+      take();
+      return true;
+    }
+    return false;
+  }
+
+  private releaseCube(p: SimPlayer, x: number, y: number, z: number, nx: number, ny: number, nz: number, stack: ItemStack, v: number): boolean {
+    let tx = x, ty = y, tz = z;
+    if (!isReplaceable(v)) { tx += nx; ty += ny; tz += nz; }
+    if (!this.inReach(p, tx, ty, tz) || this.crucible.locked(p, tx, ty, tz)) return false;
+    if (!isReplaceable(this.get(tx, ty, tz))) return false;
+    const e = this.spawnMob('sulfur_cube', tx + 0.5, ty, tz + 0.5, 2);
+    e.persistent = true;
+    if (stack.cb && archetypeOf(stack.cb)) e.cube = stack.cb;
+    if (stack.nm) { e.cname = stack.nm.slice(0, 32); this.emit({ e: 'mobname', id: e.id, name: e.cname }); }
+    this.emit({ e: 'sound', s: 'bucket.empty', x: tx, y: ty, z: tz });
+    if (p.mode === 'survival') { p.inv.slots[p.inv.selected] = { id: I.BUCKET, count: 1 }; this.emit({ e: 'inv', p }); }
+    return true;
+  }
+
   private tickBlaze(e: Entity, def: MobDef, med: { lava: boolean; water: boolean }): void {
     if (e.y < -16) { this.entities.delete(e.id); this.emit({ e: 'remove', id: e.id, why: 'despawn' }); return; }
     if (med.water && e.age % 10 === 0) { this.hurtMob(e, 1, null, 0, 0); if (!this.entities.has(e.id)) return; }
@@ -7377,6 +7717,74 @@ export class WorldSim {
     e.flags = flags;
     if (e.age % 160 === 0 && this.rng.chance(0.5)) this.emit({ e: 'sound', s: 'mob.flarewisp.ambient', x: e.x, y: e.y + 1, z: e.z });
     if (e.age % 6 === 0) this.emit({ e: 'particles', k: 'smoke', x: e.x + (this.rng.next() - 0.5) * 0.6, y: e.y + 0.6 + this.rng.next(), z: e.z + (this.rng.next() - 0.5) * 0.6 });
+  }
+
+  private tickBreeze(e: Entity, def: MobDef, med: { lava: boolean; water: boolean }): void {
+    if (e.y < -16) { this.entities.delete(e.id); this.emit({ e: 'remove', id: e.id, why: 'despawn' }); return; }
+    if (med.lava) { e.fire = 100; if (e.age % 10 === 0) { this.hurtMob(e, 4, null, 0, 0); if (!this.entities.has(e.id)) return; } }
+    if (e.fire > 0) { e.fire--; if (e.fire % 20 === 0) { this.hurtMob(e, 1, null, 0, 0); if (!this.entities.has(e.id)) return; } }
+    if (e.attackCd! > 0) e.attackCd!--;
+    let target = e.target ? this.players.get(e.target) : undefined;
+    if (target && (target.dead || target.mode !== 'survival' || dimOf(target.x) !== dimOf(e.x) || Math.hypot(target.x - e.x, target.y - e.y, target.z - e.z) > 24)) { target = undefined; e.target = null; }
+    if (!target && e.age % 10 === 0 && this.difficulty !== 'peaceful') {
+      const near = this.nearestPlayer(e, 16, true);
+      if (near && this.lineOfSight(e, near)) { e.target = near.id; target = near; }
+    }
+    let flags = 0;
+    const grounded = e.onGround;
+    if (grounded) { e.vx *= 0.6; e.vz *= 0.6; } else { e.vx *= 0.98; e.vz *= 0.98; }
+    if (target && this.difficulty !== 'peaceful') {
+      flags |= 16;
+      const dx = target.x - e.x, dz = target.z - e.z, dist = Math.hypot(dx, dz) || 1;
+      e.yaw = Math.atan2(-dx, -dz);
+      if (e.age % 5 === 0 || e.los === undefined) e.los = this.lineOfSight(e, target);
+      if (grounded && e.attackCd! <= 0 && (dist < 4 || !e.los || this.rng.chance(1 / 50)) && (e.charge ?? 0) <= 0) {
+        let ang: number;
+        if (dist < 4) ang = Math.atan2(-dx, -dz) + Math.PI + (this.rng.next() - 0.5) * 1.4;
+        else if (!e.los) ang = Math.atan2(-dx, -dz) + (this.rng.next() - 0.5) * 2.4;
+        else ang = Math.atan2(-dx, -dz) + (this.rng.chance(0.5) ? 1 : -1) * (0.9 + this.rng.next() * 0.8);
+        const hs = 3.5 + this.rng.next() * 2.5;
+        e.vx = -Math.sin(ang) * hs; e.vz = -Math.cos(ang) * hs; e.vy = 11 + this.rng.next() * 4;
+        e.attackCd = 30 + this.rng.int(30);
+        this.emit({ e: 'sound', s: 'mob.breeze.jump', x: e.x, y: e.y, z: e.z });
+      } else if (e.los && dist < 16 && Math.abs(target.y - e.y) < 12) {
+        e.charge = (e.charge ?? 0) + 1;
+        if (e.charge === 1) this.emit({ e: 'sound', s: 'mob.breeze.inhale', x: e.x, y: e.y + 1, z: e.z });
+        if (e.charge === 20) {
+          const ox = e.x - Math.sin(e.yaw) * 0.5, oy = e.y + 1.1, oz = e.z - Math.cos(e.yaw) * 0.5;
+          const tx = target.x - ox + (this.rng.next() - 0.5) * 0.6, ty = target.y + 0.5 - oy, tz = target.z - oz + (this.rng.next() - 0.5) * 0.6;
+          this.launchWind(ox, oy, oz, tx, ty, tz, BREEZE_WIND_SPEED, { mob: e.id });
+          this.emit({ e: 'sound', s: 'mob.breeze.shoot', x: ox, y: oy, z: oz });
+          e.charge = -(30 + this.rng.int(30));
+        }
+      } else if ((e.charge ?? 0) > 0) e.charge = 0;
+      if ((e.charge ?? 0) > 0) flags |= 2;
+    } else {
+      if ((e.charge ?? 0) > 0) e.charge = 0;
+      if (--e.wanderT! <= 0) {
+        e.wanderT = 60 + this.rng.int(140);
+        if (grounded && this.rng.chance(0.6)) {
+          e.yaw += (this.rng.next() - 0.5) * 3;
+          e.vx = -Math.sin(e.yaw) * 2.5; e.vz = -Math.cos(e.yaw) * 2.5; e.vy = 8 + this.rng.next() * 3;
+          this.emit({ e: 'sound', s: 'mob.breeze.jump', x: e.x, y: e.y, z: e.z });
+        }
+      }
+    }
+    if ((e.charge ?? 0) < 0) e.charge!++;
+    e.vy = med.water ? Math.min(e.vy + 20 * DT, 2) : Math.max(e.vy - 28 * DT, -30);
+    moveBody(e, e.vx * DT, e.vy * DT, e.vz * DT, this.store);
+    if (!e.onGround) flags |= 8;
+    if (e.hurt > 0) flags |= 1;
+    e.flags = flags;
+    if (e.age % 140 === 0 && this.rng.chance(0.5)) this.emit({ e: 'sound', s: 'mob.breeze.idle', x: e.x, y: e.y + 1, z: e.z });
+  }
+
+  private deflectByBreeze(a: Entity, dx: number, dy: number, dz: number): void {
+    const ang = Math.atan2(dx, dz) + Math.PI + (this.rng.next() - 0.5) * 1.6;
+    const sp = Math.hypot(a.vx, a.vy, a.vz) * 0.6, h = Math.sqrt(Math.max(0, 1 - dy * dy * 0.25));
+    a.vx = Math.sin(ang) * sp * h; a.vz = Math.cos(ang) * sp * h; a.vy = Math.abs(a.vy) * 0.3 + 2;
+    a.shooterP = undefined; a.dmg = 2;
+    this.emit({ e: 'sound', s: 'mob.breeze.deflect', x: a.x, y: a.y, z: a.z });
   }
 
   private tickStrider(e: Entity, def: MobDef, med: { lava: boolean; water: boolean }): void {
@@ -7444,6 +7852,7 @@ export class WorldSim {
     if (p.dead || !isFinite(power) || !isFinite(yaw) || !isFinite(pitch)) return false;
     const held = heldStack(p.inv);
     if (held?.id === I.ENDER_PEARL) return this.throwPearl(p, yaw, pitch);
+    if (held?.id === I.WIND_CHARGE) return this.throwWind(p, yaw, pitch);
     if (held?.id === I.EYE_OF_ENDER) return this.throwEye(p, yaw, pitch);
     if (held?.id === I.EXPERIENCE_BOTTLE || held?.id === I.SPLASH_HEALING) return this.throwXpBottle(p, yaw, pitch);
     if (held?.id === I.FIREWORK_ROCKET) return this.useFirework(p, null);
@@ -8202,7 +8611,7 @@ export class WorldSim {
       case 'summon': {
         if (!allowed) return need();
         const raw = (parts[1] ?? '').toLowerCase().replace(/^minecraft:/, '');
-        const ALIAS: Record<string, MobType> = { sheep: 'woolhorn', pig: 'mudsnout', chicken: 'fernhen', zombie: 'hollowed', skeleton: 'rattlebone', spider: 'duskweaver', zombified_piglin: 'cinderhusk', zombified_hogman: 'cinderhusk', ghast: 'wailer', magma_cube: 'emberslime', strider: 'lavastrider', blaze: 'flarewisp', wither_skeleton: 'witherbone', piglin: 'piglin', piglin_brute: 'piglin_brute', hoglin: 'hoglin', zoglin: 'zoglin', enderman: 'voidstalker' };
+        const ALIAS: Record<string, MobType> = { sheep: 'woolhorn', pig: 'mudsnout', chicken: 'fernhen', zombie: 'hollowed', skeleton: 'rattlebone', spider: 'duskweaver', zombified_piglin: 'cinderhusk', zombified_hogman: 'cinderhusk', ghast: 'wailer', magma_cube: 'emberslime', sulfur_cube: 'sulfur_cube', breeze: 'breeze', strider: 'lavastrider', blaze: 'flarewisp', wither_skeleton: 'witherbone', piglin: 'piglin', piglin_brute: 'piglin_brute', hoglin: 'hoglin', zoglin: 'zoglin', enderman: 'voidstalker' };
         const t = (ALIAS[raw] ?? raw) as MobType;
         if (!MOBS[t] || MOBS[t].npc) return `Unknown creature. Try: ${[...Object.keys(ALIAS), 'villager'].join(', ')}`;
         if (!this.authoritative) return '';

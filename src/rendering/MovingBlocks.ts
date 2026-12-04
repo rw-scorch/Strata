@@ -1,3 +1,4 @@
+import { CHUNK_VOLUME } from '../core/constants';
 import type { BlockArray } from '../core/chunk';
 import * as THREE from 'three';
 import { meshChunk, POS_SCALE, type MesherContext } from './Mesher';
@@ -9,7 +10,7 @@ type Mats = { opaque: THREE.ShaderMaterial; cutout: THREE.ShaderMaterial; trans:
 interface Anim { obj: THREE.Group; from: number[]; to: number[]; t0: number }
 
 const DURATION = 100;
-const SIZE = 16 * 16 * 256;
+const SIZE = CHUNK_VOLUME;
 
 export class MovingBlocks {
   readonly group = new THREE.Group();

@@ -65,6 +65,8 @@ export class Particles {
   private caveScanT = 9;
   private spores: number[] = [];
   private drips: number[] = [];
+  private springs: number[] = [];
+  private springT = 0;
   private sporeT = 0;
   private dripT = 0;
   private camps: number[] = [];
@@ -99,15 +101,20 @@ export class Particles {
     this.caveScanT += dt;
     if (this.caveScanT > 1.5) {
       this.caveScanT = 0;
-      const sp: number[] = [], dr: number[] = [], cf: number[] = [];
+      const sp: number[] = [], dr: number[] = [], cf: number[] = [], ss: number[] = [];
       const bx = Math.floor(cx), by = Math.floor(cy), bz = Math.floor(cz);
       for (let dz = -10; dz <= 10; dz++) for (let dx = -10; dx <= 10; dx++) for (let dy = -6; dy <= 10; dy++) {
         const v = world.getBlock(bx + dx, by + dy, bz + dz), id = blockId(v);
         if (id === CB.SPORE_BLOSSOM && sp.length < 60) sp.push(bx + dx, by + dy, bz + dz);
         else if (id === CB.POINTED_DRIPSTONE && (v >>> 8 & DRIP_DOWN) && ((v >>> 8) & 7) === 1 && dr.length < 90) dr.push(bx + dx, by + dy, bz + dz);
         else if ((id === CB.CAMPFIRE || id === CB.SOUL_CAMPFIRE) && ((v >>> 8) & CAMPFIRE_LIT) && cf.length < 48) cf.push(bx + dx, by + dy, bz + dz);
+        else if (id === 1259 && ss.length < 160 && blockId(world.getBlock(bx + dx, by + dy + 1, bz + dz)) === 12) {
+          let top = by + dy + 1;
+          while (top < by + dy + 12 && blockId(world.getBlock(bx + dx, top + 1, bz + dz)) === 12) top++;
+          ss.push(bx + dx, by + dy + 1, bz + dz, top + 1);
+        }
       }
-      this.spores = sp; this.drips = dr; this.camps = cf;
+      this.spores = sp; this.drips = dr; this.camps = cf; this.springs = ss;
     }
     if (this.camps.length) {
       this.campT += dt * (this.camps.length / 3) * (this.level === 'low' ? 1.2 : 3);
@@ -116,6 +123,16 @@ export class Particles {
         const i = Math.floor(Math.random() * this.camps.length / 3) * 3;
         const g = 0.62 + Math.random() * 0.12;
         this.add({ x: this.camps[i] + 0.3 + Math.random() * 0.4, y: this.camps[i + 1] + 0.6, z: this.camps[i + 2] + 0.3 + Math.random() * 0.4, vx: (Math.random() - 0.5) * 0.15, vy: 1.4 + Math.random() * 0.6, vz: (Math.random() - 0.5) * 0.15, life: 0, max: 4 + Math.random() * 3, tile: -1, su: 2, sv: 0, size: 0.22 + Math.random() * 0.14, r: g, g, b: g, grav: -0.05, bright: 0.85, wander: 0.35 });
+      }
+    }
+    if (this.springs.length) {
+      this.springT += dt * (this.springs.length / 4) * (this.level === 'low' ? 0.8 : 2.2);
+      while (this.springT >= 1) {
+        this.springT -= 1;
+        const i = Math.floor(Math.random() * this.springs.length / 4) * 4;
+        const x0 = this.springs[i] + 0.2 + Math.random() * 0.6, z0 = this.springs[i + 2] + 0.2 + Math.random() * 0.6, y0 = this.springs[i + 1], ys = this.springs[i + 3];
+        if (Math.random() < 0.6) this.add({ x: x0, y: y0 + 0.05, z: z0, vx: 0, vy: 1.6 + Math.random(), vz: 0, life: 0, max: Math.max(0.3, (ys - y0) / 2.2), tile: -1, su: 1, sv: 0, size: 0.05, r: 0.85, g: 0.95, b: 0.8, grav: 0, bright: 1, wander: 0.15 });
+        else this.add({ x: x0, y: ys + 0.1, z: z0, vx: (Math.random() - 0.5) * 0.3, vy: 0.12 + Math.random() * 0.15, vz: (Math.random() - 0.5) * 0.3, life: 0, max: 3.5 + Math.random() * 2.5, tile: -1, su: 2, sv: 0, size: 0.22 + Math.random() * 0.18, r: 0.78, g: 0.86, b: 0.36, grav: -0.02, bright: 0.9, wander: 0.4 });
       }
     }
     if (this.spores.length && !env.underwater) {

@@ -238,7 +238,7 @@ export class TextureAtlas {
       const src = this.pack.files.get(path);
       if (!src) continue;
       const c = toCanvas(src);
-      if (!(k.startsWith('ent_arrow') && c.width === 32 && c.height === 32) && ((c.width !== 64 && c.width !== 128) || ![32, 64, 128].includes(c.height))) continue;
+      if (!((k.startsWith('ent_arrow') || k.startsWith('ent_breeze')) && c.width === 32 && c.height === 32) && ((c.width !== 64 && c.width !== 128) || ![32, 64, 128].includes(c.height))) continue;
       const t = new THREE.CanvasTexture(c);
       t.magFilter = THREE.NearestFilter;
       t.minFilter = THREE.NearestMipmapLinearFilter;
@@ -540,7 +540,7 @@ export class TextureAtlas {
       if (r === 'gate') return gateVisual(0).map((b) => ({ b: [...b], ...tl }));
     }
     if (BLOCKS[id]?.render === 'trapdoor') return [{ b: [0, 0, 0, 1, 3 / 16, 1], top: t[o + 2], left: t[o + 4], right: t[o] }];
-    if (id === CB.POINTED_DRIPSTONE) return null;
+    if (id === CB.POINTED_DRIPSTONE || id === 1267) return null;
     const sk = BLOCKS[id]?.key;
     if (sk && SPRITE_BLOCKS.includes(sk) && sk !== 'hopper') { const p = this.pack?.itemTextures.get(sk); if (p && this.pack!.files.has(p)) return null; }
     if (id === CB.CAMPFIRE || id === CB.SOUL_CAMPFIRE) {

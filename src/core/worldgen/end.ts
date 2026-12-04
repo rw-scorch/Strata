@@ -1,4 +1,6 @@
-import { CHUNK_SIZE, CHUNK_VOLUME, WORLD_HEIGHT } from '../constants';
+import { CHUNK_SIZE, CHUNK_VOLUME, LEGACY_HEIGHT, WORLD_HEIGHT } from '../constants';
+import { planCity, cityCell, type CityPlan } from './endCity';
+import { STRUCT3_LEVEL } from './genLevel';
 import { Simplex } from '../noise';
 import { Rng, hash2, hash3 } from '../rng';
 import { B, CB, FACING_DIRS, makeBlock, stainedGlassId, SHAPE_MATS, SLAB_TOP } from '../blocks';
@@ -118,24 +120,40 @@ export class EndGen {
     return c ? c.top : -1;
   }
 
-  generate(cx: number, cz: number): { blocks: Uint32Array; entities: GenBlockEntity[] } {
+  private plans = new Map<number, CityPlan>();
+
+  cityPlan(c: EndCity): CityPlan {
+    let p = this.plans.get(c.seed);
+    if (!p) {
+      p = planCity(c.seed, c.ship, c.floors, cityLoot);
+      if (this.plans.size >= 6) this.plans.delete(this.plans.keys().next().value!);
+      this.plans.set(c.seed, p);
+    }
+    return p;
+  }
+
+  generate(cx: number, cz: number, level = 0): { blocks: Uint32Array; entities: GenBlockEntity[] } {
+    const TOP = level >= STRUCT3_LEVEL ? WORLD_HEIGHT : LEGACY_HEIGHT;
     const blocks = new Uint32Array(CHUNK_VOLUME);
     const entities: GenBlockEntity[] = [];
     const wx = cx * S, wz = cz * S, bx = wx - END_X, bz = wz;
     const idx = (x: number, y: number, z: number) => (y * S + z) * S + x;
-    const set = (x: number, y: number, z: number, v: number) => { if (x >= 0 && x < S && z >= 0 && z < S && y >= 0 && y < WORLD_HEIGHT) blocks[idx(x, y, z)] = v; };
-    const get = (x: number, y: number, z: number) => (x >= 0 && x < S && z >= 0 && z < S && y >= 0 && y < WORLD_HEIGHT ? blocks[idx(x, y, z)] : 0);
+    const set = (x: number, y: number, z: number, v: number) => { if (x >= 0 && x < S && z >= 0 && z < S && y >= 0 && y < TOP) blocks[idx(x, y, z)] = v; };
+    const get = (x: number, y: number, z: number) => (x >= 0 && x < S && z >= 0 && z < S && y >= 0 && y < LEGACY_HEIGHT ? blocks[idx(x, y, z)] : 0);
     let any = false;
     for (let z = 0; z < S; z++) for (let x = 0; x < S; x++) {
       const c = this.column(bx + x, bz + z);
       if (!c) continue;
       any = true;
-      for (let y = Math.max(0, c.bottom); y <= Math.min(WORLD_HEIGHT - 1, c.top); y++) blocks[idx(x, y, z)] = END_STONE;
+      for (let y = Math.max(0, c.bottom); y <= Math.min(LEGACY_HEIGHT - 1, c.top); y++) blocks[idx(x, y, z)] = END_STONE;
     }
     const near = Math.hypot(bx + 8, bz + 8);
     if (near < MAIN_R + 40) this.central(bx, bz, set, entities);
     if (any && near > OUTER_START) this.chorus(bx, bz, set, get);
-    for (const c of this.citiesNear(bx + 8, bz + 8, 72)) this.stampCity(c, bx, bz, set, entities);
+    for (const c of this.citiesNear(bx + 8, bz + 8, 72)) {
+      if (level >= STRUCT3_LEVEL) this.stampCity2(c, bx, bz, set, entities);
+      else this.stampCity(c, bx, bz, set, entities);
+    }
     return { blocks, entities };
   }
 
@@ -182,6 +200,22 @@ export class EndGen {
         if (has(x, y, z - 1)) m |= 32;
         set(lx, y, lz, makeBlock(CB.CHORUS_PLANT, m));
       }
+    }
+  }
+
+  private stampCity2(c: EndCity, bx: number, bz: number, set: (x: number, y: number, z: number, v: number) => void, entities: GenBlockEntity[]): void {
+    const p = this.cityPlan(c);
+    const ox = c.x - bx, oz = c.z - bz;
+    if (ox + p.reach < 0 || ox - p.reach > S - 1 || oz + p.reach < 0 || oz - p.reach > S - 1) return;
+    for (const [k, v] of p.cells) {
+      const [x, y, z] = cityCell(k);
+      const lx = ox + x, lz = oz + z;
+      if (lx >= 0 && lx < S && lz >= 0 && lz < S) set(lx, c.y + y, lz, v);
+    }
+    for (const e of p.ents) {
+      const lx = ox + e.x, lz = oz + e.z;
+      if (lx < 0 || lx >= S || lz < 0 || lz >= S) continue;
+      entities.push({ x: lx, y: c.y + e.y, z: lz, type: e.type, items: (e.items ?? []).map((s) => (s ? { ...s, ...(s.en ? { en: { ...s.en } } : {}) } : null)), mob: e.mob, face: e.face });
     }
   }
 

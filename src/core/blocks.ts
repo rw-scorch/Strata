@@ -570,11 +570,16 @@ export const WALL_MATS: [string, string, number][] = [
   ['cobbled_deepslate', 'Cobbled Deepslate', CB.COBBLED_DEEPSLATE], ['polished_deepslate', 'Polished Deepslate', NB.POLISHED_DEEPSLATE], ['deepslate_brick', 'Deepslate Brick', NB.DEEPSLATE_BRICKS],
   ['deepslate_tile', 'Deepslate Tile', NB.DEEPSLATE_TILES], ['end_stone_brick', 'End Stone Brick', CB.END_STONE_BRICKS], ['prismarine', 'Prismarine', NB.PRISMARINE],
   ['mud_brick', 'Mud Brick', NB.MUD_BRICKS], ['tuff', 'Tuff', B.TUFF], ['polished_tuff', 'Polished Tuff', B.POLISHED_TUFF], ['tuff_brick', 'Tuff Brick', B.TUFF_BRICKS],
+  ['sulfur', 'Sulfur', 1258], ['polished_sulfur', 'Polished Sulfur', 1260], ['sulfur_brick', 'Sulfur Brick', 1261],
+  ['cinnabar', 'Cinnabar', 1263], ['polished_cinnabar', 'Polished Cinnabar', 1264], ['cinnabar_brick', 'Cinnabar Brick', 1265],
 ];
-WALL_MATS.forEach(([k, n, src], i) => {
+export function wallId(i: number): number { return i < 25 ? WALL_BASE + i : 1268 + i - 25; }
+function defWall(i: number): void {
+  const [k, n, src] = WALL_MATS[i];
   const d = defs[src];
-  def(WALL_BASE + i, `${k}_wall`, `${n} Wall`, 'Links to walls, panes, gates and solid blocks. Too tall to jump.', { faces: { ...d.faces }, render: 'wall', hardness: d.hardness, tool: d.tool ?? 'pickaxe', tier: d.tier || 1, sound: d.sound, ...CONN });
-});
+  def(wallId(i), `${k}_wall`, `${n} Wall`, 'Links to walls, panes, gates and solid blocks. Too tall to jump.', { faces: { ...d.faces }, render: 'wall', hardness: d.hardness, tool: d.tool ?? 'pickaxe', tier: d.tier || 1, sound: d.sound, ...CONN });
+}
+for (let i = 0; i < 25; i++) defWall(i);
 
 def(GLASS_PANE, 'glass_pane', 'Glass Pane', 'A thin sheet of glass that links to panes, bars, walls and solid blocks.', { faces: ALL('glass'), render: 'bars', hardness: 0.3, drops: null, sound: 'glass', ...CONN });
 COLORS.forEach((c, i) => {
@@ -590,7 +595,7 @@ COLORS.forEach((c, i) => {
 
 export function isWoodFence(id: number): boolean { return (id >= FENCE_BASE && id < FENCE_BASE + 10) || id === 1253; }
 export function isGate(id: number): boolean { return (id >= GATE_BASE && id < GATE_BASE + 10) || id === 1254; }
-export function isWall(id: number): boolean { return id >= WALL_BASE && id < WALL_BASE + 25; }
+export function isWall(id: number): boolean { return (id >= WALL_BASE && id < WALL_BASE + 25) || (id >= 1268 && id < 1274); }
 export function isPane(id: number): boolean { return id === B.IRON_BARS || id === GLASS_PANE || (id >= STAINED_PANE_BASE && id < STAINED_PANE_BASE + 16); }
 export function isStainedPane(id: number): boolean { return id >= STAINED_PANE_BASE && id < STAINED_PANE_BASE + 16; }
 export function isConnecting(id: number): boolean { return isWoodFence(id) || id === B.NETHER_BRICK_FENCE || isWall(id) || isPane(id); }
@@ -695,6 +700,7 @@ export function gateCollision(meta: number): CBox[] {
 
 export const CAVE_TEX = [
   ...['up', 'down'].flatMap((d) => DRIP_THICK.map((t) => `pointed_dripstone_${d}_${t}`)),
+  ...['up', 'down'].flatMap((d) => DRIP_THICK.map((t) => `sulfur_spike_${d}_${t}`)),
   'cave_vines', 'cave_vines_lit', 'cave_vines_plant', 'cave_vines_plant_lit', 'spore_blossom', 'spore_blossom_base',
   'weeping_vines', 'weeping_vines_plant', 'twisting_vines', 'twisting_vines_plant',
   'big_dripleaf_top', 'big_dripleaf_side', 'big_dripleaf_stem', 'small_dripleaf_top', 'small_dripleaf_side', 'small_dripleaf_stem_top', 'small_dripleaf_stem_bottom',
@@ -761,6 +767,24 @@ def(PB.POPLAR_FENCE_GATE, 'poplar_fence_gate', 'Poplar Fence Gate', 'A gate for 
 def(PB.LEAF_LITTER, 'leaf_litter', 'Leaf Litter', 'A drift of fallen leaves. Place more on the same spot to cover it, up to four.', { faces: ALL('leaf_litter'), render: 'cave', solid: false, opaque: false, lightFilter: 0, hardness: 0, sound: 'grass', replaceable: true, needsSupport: 'solid', tint: 'dry', category: 'nature' });
 def(PB.RED_SHRUB, 'red_shrub', 'Red Shrub', 'A low bush gone scarlet for the season.', { faces: ALL('red_shrub'), ...PLANT, replaceable: true });
 def(PB.SHELF_MUSHROOM, 'shelf_mushroom', 'Shelf Mushroom', 'A bracket fungus that grows on the side of logs. Bone meal fattens it up.', { faces: ALL('shelf_mushroom_particle'), render: 'cave', solid: false, opaque: false, lightFilter: 0, hardness: 0.2, sound: 'grass', category: 'nature' });
+export const SU = {
+  SULFUR: 1258, POTENT_SULFUR: 1259, POLISHED_SULFUR: 1260, SULFUR_BRICKS: 1261, CHISELED_SULFUR: 1262,
+  CINNABAR: 1263, POLISHED_CINNABAR: 1264, CINNABAR_BRICKS: 1265, CHISELED_CINNABAR: 1266, SULFUR_SPIKE: 1267,
+} as const;
+export const WALL2_BASE = 1268;
+const STONE_LIKE = { hardness: 1.5, tool: 'pickaxe' as const, tier: 1, sound: 'stone' as const, category: 'building' as const };
+def(SU.SULFUR, 'sulfur', 'Sulfur', 'Crumbly yellow rock from the sulfur caves. Smells exactly how you think.', { faces: ALL('sulfur'), ...STONE_LIKE, category: 'nature' });
+def(SU.POTENT_SULFUR, 'potent_sulfur', 'Potent Sulfur', 'Under water it bubbles and gives off a sickening gas. Over a magma block it drives a geyser.', { faces: ALL('potent_sulfur'), ...STONE_LIKE, category: 'nature' });
+def(SU.POLISHED_SULFUR, 'polished_sulfur', 'Polished Sulfur', 'Sulfur ground smooth.', { faces: ALL('polished_sulfur'), ...STONE_LIKE });
+def(SU.SULFUR_BRICKS, 'sulfur_bricks', 'Sulfur Bricks', 'Bright yellow masonry.', { faces: ALL('sulfur_bricks'), ...STONE_LIKE });
+def(SU.CHISELED_SULFUR, 'chiseled_sulfur', 'Chiseled Sulfur', 'A carved sulfur panel.', { faces: ALL('chiseled_sulfur'), ...STONE_LIKE });
+def(SU.CINNABAR, 'cinnabar', 'Cinnabar', 'Deep red stone that forms beside sulfur.', { faces: ALL('cinnabar'), ...STONE_LIKE, category: 'nature' });
+def(SU.POLISHED_CINNABAR, 'polished_cinnabar', 'Polished Cinnabar', 'Cinnabar ground smooth.', { faces: ALL('polished_cinnabar'), ...STONE_LIKE });
+def(SU.CINNABAR_BRICKS, 'cinnabar_bricks', 'Cinnabar Bricks', 'Rich red masonry.', { faces: ALL('cinnabar_bricks'), ...STONE_LIKE });
+def(SU.CHISELED_CINNABAR, 'chiseled_cinnabar', 'Chiseled Cinnabar', 'A carved cinnabar panel.', { faces: ALL('chiseled_cinnabar'), ...STONE_LIKE });
+def(SU.SULFUR_SPIKE, 'sulfur_spike', 'Sulfur Spike', 'Yellow spikes that hang from sulfur cave roofs and rise from their floors. Landing on one hurts.', { faces: ALL('sulfur_spike_up_tip'), render: 'cave', solid: true, opaque: false, lightFilter: 0, hardness: 1.5, tool: 'pickaxe', sound: 'stone', category: 'nature' });
+for (let i = 25; i < WALL_MATS.length; i++) defWall(i);
+export function isSpike(id: number): boolean { return id === 1039 || id === SU.SULFUR_SPIKE; }
 export type SignKind = 'stand' | 'wall' | 'hang' | 'wallhang';
 export function signKind(id: number): SignKind | null {
   if (id < SIGN_BASE || id >= SIGN_BASE + 32) return null;
@@ -953,6 +977,8 @@ export const SHAPE_MATS: { id: number; key: string; name: string }[] = [
   { id: XB + XV.CRIMSON_PLANKS, key: 'crimson', name: 'Crimson' }, { id: XB + XV.WARPED_PLANKS, key: 'warped', name: 'Warped' },
   { id: XB + XV.POLISHED_BLACKSTONE, key: 'polished_blackstone', name: 'Polished Blackstone' },
   { id: 1248, key: 'poplar', name: 'Poplar' },
+  { id: 1258, key: 'sulfur', name: 'Sulfur' }, { id: 1260, key: 'polished_sulfur', name: 'Polished Sulfur' }, { id: 1261, key: 'sulfur_brick', name: 'Sulfur Brick' },
+  { id: 1263, key: 'cinnabar', name: 'Cinnabar' }, { id: 1264, key: 'polished_cinnabar', name: 'Polished Cinnabar' }, { id: 1265, key: 'cinnabar_brick', name: 'Cinnabar Brick' },
 ];
 export const SLAB_ITEM = 400, STAIRS_ITEM = 440, SLAB_TOP = 32, STAIRS_UP = 128;
 export function slabItem(i: number): number { return i < 21 ? SLAB_ITEM + i : i < 27 ? 470 + (i - 21) : 520 + (i - 27); }
@@ -1011,7 +1037,7 @@ export function customBoxes(v: number): Box[] {
     case CB.DRAGON_EGG: return [p(6, 15, 6, 10, 16, 10), p(5, 14, 5, 11, 15, 11), p(4, 13, 4, 12, 14, 12), p(3, 11, 3, 13, 13, 13), p(2, 8, 2, 14, 11, 14), p(1, 3, 1, 15, 8, 15), p(2, 1, 2, 14, 3, 14), p(3, 0, 3, 13, 1, 13)];
     case CB.DRAGON_HEAD: return [p(4, 0, 4, 12, 8, 12)];
     case NB.ENDER_CHEST: return [p(1, 0, 1, 15, 14, 15)];
-    case CB.POINTED_DRIPSTONE: { const t = (v >>> 8) & 7, dn = ((v >>> 8) & DRIP_DOWN) !== 0, r = t <= 1 ? 3 : t === 2 ? 4 : t === 3 ? 5 : 6; return [p(8 - r, t === 1 && dn ? 5 : 0, 8 - r, 8 + r, t === 1 && !dn ? 11 : 16, 8 + r)]; }
+    case CB.POINTED_DRIPSTONE: case 1267: { const t = (v >>> 8) & 7, dn = ((v >>> 8) & DRIP_DOWN) !== 0, r = t <= 1 ? 3 : t === 2 ? 4 : t === 3 ? 5 : 6; return [p(8 - r, t === 1 && dn ? 5 : 0, 8 - r, 8 + r, t === 1 && !dn ? 11 : 16, 8 + r)]; }
   }
   if (id === B.ANVIL) {
     const ew = ((v >>> 8) & 1) === 1;
@@ -1108,7 +1134,7 @@ export function selectionBox(v: number): [number, number, number, number, number
   }
 }
 
-for (const id of [B.ENCHANTING_TABLE, B.ANVIL, B.COMPOSTER, B.LECTERN, B.BREWING_STAND, B.STONECUTTER, B.CAULDRON, B.GRINDSTONE, B.BELL, B.LANTERN, B.CAKE, CB.MOSS_CARPET, CB.SCULK_SENSOR, CB.SCULK_SHRIEKER, CB.BIG_DRIPLEAF, CB.POINTED_DRIPSTONE, CB.END_ROD, CB.CHORUS_PLANT, CB.CHORUS_FLOWER, CB.END_PORTAL_FRAME, CB.END_PORTAL, CB.DRAGON_EGG, CB.DRAGON_HEAD, CB.SOUL_LANTERN, CB.CAMPFIRE, CB.SOUL_CAMPFIRE, CB.RESPAWN_ANCHOR, NB.ENDER_CHEST, CHAIN]) CUSTOM_BOX[id] = 1;
+for (const id of [B.ENCHANTING_TABLE, B.ANVIL, B.COMPOSTER, B.LECTERN, B.BREWING_STAND, B.STONECUTTER, B.CAULDRON, B.GRINDSTONE, B.BELL, B.LANTERN, B.CAKE, CB.MOSS_CARPET, CB.SCULK_SENSOR, CB.SCULK_SHRIEKER, CB.BIG_DRIPLEAF, CB.POINTED_DRIPSTONE, CB.END_ROD, CB.CHORUS_PLANT, CB.CHORUS_FLOWER, CB.END_PORTAL_FRAME, CB.END_PORTAL, CB.DRAGON_EGG, CB.DRAGON_HEAD, CB.SOUL_LANTERN, CB.CAMPFIRE, CB.SOUL_CAMPFIRE, CB.RESPAWN_ANCHOR, NB.ENDER_CHEST, CHAIN, 1267]) CUSTOM_BOX[id] = 1;
 export const CROPS: Record<number, { max: number; tex: string; stages: number[] }> = {
   [B.WHEAT]: { max: 7, tex: 'wheat', stages: [0, 1, 2, 3, 4, 5, 6, 7] },
   [B.CARROTS]: { max: 7, tex: 'carrots', stages: [0, 0, 1, 1, 2, 2, 2, 3] },

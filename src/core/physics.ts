@@ -251,9 +251,25 @@ export function bubbleColumn(world: BlockReader, x: number, y: number, z: number
     by--;
     const v = world.getBlock(bx, by, bz), id = bid(v);
     if (id === B.WATER) continue;
+    if (id === 1259) return bid(world.getBlock(bx, by - 1, bz)) === B.MAGMA_BLOCK ? 2 : 0;
     return isSoulSand(v) ? 1 : id === B.MAGMA_BLOCK ? -1 : 0;
   }
   return 0;
+}
+
+export function sulfurGas(world: BlockReader, x: number, y: number, z: number): boolean {
+  const bx = Math.floor(x), bz = Math.floor(z), top = Math.floor(y + 1.6);
+  for (const [dx, dz] of [[0, 0], [1, 0], [-1, 0], [0, 1], [0, -1]]) {
+    let by = top, air = 0, water = 0;
+    for (let n = 0; n < 12 && by > 0; n++, by--) {
+      const id = bid(world.getBlock(bx + dx, by, bz + dz));
+      if (id === 0 && !water) { if (++air > 3) break; continue; }
+      if (id === B.WATER) { water++; continue; }
+      if (id === 1259 && water) return true;
+      break;
+    }
+  }
+  return false;
 }
 
 export function bubbleSurface(world: BlockReader, x: number, y: number, z: number): boolean {

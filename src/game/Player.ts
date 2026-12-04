@@ -279,7 +279,7 @@ export class LocalPlayer {
       const bc = bubbleColumn(world, b.x, b.y + 0.2, b.z);
       if (bc) {
         const top = bubbleSurface(world, b.x, b.y + 0.2, b.z);
-        b.vy = bc > 0 ? Math.min(top ? 1.8 : 0.7, b.vy + (top ? 0.1 : 0.06)) : Math.max(top ? -0.9 : -0.3, b.vy - 0.03);
+        b.vy = bc === 2 ? Math.min(top ? 2.4 : 1.2, b.vy + (top ? 0.5 : 0.18)) : bc > 0 ? Math.min(top ? 1.8 : 0.7, b.vy + (top ? 0.1 : 0.06)) : Math.max(top ? -0.9 : -0.3, b.vy - 0.03);
         this.inBubbles = bc;
       } else this.inBubbles = 0;
       if (!this.sprinting) b.vy -= GRAVITY / 16;

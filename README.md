@@ -345,6 +345,43 @@ WASD move · Space jump (double-tap to fly in Architect) · Shift crouch · Ctrl
   - 23 new slab and stair sets: granite, polished granite, diorite, polished diorite, andesite, polished andesite, cobbled deepslate, polished deepslate, deepslate brick, deepslate tile, red sandstone, smooth red sandstone, cut red sandstone, quartz, smooth quartz, prismarine, prismarine brick, dark prismarine, mud brick, red nether brick, crimson, warped and polished blackstone.
   - Everything has Java crafting recipes, and cracked and smooth versions are smelted. Prismarine shards and crystals are sold in the Rare shop until ocean monuments arrive. With a Minecraft pack, the new blocks use the pack's textures. Litematica schematics import the new fences, gates, walls, panes, slabs and stairs.
   - Protocol 37: older clients are asked to reload.
+- **v58 Updraft (wind, breezes, a taller world and 3D structures):**
+  - Wind Burst works properly. The server no longer pulls you back down mid-launch, the anti-cheat measures the rise from the top of the launch, and landing at or below the height you launched from costs no fall damage, as in Java. Landing lower only hurts by the extra drop.
+  - Wind charges. Throw one and it bursts into a gust that shoves players, mobs, items and TNT away. Throw one at your feet to vault about seven blocks up, with the same fall protection as Wind Burst. A direct hit does 1 damage. The gust also opens and shuts doors, trapdoors and fence gates and flips levers and buttons. Half a second between throws. Other players are only pushed where PvP is allowed.
+  - Breeze rods break into four wind charges.
+  - The Breeze, a hostile mob of the trial chambers. It bounds around to keep its distance, fires wind charges, turns arrows aside, is not moved by wind charges and drops one or two breeze rods. It comes from trial spawners in new trial chambers, and operators can /summon breeze.
+  - The world is now 320 blocks tall, up from 160. In newly explored terrain, mountains climb as high as about 250, with deeper valleys, a higher snow line and bare stone on the high slopes. Existing chunks are untouched, and old saves load with open air above 160. Clouds now float at 196.
+  - Trial chambers and strongholds in newly explored terrain are now spread over several floors. Sloped stairways link rooms at different heights, and some rooms can be entered from an upper level.
+    - Trial chambers gain the atrium, a two-storey hall with a mezzanine and breeze spawners.
+    - Stronghold libraries, spiral rooms and five-way halls can be entered from their upper floors.
+  - End cities in newly explored End islands are now grown piece by piece instead of using one fixed shape. They are much bigger and climb as high as 170 blocks: slim towers of 3 to 6 floors with spires on top, bridges that zig-zag upward, small houses, fat towers with loot rooms, and an End ship moored wherever there is room. Every city still has an elytra.
+  - Protocol 47: players need v58 to join a v58 server.
+- **v57 Brimstone (sulfur caves and the Sulfur Cube):**
+  - The Brimstone Hollows, a new cave biome based on Sulfur Caves, in newly explored terrain only. Existing chunks are untouched.
+    - Walls and floors of yellow sulfur and red cinnabar.
+    - Sulfur spikes hang from the roof and rise from the floor. They work like pointed dripstone, including hurting you if you land on one.
+    - Green-tinged pools with potent sulfur at the bottom.
+    - Sulfur springs: small bubbling pools on the surface that mark a sulfur cave below.
+  - Potent sulfur under water bubbles and gives off a gas. Anyone breathing it, in the water or just above it, gets nauseous for about 12 seconds (the view sways and zooms).
+  - With a magma block under the potent sulfur, the water above becomes a geyser that launches you up and out.
+  - Two new block sets, sulfur and cinnabar. Each has polished, bricks and chiseled blocks, plus slabs, stairs and walls for the stone, polished and brick versions. Polished takes four of the base block, bricks take four polished, and chiseled takes two polished.
+  - The Sulfur Cube, a passive mob that only spawns in sulfur caves, in groups of 2 to 4.
+    - Large cubes swallow a block when you use it on them, or when they bump into one lying on the ground. They follow anyone holding a block they like.
+    - A loaded cube stops moving on its own and takes no damage. You punch and push it around like a ball, and the block decides how it moves:
+      - wood: bouncy
+      - stone and bricks: heavy bounce
+      - metal blocks: heavy
+      - ice: slides
+      - wool: floaty
+      - soul sand: barely moves
+      - honey: sticks
+      - TNT: a bomb you light with flint and steel, fire or an explosion
+      - magma: burns whatever it touches
+    - Shears take the block back out.
+    - An empty bucket scoops up a large cube, block and name included, and you can let it out again anywhere.
+    - Beating an empty large cube splits it into two small ones. Small cubes grow on their own over 20 minutes, and each piece of sulfur you feed one takes 5 minutes off.
+    - Looking at a cube shows what it's holding and how it will move.
+  - Protocol 46: players need v57 to join a v57 server.
 - **v56 Amberglade (the dappled forest, poplar wood, better shadows and safer teleports):**
   - Amberglade, a new autumn forest biome based on the Dappled Forest. It replaces part of the ordinary and birch forests, in newly explored terrain only. Existing chunks are untouched.
   - Tall poplar trees with orange, yellow or red canopies, a few birches, and fallen poplar logs with stumps.

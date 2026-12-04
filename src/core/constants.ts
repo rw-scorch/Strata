@@ -1,15 +1,17 @@
 export const GAME_NAME = 'Strata';
-export const GAME_VERSION = '0.56.0';
-export const PROTOCOL_VERSION = 45;
+export const GAME_VERSION = '0.58.0';
+export const PROTOCOL_VERSION = 47;
 /** Oldest client protocol a server still accepts, so players on a cached page keep working after a deploy. */
-export const MIN_PROTOCOL_VERSION = 45;
+export const MIN_PROTOCOL_VERSION = 47;
 export const SAVE_VERSION = 2;
 
 export const CHUNK_SIZE = 16;
 export const CHUNK_SHIFT = 4;
-export const WORLD_HEIGHT = 160;
+export const WORLD_HEIGHT = 320;
+export const LEGACY_HEIGHT = 160;
 export const SEA_LEVEL = 56;
 export const CHUNK_VOLUME = CHUNK_SIZE * CHUNK_SIZE * WORLD_HEIGHT;
+export const LEGACY_VOLUME = CHUNK_SIZE * CHUNK_SIZE * LEGACY_HEIGHT;
 
 export const TICKS_PER_DAY = 24000;
 

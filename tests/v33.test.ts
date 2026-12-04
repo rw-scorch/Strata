@@ -151,7 +151,7 @@ describe('v34 wide block ids', () => {
     const rb = encodeRLE(b);
     expect(rb[0]).toBe(0);
     expect(Array.from(decodeRLE(rb))).toEqual(Array.from(b));
-    const legacy = Uint16Array.from([CHUNK_VOLUME, 0]);
+    const legacy = Uint16Array.from([40000, 0, CHUNK_VOLUME - 40000, 0]);
     expect(decodeRLE(legacy).every((v) => v === 0)).toBe(true);
   });
 });

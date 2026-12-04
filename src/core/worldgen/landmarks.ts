@@ -1,4 +1,5 @@
-import { SEA_LEVEL, WORLD_HEIGHT, CHUNK_SIZE } from '../constants';
+import { SEA_LEVEL, CHUNK_SIZE } from '../constants';
+import { GH } from './genLevel';
 import { B, CB, NB, BLOCKS, SHAPE_MATS, FACING_DIRS, FENCE_BASE, STAIRS2, SLAB_TOP, STAIRS_UP, makeBlock, bid, sp, shapeBlock, terracottaId, woolId, trapdoorMeta, isWaterLike, isDoorBlock, isGate, LANTERN_HANGING, CAMPFIRE_LIT, SPECIES } from '../blocks';
 import { I, toolId, armorId } from '../items';
 import { Rng, hash2, mix32 } from '../rng';
@@ -148,7 +149,7 @@ export function planLandmark(kind: LandmarkKind, secret: number, rx: number, rz:
       break;
     }
   }
-  if (y < 4 || y > WORLD_HEIGHT - sp0.up - 2) return null;
+  if (y < 4 || y > GH.top - sp0.up - 2) return null;
   if (kind !== 'dungeon' && kind !== 'mineshaft' && blocked(x, z, kind === 'pillager_outpost' ? 160 : sp0.ext + 8)) return null;
   const e = sp0.ext;
   return { kind, id: `${kind}:${rx},${rz}`, x, y, z, rot: kind === 'mineshaft' ? 0 : rot, seed, variant, wet, subs, biome: b, bounds: { x0: x - e, y0: y - sp0.down, z0: z - e, x1: x + e, y1: y + sp0.up, z1: z + e } };
@@ -199,7 +200,7 @@ class Build {
   private k(u: number, Y: number, w: number): number { return ((u - this.ou + 512) * 1024 + (w - this.ow + 512)) * 512 + Y; }
   set(u: number, y: number, w: number, v: number): void {
     const Y = this.p.y + y;
-    if (Y < 1 || Y >= WORLD_HEIGHT - 1) return;
+    if (Y < 1 || Y >= GH.top - 1) return;
     this.m.set(this.k(u, Y, w), v);
   }
   get(u: number, y: number, w: number): number | undefined { return this.m.get(this.k(u, this.p.y + y, w)); }

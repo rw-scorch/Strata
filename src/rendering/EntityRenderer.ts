@@ -427,26 +427,164 @@ export class EntityRenderer {
     return { obj: b.obj, parts: b.parts, mats, spec, rig: b.rig };
   }
 
+  private cubeTex = new Map<string, THREE.Texture>();
+
+  private cubeTexture(key: string): THREE.Texture {
+    const pack = this.atlas.entityTextures.get(key);
+    if (pack) return pack;
+    let t = this.cubeTex.get(key);
+    if (t) return t;
+    const big = !key.endsWith('_small'), inner = key.includes('inner'), W = big ? 128 : 64;
+    const s = inner ? (big ? 16 : 8) : (big ? 18 : 10), v0 = inner ? (big ? 36 : 20) : 0;
+    const cv = document.createElement('canvas');
+    cv.width = W; cv.height = W;
+    const g = cv.getContext('2d')!;
+    const faces: [number, number, number, number][] = [[s, v0, s, s], [2 * s, v0, s, s], [0, v0 + s, s, s], [s, v0 + s, s, s], [2 * s, v0 + s, s, s], [3 * s, v0 + s, s, s]];
+    let seed = s * 31 + (inner ? 7 : 3);
+    const rnd = () => { seed = (seed * 1103515245 + 12345) & 0x7fffffff; return seed / 0x7fffffff; };
+    for (const [fx, fy, fw, fh] of faces) for (let y = 0; y < fh; y++) for (let x = 0; x < fw; x++) {
+      const edge = x === 0 || y === 0 || x === fw - 1 || y === fh - 1;
+      if (inner) { const k = 0.82 + rnd() * 0.3; g.fillStyle = `rgb(${Math.round(222 * k)},${Math.round(196 * k)},${Math.round(70 * k)})`; }
+      else { const a = edge ? 0.75 : 0.18 + rnd() * 0.12; g.fillStyle = edge ? `rgba(250,232,150,${a})` : `rgba(255,245,190,${a})`; }
+      g.fillRect(fx + x, fy + y, 1, 1);
+    }
+    if (!inner) {
+      const [fx, fy, fw] = faces[3], e = big ? 3 : 2;
+      g.fillStyle = 'rgba(40,32,20,1)';
+      g.fillRect(fx + Math.round(fw * 0.22), fy + Math.round(fw * 0.32), e, e);
+      g.fillRect(fx + fw - Math.round(fw * 0.22) - e, fy + Math.round(fw * 0.32), e, e);
+      g.fillRect(fx + Math.round(fw / 2) - 1, fy + Math.round(fw * 0.62), 2, 1);
+    }
+    t = new THREE.CanvasTexture(cv);
+    t.magFilter = THREE.NearestFilter; t.minFilter = THREE.NearestFilter; t.generateMipmaps = false; t.flipY = false; t.colorSpace = THREE.NoColorSpace;
+    this.cubeTex.set(key, t);
+    return t;
+  }
+
+  private breezeTexture(key: 'breeze' | 'breeze_wind' | 'breeze_eyes'): THREE.Texture | null {
+    const pack = this.atlas.entityTextures.get(key);
+    if (pack) return pack;
+    if (key === 'breeze_eyes') return null;
+    let t = this.cubeTex.get(key);
+    if (t) return t;
+    const W = key === 'breeze' ? 32 : 128;
+    const cv = document.createElement('canvas');
+    cv.width = W; cv.height = W;
+    const g = cv.getContext('2d')!;
+    let seed = W * 17 + 5;
+    const rnd = () => { seed = (seed * 1103515245 + 12345) & 0x7fffffff; return seed / 0x7fffffff; };
+    if (key === 'breeze') {
+      for (let y = 0; y < 16; y++) for (let x = 0; x < 32; x++) {
+        if (y < 8 && (x < 8 || x >= 24)) continue;
+        const k = 0.8 + rnd() * 0.25, top = y < 8;
+        g.fillStyle = `rgb(${Math.round((top ? 168 : 150) * k)},${Math.round((top ? 178 : 160) * k)},${Math.round(224 * k)})`;
+        g.fillRect(x, y, 1, 1);
+      }
+      g.fillStyle = 'rgb(84,92,150)';
+      g.fillRect(8, 13, 8, 3);
+      g.fillStyle = 'rgb(255,226,120)';
+      g.fillRect(10, 11, 2, 1); g.fillRect(13, 11, 2, 1);
+      for (let y = 17; y < 27; y++) for (let x = 0; x < 8; x++) {
+        if (y < 19 && (x < 2 || x >= 6)) continue;
+        const k = 0.75 + rnd() * 0.3;
+        g.fillStyle = `rgb(${Math.round(196 * k)},${Math.round(206 * k)},${Math.round(250 * k)})`;
+        g.fillRect(x, y, 1, 1);
+      }
+    } else {
+      for (const [v0, h] of [[18, 6], [40, 6], [62, 5]] as const) for (let y = v0; y < v0 + h; y++) for (let x = 0; x < W; x++) {
+        if (rnd() < 0.35) continue;
+        g.fillStyle = `rgba(${215 + Math.round(rnd() * 40)},${225 + Math.round(rnd() * 30)},255,${0.25 + rnd() * 0.35})`;
+        g.fillRect(x, y, 1 + Math.floor(rnd() * 3), 1);
+      }
+    }
+    t = new THREE.CanvasTexture(cv);
+    t.magFilter = THREE.NearestFilter; t.minFilter = THREE.NearestFilter; t.generateMipmaps = false; t.flipY = false; t.colorSpace = THREE.NoColorSpace;
+    this.cubeTex.set(key, t);
+    return t;
+  }
+
+  private breeze(): Built {
+    const obj = new THREE.Group();
+    const mats: THREE.ShaderMaterial[] = [];
+    const parts = new Map<string, THREE.Object3D>();
+    const base = { main: 'magmacube' as const, height: 1.77, modelH: 28.32, rig: 'magma' as const };
+    const rodAt = (i: number) => { const a = (i / 3) * Math.PI * 2; return { n: `rod${i}`, parent: 'rods', pivot: [Math.sin(a) * 5.5, 0, Math.cos(a) * 5.5] as [number, number, number], rot: [0.25, a, 0] as [number, number, number], cubes: [{ o: [-1, -4, -1] as [number, number, number], s: [2, 8, 2] as [number, number, number], uv: [0, 17] as [number, number] }] }; };
+    const bodySpec: VanillaSpec = { ...base, key: 'breeze_body', texW: 32, texH: 32, parts: [
+      { n: 'bhead', pivot: [0, 0, 0], cubes: [{ o: [-4, -4, -4], s: [8, 8, 8], uv: [0, 0] }] },
+      { n: 'rods', pivot: [0, 6, 0], cubes: [] }, rodAt(0), rodAt(1), rodAt(2),
+    ] };
+    const windSpec: VanillaSpec = { ...base, key: 'breeze_wind', texW: 128, texH: 128, parts: [
+      { n: 'wind', pivot: [0, 0, 0], cubes: [{ o: [-7, 7, -7], s: [14, 6, 14], uv: [0, 4] }, { o: [-5, 13, -5], s: [10, 6, 10], uv: [0, 30] }, { o: [-3, 19, -3], s: [6, 5, 6], uv: [0, 56] }] },
+    ] };
+    const bm = this.material(this.breezeTexture('breeze'));
+    mats.push(bm);
+    const eyesTex = this.breezeTexture('breeze_eyes');
+    let em: THREE.ShaderMaterial | null = null;
+    if (eyesTex) { em = this.material(eyesTex, true); em.uniforms.uBlend.value = 1; em.transparent = true; em.depthWrite = false; mats.push(em); }
+    const body = buildVanilla(bodySpec, bm, null, null);
+    obj.add(body.obj);
+    if (em) { const eyes = buildVanilla({ ...bodySpec, parts: bodySpec.parts.slice(0, 1).map((p) => ({ ...p, n: 'eyes', cubes: p.cubes.map((c) => ({ ...c, inf: 0.02 })) })) }, em, null, null); eyes.obj.renderOrder = 3; obj.add(eyes.obj); parts.set('eyes', eyes.parts.get('eyes')!); }
+    const wm = this.material(this.breezeTexture('breeze_wind'));
+    wm.uniforms.uBlend.value = 1; wm.transparent = true; wm.depthWrite = false; wm.side = THREE.DoubleSide;
+    mats.push(wm);
+    const wind = buildVanilla(windSpec, wm, null, null);
+    wind.obj.renderOrder = 2;
+    wind.obj.traverse((o) => { o.renderOrder = 2; });
+    obj.add(wind.obj);
+    for (const [k, o] of body.parts) parts.set(k, o);
+    parts.set('wind', wind.parts.get('wind')!);
+    return { obj, parts, mats };
+  }
+
+  private sulfurCube(big: boolean, held: number): Built {
+    const obj = new THREE.Group();
+    const mats: THREE.ShaderMaterial[] = [];
+    const suffix = big ? '' : '_small', W = big ? 128 : 64;
+    const outerSpec: VanillaSpec = { key: `sulfur_outer${suffix}`, main: 'magmacube', texW: W, texH: W, height: 1, modelH: 16, rig: 'magma', parts: [{ n: 'outer', pivot: [0, 0, 0], cubes: [big ? { o: [-9, 6, -9], s: [18, 18, 18], uv: [0, 0] } : { o: [-5, 14, -5], s: [10, 10, 10], uv: [0, 0] }] }] };
+    const innerSpec: VanillaSpec = { key: `sulfur_inner${suffix}`, main: 'magmacube', texW: W, texH: W, height: 1, modelH: 16, rig: 'magma', parts: [{ n: 'inner', pivot: [0, 0, 0], cubes: [big ? { o: [-8, 7, -8], s: [16, 16, 16], uv: [0, 36] } : { o: [-4, 15, -4], s: [8, 8, 8], uv: [0, 20] }] }] };
+    if (held && getItem(held)) {
+      const m = this.itemModel(held);
+      m.obj.scale.setScalar(0.86 / 0.26);
+      m.obj.position.y = 0.5625;
+      obj.add(m.obj);
+      mats.push(...m.mats);
+    } else {
+      const im = this.material(this.cubeTexture(`sulfur_cube_inner${suffix}`));
+      mats.push(im);
+      obj.add(buildVanilla(innerSpec, im, null, null).obj);
+    }
+    const om = this.material(this.cubeTexture(`sulfur_cube_outer${suffix}`));
+    om.uniforms.uBlend.value = 1;
+    om.transparent = true;
+    om.depthWrite = false;
+    mats.push(om);
+    const outer = buildVanilla(outerSpec, om, null, null).obj;
+    outer.renderOrder = 2;
+    outer.traverse((o) => { o.renderOrder = 2; });
+    obj.add(outer);
+    return { obj, parts: new Map(), mats };
+  }
+
   private material(map: THREE.Texture | null = null, emissive = false): THREE.ShaderMaterial {
     const m = new THREE.ShaderMaterial({
       uniforms: {
         uFogColor: this.u.uFogColor, uFogNear: this.u.uFogNear, uFogFar: this.u.uFogFar, uLight: { value: 1 }, uHurt: { value: 0 }, uWhite: { value: 0 },
-        uMap: { value: map }, uUseMap: { value: map ? 1 : 0 }, uEmissive: { value: emissive ? 1 : 0 }, uOpacity: { value: 1 }, uGlint: { value: 0 }, uTime: this.u.uTime,
+        uMap: { value: map }, uUseMap: { value: map ? 1 : 0 }, uEmissive: { value: emissive ? 1 : 0 }, uOpacity: { value: 1 }, uGlint: { value: 0 }, uTime: this.u.uTime, uBlend: { value: 0 },
       },
       vertexShader: `attribute vec3 color; varying vec3 vColor; varying vec2 vUv; varying float vFog; varying float vShade;
         void main(){ vColor = color; vUv = uv; vec3 n = normalize(mat3(modelMatrix) * normal);
         vShade = 0.6 + 0.4 * max(n.y, 0.0) + 0.15 * abs(n.z) - 0.12 * max(-n.y, 0.0);
         vec4 mv = modelViewMatrix * vec4(position, 1.0); vFog = length(mv.xyz); gl_Position = projectionMatrix * mv; }`,
       fragmentShader: `uniform vec3 uFogColor; uniform float uFogNear; uniform float uFogFar; uniform float uLight; uniform float uHurt; uniform float uWhite;
-        uniform sampler2D uMap; uniform float uUseMap; uniform float uEmissive; uniform float uOpacity; uniform float uGlint; uniform float uTime;
+        uniform sampler2D uMap; uniform float uUseMap; uniform float uEmissive; uniform float uOpacity; uniform float uGlint; uniform float uTime; uniform float uBlend;
         varying vec3 vColor; varying vec2 vUv; varying float vFog; varying float vShade;
         void main(){ vec4 base = vec4(vColor, 1.0);
-          if (uUseMap > 0.5) { vec4 t = texture2D(uMap, vUv); if (t.a < 0.5) discard; base.rgb *= t.rgb; }
+          if (uUseMap > 0.5) { vec4 t = texture2D(uMap, vUv); if (t.a < mix(0.5, 0.02, uBlend)) discard; base.rgb *= t.rgb; base.a = t.a; }
           float l = mix(uLight * vShade, 1.6, uEmissive);
           vec3 c = mix(base.rgb * l, vec3(1.0, 0.12, 0.08), uHurt * 0.55);
           c = mix(c, vec3(1.0), uWhite);
           if (uGlint > 0.5) { float w = fract((vUv.x + vUv.y) * 6.0 - uTime * 0.6); c += vec3(0.42, 0.2, 0.75) * (0.25 + 0.55 * smoothstep(0.0, 0.25, w) * (1.0 - smoothstep(0.25, 0.6, w))); }
-          gl_FragColor = vec4(mix(c, uFogColor, smoothstep(uFogNear, uFogFar, vFog)), uOpacity); }`,
+          gl_FragColor = vec4(mix(c, uFogColor, smoothstep(uFogNear, uFogFar, vFog)), uOpacity * mix(1.0, base.a, uBlend)); }`,
       side: map ? THREE.DoubleSide : THREE.FrontSide,
       transparent: false,
     });
@@ -919,6 +1057,10 @@ export class EntityRenderer {
       this.removeNow(id);
       v = undefined;
     }
+    if (v && kind === 'mob' && MOB_BY_CODE[type]?.type === 'sulfur_cube' && ((v.extra >> 8) !== (extra >> 8) || ((v.flags >> 13) & 1) !== ((flags >> 13) & 1))) {
+      this.removeNow(id);
+      v = undefined;
+    }
     if (v && kind === 'frame' && (v.extra !== extra || v.flags !== flags)) {
       this.removeNow(id);
       v = undefined;
@@ -936,6 +1078,10 @@ export class EntityRenderer {
           const n = Number(id.replace(/\D/g, '')) || 0;
           const ap = def.type === 'quartermaster' ? { skin: 3, hair: 5, shirt: 7, pants: 2 } : { skin: n % 6, hair: n % 8, shirt: (n * 3) % 12, pants: (n * 5) % 12 };
           built = this.vanilla('player', def.type === 'quartermaster' ? 7 : n) ?? this.build(playerParts(ap));
+        } else if (def.type === 'breeze') {
+          built = this.breeze();
+        } else if (def.type === 'sulfur_cube') {
+          built = this.sulfurCube(((flags >> 13) & 1) === 1, extra >> 8);
         } else if (def.type === 'villager') {
           const pb = (flags >> 9) & 15, prof = Math.max(0, pb - 1);
           built = this.vanilla('villager', 0, pb ? `villager_${PROFESSIONS[prof] ?? 'farmer'}` : 'villager_none') ?? this.build(villagerParts(pb ? prof : -1));
@@ -972,6 +1118,7 @@ export class EntityRenderer {
           built = vb ?? this.build(MOB_PARTS[def.type] ?? MOB_PARTS.woolhorn!);
         }
         hw = def.hw; h = def.h;
+        if (def.type === 'sulfur_cube' && !((flags >> 13) & 1)) { hw = 0.31; h = 0.62; }
       } else if (kind === 'player') {
         const ap = opts?.appearance ?? { skin: 0, hair: 0, shirt: 0, pants: 0 };
         built = (opts?.skin ? this.vanilla('player', ap.skin, undefined, opts.skin) : null) ?? this.vanilla('player', ap.skin) ?? this.build(playerParts(ap));
@@ -1244,6 +1391,9 @@ export class EntityRenderer {
         v.obj.rotation.y += dt * 1.6;
       } else if (v.kind === 'frame') {
         v.obj.rotation.set(0, 0, 0);
+      } else if (v.kind === 'arrow' && v.type === I.WIND_CHARGE) {
+        v.obj.rotation.set(v.age * 0.4, v.age * 0.7, 0);
+        if (this.particles && Math.random() < dt * 30) this.particles.puff(v.x, v.y, v.z, 0.88, 0.92, 1, 1, 0.4, 0, 0.1, 0.3);
       } else if (v.kind === 'arrow' && v.type > 0) {
         v.obj.rotation.set(0, v.age * 0.25, 0);
       } else if (v.kind === 'arrow') {
@@ -1267,6 +1417,21 @@ export class EntityRenderer {
             const target = (v.flags & 4096) ? 0.8 : 0;
             v.squish = (v.squish ?? 0) + (target - (v.squish ?? 0)) * Math.min(1, dt * 10);
             if (!v.rig) v.obj.scale.y = n * (1 + (v.squish ?? 0) * 0.3);
+          } else if (mt === 'sulfur_cube') {
+            const held = v.extra >> 8;
+            const target = !held && (v.flags & 4096) ? 0.8 : 0;
+            v.squish = (v.squish ?? 0) + (target - (v.squish ?? 0)) * Math.min(1, dt * 10);
+            v.obj.scale.set(1 - (v.squish ?? 0) * 0.12, 1 + (v.squish ?? 0) * 0.28, 1 - (v.squish ?? 0) * 0.12);
+            for (const m of v.mats) if (m.uniforms.uWhite) m.uniforms.uWhite.value = v.flags & 64 ? 0.65 : 0;
+          } else if (mt === 'breeze') {
+            const air = (v.flags & 8) !== 0, charging = (v.flags & 2) !== 0;
+            const w = v.parts.get('wind'), r = v.parts.get('rods'), hd = v.parts.get('bhead'), ey = v.parts.get('eyes');
+            if (w) { w.rotation.y += dt * (air ? 14 : 9); w.scale.setScalar(1 + Math.sin(v.age * 0.4) * 0.04); }
+            if (r) { r.rotation.y -= dt * (charging ? 9 : 3); r.position.y = 6 + Math.sin(v.age * 0.15) * 1.2; }
+            const bob = Math.sin(v.age * 0.12) * 0.6 - (charging ? 1.2 : 0);
+            if (hd) hd.position.y = bob;
+            if (ey) ey.position.y = bob;
+            if (!air && Math.random() < dt * 6 && this.particles) this.particles.puff(v.x + (Math.random() - 0.5) * 0.6, v.y + 0.05, v.z + (Math.random() - 0.5) * 0.6, 0.85, 0.9, 1, 1, 0.8, -0.2, 0.12, 0.5);
           } else if (mt === 'wailer' || mt === 'lavastrider') {
             const alt = mt === 'wailer' ? ((v.flags & 4) ? 'ghast_shooting' : 'ghast') : ((v.flags & 32) ? 'strider_cold' : 'strider') + ((v.flags & 64) && this.atlas.entityTextures.has('strider_saddled') ? '_saddled' : '');
             const tex = this.atlas.entityTextures.get(alt);

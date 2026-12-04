@@ -3,7 +3,7 @@ import { getItem, maxStack, fuelSeconds } from './items';
 import { CB, isShulker, shulkerId, COLORS } from './blocks';
 import { findRecipe, findSmelt, ingredientMatches, Recipe, RecipeBook, BASE_BOOK, Ingredient } from './crafting';
 
-export interface ItemStack { id: number; count: number; dmg?: number; ld?: number; en?: Record<string, number>; rc?: number; nm?: string; box?: (ItemStack | null)[]; lt?: number[]; fl?: number; wt?: number; }
+export interface ItemStack { id: number; count: number; dmg?: number; ld?: number; en?: Record<string, number>; rc?: number; nm?: string; box?: (ItemStack | null)[]; lt?: number[]; fl?: number; wt?: number; cb?: number; }
 
 export const INV_SIZE = 36;
 export const CHEST_SIZE = 27;
@@ -108,6 +108,7 @@ export function validStack(s: unknown): s is ItemStack {
     && (o.box === undefined || validBox(o.box))
     && (o.fl === undefined || (Number.isInteger(o.fl) && o.fl >= 1 && o.fl <= 3))
     && (o.wt === undefined || (Number.isInteger(o.wt) && o.wt >= 0 && o.wt <= 27))
+    && (o.cb === undefined || (Number.isInteger(o.cb) && o.cb >= 0 && o.cb < 4096))
     && (o.lt === undefined || (Array.isArray(o.lt) && o.lt.length === 3 && o.lt.every((n: unknown) => typeof n === 'number' && Number.isInteger(n) && Math.abs(n) < 1e7)));
 }
 
