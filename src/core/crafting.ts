@@ -1,4 +1,4 @@
-import { XB, XV, SB, B, BLOCKS, COLORS, DyeColor, woolId, terracottaId, powderId, stainedGlassId, SHAPE_MATS, slabItem, stairsItem, TRAPDOOR_WOODS, CB, NB, WOODS, WALL_MATS, FENCE_BASE, GATE_BASE, WALL_BASE, GLASS_PANE, STAINED_PANE_BASE, WOOD_KINDS, STRIPPED_LOG_BASE, WOOD_BASE, STRIPPED_WOOD_BASE, DEEPSLATE_ORE_BASE, STARSHARD_BLOCK, shulkerId, PB, SU, wallId } from './blocks';
+import { XB, XV, SB, B, BLOCKS, COLORS, DyeColor, woolId, terracottaId, powderId, stainedGlassId, SHAPE_MATS, slabItem, stairsItem, TRAPDOOR_WOODS, CB, NB, WOODS, WALL_MATS, FENCE_BASE, GATE_BASE, WALL_BASE, GLASS_PANE, STAINED_PANE_BASE, WOOD_KINDS, STRIPPED_LOG_BASE, WOOD_BASE, STRIPPED_WOOD_BASE, DEEPSLATE_ORE_BASE, STARSHARD_BLOCK, shulkerId, PB, SU, wallId, carpetId } from './blocks';
 import { I, toolId, armorId, dyeId, SPEAR_MATS, getItem } from './items';
 import type { ItemStack } from './inventory';
 
@@ -70,6 +70,7 @@ shaped('door', 'basics', I.DOOR, 3, ['PP', 'PP', 'PP'], { P: 'planks' });
 [B.OAK_PLANKS, B.SPRUCE_PLANKS, B.BIRCH_PLANKS, B.JUNGLE_PLANKS, SB.ACACIA_PLANKS, SB.DARK_OAK_PLANKS, SB.CHERRY_PLANKS, SB.MANGROVE_PLANKS].forEach((pl, i) => shaped(`${TRAPDOOR_WOODS[i]}_trapdoor`, 'basics', SB.OAK_TRAPDOOR + i, 2, ['PPP', 'PPP'], { P: pl }));
 shaped('iron_trapdoor', 'basics', SB.IRON_TRAPDOOR, 1, ['II', 'II'], { I: I.IRON_INGOT });
 shaped('moss_carpet', 'decor', CB.MOSS_CARPET, 3, ['MM'], { M: CB.MOSS_BLOCK });
+for (const c of COLORS) shaped(`${c}_carpet`, 'decor', carpetId(c), 3, ['WW'], { W: woolId(c) });
 shaped('bucket', 'basics', I.BUCKET, 1, ['I I', ' I '], { I: I.IRON_INGOT });
 shaped('bread', 'food', I.BREAD, 1, ['WWW'], { W: I.WHEAT });
 shaped('paper', 'basics', I.PAPER, 3, ['SSS'], { S: B.SUGAR_CANE });

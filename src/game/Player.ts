@@ -1,4 +1,4 @@
-import { NETHER_EDGE } from '../core/dimension';
+import { NETHER_EDGE, borderBox } from '../core/dimension';
 import { Body, moveStep, sampleMedium, boxCollides, BlockReader, Medium, bubbleColumn, bubbleSurface, slipperiness } from '../core/physics';
 import { getBlock, blockId, B, isSoulSand, X, XV } from '../core/blocks';
 import { MF } from '../core/sim/WorldSim';
@@ -60,6 +60,8 @@ export class LocalPlayer {
   private jumpWas = false;
   depthStrider = 0;
   flow: ((x: number, y: number, z: number) => [number, number] | null) | null = null;
+  border = 0;
+  borderHit = false;
 
   get x(): number { return this.prev.x + (this.body.x - this.prev.x) * this.alpha; }
   get y(): number { return this.prev.y + (this.body.y - this.prev.y) * this.alpha; }
@@ -350,7 +352,15 @@ export class LocalPlayer {
       if (dz !== b.vz) b.vz = dz;
     }
     if (this.medium.web && !this.flying) { dx *= 0.25; dy *= 0.05; dz *= 0.25; b.vx = 0; b.vy = 0; b.vz = 0; }
+    const box = this.border > 0 ? borderBox(b.x, this.border) : null;
+    const wasIn = !!box && b.x >= box.x0 && b.x <= box.x1 && b.z >= box.z0 && b.z <= box.z1;
     moveStep(b, dx, dy, dz, world, this.flying || this.medium.water ? STEP_HEIGHT : b.onGround ? STEP_HEIGHT : 0);
+    if (box && wasIn) {
+      const lo = (v: number, m: number) => v < m + HW;
+      const hi = (v: number, m: number) => v > m - HW;
+      if (lo(b.x, box.x0) || hi(b.x, box.x1)) { b.x = Math.min(box.x1 - HW, Math.max(box.x0 + HW, b.x)); b.vx = 0; this.borderHit = true; }
+      if (lo(b.z, box.z0) || hi(b.z, box.z1)) { b.z = Math.min(box.z1 - HW, Math.max(box.z0 + HW, b.z)); b.vz = 0; this.borderHit = true; }
+    }
   }
 
   private shouldAutoJump(world: BlockReader, strafe: number, forward: number): boolean {

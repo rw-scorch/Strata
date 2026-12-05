@@ -785,6 +785,11 @@ def(SU.CHISELED_CINNABAR, 'chiseled_cinnabar', 'Chiseled Cinnabar', 'A carved ci
 def(SU.SULFUR_SPIKE, 'sulfur_spike', 'Sulfur Spike', 'Yellow spikes that hang from sulfur cave roofs and rise from their floors. Landing on one hurts.', { faces: ALL('sulfur_spike_up_tip'), render: 'cave', solid: true, opaque: false, lightFilter: 0, hardness: 1.5, tool: 'pickaxe', sound: 'stone', category: 'nature' });
 for (let i = 25; i < WALL_MATS.length; i++) defWall(i);
 export const EMERALD_ORE = 1274, DEEPSLATE_EMERALD_ORE = 1275;
+export const CARPET_BASE = 1276, DIRT_PATH = 1292;
+export function carpetId(c: DyeColor): number { return CARPET_BASE + COLORS.indexOf(c); }
+export function isCarpet(id: number): boolean { return id >= CARPET_BASE && id < CARPET_BASE + 16; }
+COLORS.forEach((c) => def(carpetId(c), `${c}_carpet`, `${COLOR_NAMES[c]} Carpet`, 'A thin layer of wool for floors.', { faces: ALL(`${c}_wool`), render: 'boxes', solid: false, opaque: false, lightFilter: 0, hardness: 0.1, sound: 'cloth', needsSupport: 'solid', category: 'building' }));
+def(DIRT_PATH, 'dirt_path', 'Dirt Path', 'Packed earth worn smooth by feet and wheels. Use a shovel on grass to make it.', { faces: { px: 'dirt_path_side', nx: 'dirt_path_side', pz: 'dirt_path_side', nz: 'dirt_path_side', py: 'dirt_path_top', ny: 'dirt' }, render: 'boxes', opaque: false, lightFilter: 0, hardness: 0.65, tool: 'shovel', sound: 'gravel', drops: [{ item: B.DIRT }], category: 'nature' });
 def(EMERALD_ORE, 'emerald_ore', 'Emerald Ore', 'Green crystal veined through mountain stone. It only forms in high country.', { faces: ALL('emerald_ore'), hardness: 3, tool: 'pickaxe', tier: 3, drops: [{ item: 295 }], xp: [3, 7], category: 'ore' });
 def(DEEPSLATE_EMERALD_ORE, 'deepslate_emerald_ore', 'Deepslate Emerald Ore', 'Emerald caught in deepslate, very rare this far down.', { faces: ALL('deepslate_emerald_ore'), hardness: 4.5, tool: 'pickaxe', tier: 3, drops: [{ item: 295 }], xp: [3, 7], category: 'ore' });
 export function isSpike(id: number): boolean { return id === 1039 || id === SU.SULFUR_SPIKE; }
@@ -1016,6 +1021,7 @@ export const CUSTOM_BOX = new Uint8Array(ID_LIMIT);
 export function customBoxes(v: number): Box[] {
   const id = bid(v);
   if (id === B.ENCHANTING_TABLE) return [[0, 0, 0, 1, 0.75, 1]];
+  if (isCarpet(id)) return [[0, 0, 0, 1, 1 / 16, 1]];
   const p = (x0: number, y0: number, z0: number, x1: number, y1: number, z1: number): Box => [x0 / 16, y0 / 16, z0 / 16, x1 / 16, y1 / 16, z1 / 16];
   switch (id) {
     case B.COMPOSTER: return [p(0, 0, 0, 16, 2, 16), p(0, 2, 0, 2, 16, 16), p(14, 2, 0, 16, 16, 16), p(2, 2, 0, 14, 16, 2), p(2, 2, 14, 14, 16, 16), ...(((v >>> 8) & 15) > 0 ? [p(2, 2, 2, 14, 2 + Math.min(8, (v >>> 8) & 15) * 1.6, 14)] : [])];
@@ -1031,6 +1037,7 @@ export function customBoxes(v: number): Box[] {
     case CB.RESPAWN_ANCHOR: return [p(0, 0, 0, 16, 16, 16)];
     case B.CAKE: { const b = Math.min(6, (v >>> 8) & 7); return [p(1 + b * 2, 0, 1, 15, 8, 15)]; }
     case CB.MOSS_CARPET: return [p(0, 0, 0, 16, 1, 16)];
+    case DIRT_PATH: return [p(0, 0, 0, 16, 15, 16)];
     case CB.SCULK_SENSOR: case CB.SCULK_SHRIEKER: return [p(0, 0, 0, 16, 8, 16)];
     case CB.BIG_DRIPLEAF: return ((v >>> 8) & 15) >> DL_TILT_SHIFT >= 2 ? [] : [p(0, 11, 0, 16, 15, 16)];
     case CB.END_ROD: return [p(6, 0, 6, 10, 1, 10), p(7, 1, 7, 9, 16, 9)];
@@ -1138,7 +1145,7 @@ export function selectionBox(v: number): [number, number, number, number, number
   }
 }
 
-for (const id of [B.ENCHANTING_TABLE, B.ANVIL, B.COMPOSTER, B.LECTERN, B.BREWING_STAND, B.STONECUTTER, B.CAULDRON, B.GRINDSTONE, B.BELL, B.LANTERN, B.CAKE, CB.MOSS_CARPET, CB.SCULK_SENSOR, CB.SCULK_SHRIEKER, CB.BIG_DRIPLEAF, CB.POINTED_DRIPSTONE, CB.END_ROD, CB.CHORUS_PLANT, CB.CHORUS_FLOWER, CB.END_PORTAL_FRAME, CB.END_PORTAL, CB.DRAGON_EGG, CB.DRAGON_HEAD, CB.SOUL_LANTERN, CB.CAMPFIRE, CB.SOUL_CAMPFIRE, CB.RESPAWN_ANCHOR, NB.ENDER_CHEST, CHAIN, 1267]) CUSTOM_BOX[id] = 1;
+for (const id of [B.ENCHANTING_TABLE, B.ANVIL, B.COMPOSTER, B.LECTERN, B.BREWING_STAND, B.STONECUTTER, B.CAULDRON, B.GRINDSTONE, B.BELL, B.LANTERN, B.CAKE, CB.MOSS_CARPET, CB.SCULK_SENSOR, CB.SCULK_SHRIEKER, CB.BIG_DRIPLEAF, CB.POINTED_DRIPSTONE, CB.END_ROD, CB.CHORUS_PLANT, CB.CHORUS_FLOWER, CB.END_PORTAL_FRAME, CB.END_PORTAL, CB.DRAGON_EGG, CB.DRAGON_HEAD, CB.SOUL_LANTERN, CB.CAMPFIRE, CB.SOUL_CAMPFIRE, CB.RESPAWN_ANCHOR, NB.ENDER_CHEST, CHAIN, 1267, DIRT_PATH, ...COLORS.map((c) => carpetId(c))]) CUSTOM_BOX[id] = 1;
 export const CROPS: Record<number, { max: number; tex: string; stages: number[] }> = {
   [B.WHEAT]: { max: 7, tex: 'wheat', stages: [0, 1, 2, 3, 4, 5, 6, 7] },
   [B.CARROTS]: { max: 7, tex: 'carrots', stages: [0, 0, 1, 1, 2, 2, 2, 3] },

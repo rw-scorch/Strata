@@ -12,6 +12,7 @@ import type { Settings } from '../storage/Settings';
 import { POS_SCALE, SECTIONS, Y_BIAS, facePair } from './Mesher';
 import { LodManager, LOD_SAMPLES, LOD_SPLIT } from './lod/LodManager';
 import { WaypointBeams } from './WaypointBeams';
+import { BorderWall } from './BorderWall';
 import type { ArenaKind } from '../core/labs/minigames/arena';
 import type { MeshResult } from './Mesher';
 import { Sky, computeSky, SkyState } from './Sky';
@@ -195,7 +196,7 @@ export class Renderer {
     this.crack = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), this.crackMat);
     this.crack.visible = false;
     this.crack.renderOrder = 9;
-    this.scene.add(this.outline, this.crack, this.beams.group);
+    this.scene.add(this.outline, this.crack, this.beams.group, this.borderWall.group);
     for (const o of [this.outline, this.crack, this.particles.points, this.explosions.points]) o.layers.set(2);
     this.weather.group.traverse((o) => o.layers.set(2));
     this.uniforms.uCloudMap.value = atlas.cloudTexture;
@@ -443,6 +444,9 @@ export class Renderer {
     }
   }
 
+  readonly borderWall = new BorderWall();
+  private borderT = 0;
+  setBorder(width: number): void { this.borderWall.width = width; }
   origin = new THREE.Vector3();
   private absView = new THREE.Matrix4();
   private rebase(): void {
@@ -735,6 +739,8 @@ export class Renderer {
     this.rebase();
     u.uWorldOrigin.value.set(this.origin.x, this.origin.z);
     this.explosions.origin.copy(this.origin); this.explosions.points.position.copy(this.origin); this.explosions.update(dt);
+    this.borderT += dt;
+    this.borderWall.update(this.camera.position.x, this.camera.position.z, this.borderT);
     if (this.lod) this.lod.material.uniforms.uOrigin.value.set(this.origin.x / 16, this.origin.z / 16);
     this.skyState = computeSky(env.time, env.rain, env.thunder);
     const st = this.skyState;

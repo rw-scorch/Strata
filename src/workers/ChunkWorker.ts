@@ -1,6 +1,7 @@
 import { EarthData } from '../core/earth/EarthData';
 import { browserLoaders } from '../core/earth/loaders';
 import type { EarthSpec } from '../core/earth/projection';
+import type { Era } from '../core/worldgen/era';
 import type { BlockArray } from '../core/chunk';
 import type { ArenaKind } from '../core/labs/minigames/arena';
 import { WorldGenerator } from '../core/worldgen/WorldGenerator';
@@ -11,7 +12,7 @@ let gen: WorldGenerator | null = null;
 let atlas: AtlasData | null = null;
 
 type InMsg =
-  | { t: 'init'; seed: number; arena?: ArenaKind | null; atlas: AtlasData; client?: boolean; climate?: number; studio?: boolean; secret?: number; realistic?: boolean; earth?: EarthSpec | null }
+  | { t: 'init'; seed: number; arena?: ArenaKind | null; atlas: AtlasData; client?: boolean; climate?: number; studio?: boolean; secret?: number; realistic?: boolean; earth?: EarthSpec | null; era?: Era }
   | { t: 'atlas'; atlas: AtlasData }
   | { t: 'gen'; id: number; cx: number; cz: number; level?: number; old?: Uint8Array | null }
   | { t: 'mesh'; id: number; cx: number; cz: number; chunks: (BlockArray | null)[]; smooth: boolean; opts?: { glass: boolean; grass: 'off' | 'fast' | 'fancy' }; lv?: number };
@@ -33,8 +34,8 @@ scope.onmessage = (e) => {
     booting = (async () => {
       const rf = m.realistic ? { realistic: true } : {};
       earth = m.earth ? await EarthData.load(m.earth, browserLoaders(), 40) : null;
-      const ef = earth ? { earth } : {};
-      gen = new WorldGenerator(m.seed, m.arena ?? null, m.client ? { secret: null, climate: m.climate, ...rf, ...ef } : m.climate === undefined && !m.studio && m.secret === undefined && !m.realistic && !earth ? undefined : { climate: m.climate, studio: m.studio, ...rf, ...ef, ...(m.secret === undefined ? {} : { secret: m.secret }) });
+      const ef = { ...(earth ? { earth } : {}), ...(m.era ? { era: m.era } : {}) };
+      gen = new WorldGenerator(m.seed, m.arena ?? null, m.client ? { secret: null, climate: m.climate, ...rf, ...ef } : m.climate === undefined && !m.studio && m.secret === undefined && !m.realistic && !earth && !m.era ? undefined : { climate: m.climate, studio: m.studio, ...rf, ...ef, ...(m.secret === undefined ? {} : { secret: m.secret }) });
     })();
     booting.catch((err) => scope.postMessage({ t: 'error', id: -1, message: String((err as Error)?.message ?? err) }));
     return;

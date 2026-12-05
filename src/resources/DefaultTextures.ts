@@ -479,6 +479,8 @@ const TEX: Record<string, () => Px> = {
   mycelium_top: () => speckle(noise('myc', hex(0x6f6265), 0.1), 'myc', [hex(0x8a7d84), hex(0x5c5052), hex(0x9a8c96)], 60),
   mycelium_side: () => { const p = TEX.dirt(); for (let x = 0; x < 16; x++) for (let y = 0; y < 3 + ((x * 5) % 3); y++) p.set(x, y, (x + y) % 3 ? hex(0x6f6265) : hex(0x8a7d84)); return p; },
   red_sand: () => speckle(noise('rsand', hex(0xbe6621), 0.06), 'rsand', [hex(0xa85818), hex(0xd27a35)], 30),
+  dirt_path_top: () => speckle(noise('dpath', hex(0x947a4a), 0.08), 'dpath', [hex(0x7e6740), hex(0xa88d5a), hex(0x6f5a38)], 34),
+  dirt_path_side: () => { const p = speckle(noise('dpside', hex(0x7a5536), 0.1), 'dpside', [hex(0x5e4027), hex(0x8f6845)], 22); for (let x = 0; x < 16; x++) { p.set(x, 0, hex(0x947a4a)); p.set(x, 1, hex(0x947a4a)); if ((x * 7) % 5 < 2) p.set(x, 2, hex(0x8a7046)); } return p; },
   coarse_dirt: () => speckle(noise('cdirt', hex(0x77553a), 0.12), 'cdirt', [hex(0x5a3f2a), hex(0x8f8f8f), hex(0x6b6b6b), hex(0x9a7a5a)], 40),
   podzol_top: () => speckle(noise('podz', hex(0x5b3e1d), 0.12), 'podz', [hex(0x7a5a2a), hex(0x3f2a12), hex(0x6a4f22)], 44),
   podzol_side: () => { const p = TEX.dirt(); for (let x = 0; x < 16; x++) for (let y = 0; y < 3 + ((x * 7) % 3); y++) p.set(x, y, (x + y) % 3 ? hex(0x5b3e1d) : hex(0x7a5a2a)); return p; },

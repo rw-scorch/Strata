@@ -18,7 +18,7 @@ import {
   SHAPE_MATS, SLAB_TOP, STAIRS_UP, slabItem, stairsItem, BLAST_RES, X, XV, isFullCube,
 } from '../blocks';
 import { dyeId } from '../items';
-import { COLORS, PB, POPLAR_LEAVES, SHELF_GROWN, litterCount, isSpike, SU } from '../blocks';
+import { COLORS, PB, POPLAR_LEAVES, SHELF_GROWN, litterCount, isSpike, SU, DIRT_PATH } from '../blocks';
 import { archetypeOf, CUBE_FUSE, CUBE_GROW_TICKS } from './sulfurCube';
 import { boatWood, isChestBoat, getItem, I, fuelSeconds, spearIndex, maxDurability, ITEM_BY_KEY, armorId, toolId, isSpecial, BUCKET_CAP } from '../items';
 import { catOf, lvl, tableOffers, tableList, anvilResult, JavaRandom, ENCH, ENCHANTS, supports, compatible, enchantLabel, type TableOffer } from '../enchants';
@@ -48,7 +48,7 @@ import { Starfall } from './starfall';
 import { Crucible, type CrucibleCfg, type CrucibleView, type CrucibleStash } from './crucible';
 import { KIT_PRESETS, presetKit, kitFromInv, kitInvOf, kitName, sanitizeKits, kitSummary, type KitBook, type KitDef } from './kits';
 import { Blueprint, bpCosts, bpItem } from '../blueprint';
-import { isNether, isEnd, toNether, toOverworld, NETHER_HEIGHT, NETHER_LAVA, localX, cmdXYZ, END_X, END_SPAWN, dimOf, NETHER_EDGE } from '../dimension';
+import { isNether, isEnd, toNether, toOverworld, NETHER_HEIGHT, NETHER_LAVA, localX, cmdXYZ, END_X, END_SPAWN, dimOf, NETHER_EDGE, borderWidth, insideBorder, clampToBorder, BORDER_MIN, BORDER_MAX } from '../dimension';
 import { portalRoomCenter } from '../worldgen/structures';
 import { EXIT_Y, exitPortalCells, gatewaySpot } from '../worldgen/end';
 
@@ -379,7 +379,7 @@ export interface SimSettings {
   dayLength?: number; nightLength?: number;
   simDistance?: number; randomTickSpeed?: number; mobSpawning?: boolean; mobCap?: number;
   maxHomes?: number; tpa?: boolean; allowMinimap?: boolean; allowCoords?: boolean; allowBlueprints?: boolean; fireTick?: boolean; lootdrop?: LootCfg; anticheat?: WardCfg; crucible?: CrucibleCfg; kits?: KitBook;
-  tpDelay?: number; combatTime?: number;
+  tpDelay?: number; combatTime?: number; border?: number; wornTrails?: boolean;
 }
 
 const WOOD_NAMES = ['Oak', 'Birch', 'Spruce', 'Jungle', 'Acacia', 'Dark Oak', 'Cherry', 'Mangrove'];
@@ -389,7 +389,7 @@ const PEARL_GRAVITY = 0.6;
 export const BREEZE_WIND_SPEED = 16;
 export const WIND_SPEED = 30, WIND_COOLDOWN = 500, WIND_LIFE = 80, WIND_RADIUS = 3, WIND_PUSH = 1.6;
 const DT = 1 / 20;
-export const RULE_KEYS = ['simDistance', 'randomTickSpeed', 'mobSpawning', 'mobCap', 'maxHomes', 'tpa', 'allowMinimap', 'allowCoords', 'dayLength', 'nightLength', 'allowBlueprints', 'fireTick', 'tpDelay', 'combatTime', 'lootdrop', 'anticheat', 'crucible', 'kits'] as const;
+export const RULE_KEYS = ['simDistance', 'randomTickSpeed', 'mobSpawning', 'mobCap', 'maxHomes', 'tpa', 'allowMinimap', 'allowCoords', 'dayLength', 'nightLength', 'allowBlueprints', 'fireTick', 'tpDelay', 'combatTime', 'lootdrop', 'anticheat', 'crucible', 'kits', 'border', 'wornTrails'] as const;
 export type RuleSet = Partial<Pick<SimSettings, (typeof RULE_KEYS)[number]>>;
 export function ruleSnapshot(s: SimSettings): RuleSet {
   const out: Record<string, unknown> = {};
@@ -1206,7 +1206,7 @@ export class WorldSim {
           for (let yy = Math.max(2, v.y - 10); yy < v.y + 14; yy++) if (standable(this.store, bx, yy, bz, true)) { if (yy < e.y - 2) { e.x = e.bed[0]; e.y = yy; e.z = e.bed[1]; e.vx = e.vy = e.vz = 0; } break; }
         }
       }
-      const target = Math.min(8, v.homes.length);
+      const target = Math.min(v.era === 'modern' ? 24 : 8, v.homes.length);
       if (count >= target) continue;
       const n = count === 0 ? target : this.rng.chance(0.05) ? 1 : 0;
       for (let i = 0; i < n; i++) {
@@ -2123,6 +2123,18 @@ export class WorldSim {
     return { x: x + dx, y, z: z + dz, axis: a };
   }
 
+  private wearTrail(x: number, y: number, z: number, sprint: boolean): void {
+    if (!this.store.isLoaded(x, z)) return;
+    const feet = this.get(x, y, z), fid = blockId(feet);
+    if (fid === B.SNOW || fid === B.TALL_GRASS || fid === B.FERN || fid === B.DANDELION || fid === B.POPPY || fid === B.OXEYE_DAISY || fid === B.CORNFLOWER) {
+      if (this.rng.chance(fid === B.SNOW ? 0.3 : 0.12)) this.setBlock(x, y, z, 0, 'trail');
+      return;
+    }
+    const v = this.get(x, y - 1, z), id = blockId(v), rate = sprint ? 1.6 : 1;
+    if (id === B.GRASS || id === B.SNOWY_GRASS) { if (this.rng.chance(0.06 * rate)) this.setBlock(x, y - 1, z, sp(B.DIRT, SPECIES.ACACIA), 'trail'); }
+    else if (v === sp(B.DIRT, SPECIES.ACACIA) || id === B.DIRT && v === B.DIRT) { if (this.rng.chance(0.045 * rate)) this.setBlock(x, y - 1, z, makeBlock(DIRT_PATH), 'trail'); }
+  }
+
   makeSafe(p: SimPlayer): void {
     if (!this.store.isLoaded(Math.floor(p.x), Math.floor(p.z))) return;
     let y = Math.max(1, Math.floor(p.y));
@@ -2326,11 +2338,16 @@ export class WorldSim {
         return false;
       }
     }
+    if (this.authoritative && !p.bot && this.borderW > 0 && insideBorder(p.x, p.z, this.borderW) && !insideBorder(x, z, this.borderW, -0.5)) {
+      this.emit({ e: 'tp', p });
+      return false;
+    }
     if (this.validateMoves && !p.bot) {
       const w = this.wardMove(p, x, y, z, flags, ct);
       if (!w.ok) return false;
       flags = w.flags;
     }
+    if (this.authoritative && !p.bot && flags & MF.GROUND && !(flags & MF.FLY) && p.mode !== 'creative' && this.settings.wornTrails !== false && (Math.floor(x) !== Math.floor(p.x) || Math.floor(z) !== Math.floor(p.z))) this.wearTrail(Math.floor(x), Math.floor(y), Math.floor(z), !!(flags & MF.SPRINT));
     const horiz = Math.hypot(x - p.x, z - p.z);
     const oy = p.y, mdt = Math.max(50, this.now - p.lastMove), mdx = x - p.x, mdz = z - p.z;
     this.trackVelocity(p, x, y, z);
@@ -3285,6 +3302,12 @@ export class WorldSim {
     if (!this.canBuild(p)) { this.emit({ e: 'reject', p, x: x + nx, y: y + ny, z: z + nz }); return false; }
     if (item?.tool?.type === 'hoe' && (id === B.GRASS || id === B.DIRT || id === B.SNOWY_GRASS) && blockId(this.get(x, y + 1, z)) === 0 && tix(v) !== SB.PODZOL) {
       this.setBlock(x, y, z, tix(v) === SB.COARSE_DIRT ? B.DIRT : B.FARMLAND, p.id);
+      this.emit({ e: 'sound', s: 'place.dirt', x: x + 0.5, y: y + 1, z: z + 0.5, src: p.id });
+      if (p.mode === 'survival') { damageHeld(p.inv); this.emit({ e: 'inv', p }); }
+      return true;
+    }
+    if (item?.tool?.type === 'shovel' && (id === B.GRASS || id === B.DIRT || id === B.SNOWY_GRASS || id === B.MUD) && blockId(this.get(x, y + 1, z)) === 0) {
+      this.setBlock(x, y, z, makeBlock(DIRT_PATH), p.id);
       this.emit({ e: 'sound', s: 'place.dirt', x: x + 0.5, y: y + 1, z: z + 0.5, src: p.id });
       if (p.mode === 'survival') { damageHeld(p.inv); this.emit({ e: 'inv', p }); }
       return true;
@@ -8163,6 +8186,7 @@ export class WorldSim {
     if (p.dead) return { ok: false, msg: 'You cannot do that while dead.' };
     const c = this.combatLeft(p);
     if (p.inCombat && c > 0) return { ok: false, msg: `You cannot teleport while in combat (${Math.ceil(c / 20)}s left).` };
+    if (!insideBorder(x, z, this.borderW)) return { ok: false, msg: `That spot is outside the world border (${this.borderW.toLocaleString()} blocks wide).` };
     const d = Math.round((this.settings.tpDelay ?? 3) * 20);
     if (d <= 0) { this.teleportTo(p, x, y, z, safe); after?.(); return { ok: true, msg: done }; }
     p.tpWarm = { x, y, z, safe, at: this.tickCount + d, ox: p.x, oy: p.y, oz: p.z, done, after };
@@ -8266,10 +8290,10 @@ export class WorldSim {
     if (dimOf(Math.floor(p.x)) !== 'overworld') return 'Random teleport only works in the Overworld.';
     const wait = (this.rtpAt.get(p.id) ?? -1e9) + 30 * 20 - this.tickCount;
     if (wait > 0 && !allowed) return `You can random teleport again in ${Math.ceil(wait / 20)}s.`;
-    const R = WorldSim.RTP_RANGE;
+    const R = this.borderW > 0 ? Math.max(64, Math.min(WorldSim.RTP_RANGE, this.borderW / 2 - 32)) : WorldSim.RTP_RANGE;
     for (let tries = 0; tries < 40; tries++) {
       const x = Math.floor((this.rng.next() * 2 - 1) * R), z = Math.floor((this.rng.next() * 2 - 1) * R);
-      if (Math.hypot(x - this.spawn.x, z - this.spawn.z) < 200) continue;
+      if (Math.hypot(x - this.spawn.x, z - this.spawn.z) < Math.min(200, R / 2) || !insideBorder(x, z, this.borderW, 8)) continue;
       const col = this.gen.column(x, z);
       const b = col.biome.id;
       if (col.height <= SEA_LEVEL + 1 || /ocean|river|beach/.test(b)) continue;
@@ -8291,8 +8315,23 @@ export class WorldSim {
     }
   }
 
+  get borderW(): number { return borderWidth(this.settings.border); }
+
+  private tickBorder(): void {
+    const w = this.borderW;
+    if (w <= 0 || !this.authoritative || this.tickCount % 20 !== 7) return;
+    for (const p of this.players.values()) {
+      if (p.dead || p.bot || insideBorder(p.x, p.z, w, -1)) continue;
+      const [x, z] = clampToBorder(p.x, p.z, w, 2);
+      const surf = dimOf(Math.floor(x)) === 'overworld' ? Math.max(SEA_LEVEL, this.gen.column(Math.floor(x), Math.floor(z)).height) + 1 : p.y;
+      this.teleportTo(p, Math.floor(x) + 0.5, Math.max(p.y, surf), Math.floor(z) + 0.5, true);
+      this.emit({ e: 'msg', text: 'You were outside the world border, so you were brought back to its edge.', kind: 'info', to: p.id });
+    }
+  }
+
   private tickWarps(): void {
     this.settleRtp();
+    this.tickBorder();
     for (const p of this.players.values()) {
       if (p.inCombat && this.combatLeft(p) <= 0) { p.inCombat = false; this.emit({ e: 'msg', text: 'You are no longer in combat.', kind: 'info', to: p.id }); }
       const w = p.tpWarm;
@@ -8393,9 +8432,9 @@ export class WorldSim {
         return this.warpPlayer(p, b.x, b.y, b.z, true, 'Returned to your previous location.').msg;
       }
       case 'help': {
-        const base = 'Teleports: /spawn, /sethome [name], /home [name], /delhome <name>, /homes, /tpa <player>, /tpahere <player>, /tpaccept, /tpdeny, /back, /rtp (random spot within 2500 blocks). Kits: /kit list, /kit <name>. Teleports take a short warm-up and are blocked in combat. Other: /coords, /clearsel, /help.';
+        const base = 'Teleports: /spawn, /sethome [name], /home [name], /delhome <name>, /homes, /tpa <player>, /tpahere <player>, /tpaccept, /tpdeny, /back, /rtp (random spot within 2500 blocks). Kits: /kit list, /kit <name>. World: /worldborder. Teleports take a short warm-up and are blocked in combat. Other: /coords, /clearsel, /help.';
         if (!allowed) return base;
-        return `${base} Admin and creative: /time set day|noon|night|midnight|<n>, /time cycle on|off, /weather clear|rain|thunder, /give <item> [n], /enchant <enchantment> [level], /unenchant [enchantment|all], /enchantmax, /kit maxdiamond|maxnetherite, /lootdrop, /repair, /heal, /tp <x> <y> <z> [overworld|nether] (~ for relative), ${this.gen.earth ? '/tpll <latitude> <longitude>, ' : ''}/setspawn, /summon <creature> [n], /kill, /pos1, /pos2, /fill <block> [hollow|outline], /replace <from> <to>, /seed, /locate <${Object.keys(LOCATE_NAMES).join('|')}>, /gamerule <rule> [value]${p.op ? ', /gamemode survival|creative, /troll <prank> <player>, /anticheat status|on|off|level|kick|log' : ''}${p.op && this.serverMode ? ', /countdown <time> [label], /resetworld <time> confirm (owner)' : ''}.`;
+        return `${base} Admin and creative: /time set day|noon|night|midnight|<n>, /time cycle on|off, /weather clear|rain|thunder, /give <item> [n], /enchant <enchantment> [level], /unenchant [enchantment|all], /enchantmax, /kit maxdiamond|maxnetherite, /lootdrop, /repair, /heal, /tp <x> <y> <z> [overworld|nether] (~ for relative), ${this.gen.earth ? '/tpll <latitude> <longitude>, ' : ''}/setspawn, ${p.op ? '/worldborder set <width>|off, ' : ''}/summon <creature> [n], /kill, /pos1, /pos2, /fill <block> [hollow|outline], /replace <from> <to>, /seed, /locate <${Object.keys(LOCATE_NAMES).join('|')}>, /gamerule <rule> [value]${p.op ? ', /gamemode survival|creative, /troll <prank> <player>, /anticheat status|on|off|level|kick|log' : ''}${p.op && this.serverMode ? ', /countdown <time> [label], /resetworld <time> confirm (owner)' : ''}.`;
       }
       case 'seed': if (this.serverMode && !p.op) return 'Only operators can see the seed on a server.'; return `Seed: ${this.seed}`;
       case 'gamerule': {
@@ -8414,11 +8453,12 @@ export class WorldSim {
           showcoordinates: [() => String(this.settings.allowCoords !== false), (v) => { if (v !== 'true' && v !== 'false') return 'Use true or false.'; this.settings.allowCoords = v === 'true'; return null; }],
           daylength: [() => String(this.settings.dayLength ?? DEFAULT_DAY_LENGTH), (v) => { const n = Number(v); if (!Number.isFinite(n) || n < 0.25 || n > 10) return 'Use a multiplier from 0.25 to 10 (3 means daytime lasts three times as long as Java).'; this.settings.dayLength = Math.round(n * 100) / 100; return null; }],
           nightlength: [() => String(this.settings.nightLength ?? DEFAULT_NIGHT_LENGTH), (v) => { const n = Number(v); if (!Number.isFinite(n) || n < 0.25 || n > 10) return 'Use a multiplier from 0.25 to 10 (1 is the Java night length).'; this.settings.nightLength = Math.round(n * 100) / 100; return null; }],
+          worntrails: [() => String(this.settings.wornTrails !== false), (v) => { if (v !== 'true' && v !== 'false') return 'Use true or false.'; this.settings.wornTrails = v === 'true'; return null; }],
           dodaylightcycle: [() => String(this.settings.dayCycle), (v) => { if (v !== 'true' && v !== 'false') return 'Use true or false.'; this.settings.dayCycle = v === 'true'; return null; }],
         };
         const name = (parts[1] ?? '').toLowerCase();
         const rule = rules[name];
-        if (!rule) return 'Rules: randomTickSpeed, doMobSpawning, simulationDistance, mobCap, doDaylightCycle, dayLength, nightLength, maxHomes, allowTpa, allowBlueprints, showMinimap, showCoordinates';
+        if (!rule) return 'Rules: wornTrails, randomTickSpeed, doMobSpawning, simulationDistance, mobCap, doDaylightCycle, dayLength, nightLength, maxHomes, allowTpa, allowBlueprints, showMinimap, showCoordinates';
         if (parts[2] === undefined) return `Gamerule ${parts[1]} is currently set to: ${rule[0]()}`;
         if (!allowed) return need();
         const err = rule[1](parts[2].toLowerCase());
@@ -8633,6 +8673,23 @@ export class WorldSim {
       }
       case 'rtp': case 'wild': case 'randomtp':
         return this.randomTeleport(p, allowed);
+      case 'worldborder': case 'border': {
+        const w = this.borderW;
+        const sub = (parts[1] ?? '').toLowerCase();
+        const show = () => w > 0 ? `The world border is ${w.toLocaleString()} by ${w.toLocaleString()} blocks, centred on 0 0 (the Nether border is ${Math.round(w / 8).toLocaleString()} wide).` : 'This world has no border.';
+        if (!sub || sub === 'get') return show();
+        if (!p.op) return 'Only operators can change the world border.';
+        if (sub === 'off') { this.settings.border = 0; this.emit({ e: 'rules' }); return 'World border removed.'; }
+        if (sub === 'set' || sub === 'add') {
+          const n = Number((parts[2] ?? '').replace(/[,_]/g, '').replace(/k$/i, '000'));
+          if (!Number.isFinite(n)) return 'Usage: /worldborder set <width> (for example /worldborder set 25000), /worldborder add <blocks>, /worldborder off';
+          const next = sub === 'add' ? (w || 0) + n : n;
+          if (next < BORDER_MIN || next > BORDER_MAX) return `Use a width from ${BORDER_MIN} to ${BORDER_MAX.toLocaleString()} blocks.`;
+          this.settings.border = Math.round(next); this.emit({ e: 'rules' });
+          return `World border set to ${this.borderW.toLocaleString()} by ${this.borderW.toLocaleString()} blocks.`;
+        }
+        return 'Usage: /worldborder [get], /worldborder set <width>, /worldborder add <blocks>, /worldborder off';
+      }
       case 'setspawn': {
         if (!allowed) return need();
         p.spawn = { x: p.x, y: p.y, z: p.z };

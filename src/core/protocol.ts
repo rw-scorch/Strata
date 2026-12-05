@@ -1,4 +1,5 @@
 import type { EarthSpec } from './earth/projection';
+import type { Era } from './worldgen/era';
 import type { SignData } from './signs';
 import type { Equipped } from './shop';
 import type { HostView } from './hosting';
@@ -42,6 +43,7 @@ export interface RoomMeta {
   climate?: number;
   realistic?: boolean;
   earth?: EarthSpec;
+  era?: Era;
 }
 
 export interface RoomInfo {

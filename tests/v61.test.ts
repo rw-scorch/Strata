@@ -99,7 +99,7 @@ describe('v61 Terra: generation', () => {
     expect(g.column(Math.floor(far[0]), Math.floor(far[1])).height).toBeLessThan(SEA_LEVEL);
     const s = g.findSpawn();
     expect(s.y).toBeGreaterThan(SEA_LEVEL);
-    expect(g.villagesNear(0, 0, 5000)).toEqual([]);
+    for (const v of g.villagesNear(0, 0, 5000)) expect(g.column(v.x, v.z).height).toBeGreaterThan(SEA_LEVEL);
     const a = g.generate(0, 0).blocks, b = new WorldGenerator(7, null, { earth: e }).generate(0, 0).blocks;
     expect(Buffer.from(a.buffer).equals(Buffer.from(b.buffer))).toBe(true);
     let hanging = 0;

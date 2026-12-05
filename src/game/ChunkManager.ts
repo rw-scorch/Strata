@@ -1,4 +1,5 @@
 import type { EarthSpec } from '../core/earth/projection';
+import type { Era } from '../core/worldgen/era';
 import type { ArenaKind } from '../core/labs/minigames/arena';
 import { CHUNK_SIZE, WORLD_HEIGHT } from '../core/constants';
 import { ChunkData, chunkKey, type BlockArray } from '../core/chunk';
@@ -70,7 +71,7 @@ export class ChunkManager implements WorldStore {
   meshTimes: number[] = [];
   private seed: number;
 
-  constructor(seed: number, arena: ArenaKind | null, atlas: AtlasData, wopt: { climate?: number; studio?: boolean; secret?: number; realistic?: boolean; earth?: EarthSpec | null }, hooks: ChunkSourceHooks, remote: boolean) {
+  constructor(seed: number, arena: ArenaKind | null, atlas: AtlasData, wopt: { climate?: number; studio?: boolean; secret?: number; realistic?: boolean; earth?: EarthSpec | null; era?: Era }, hooks: ChunkSourceHooks, remote: boolean) {
     this.seed = seed;
     this.wopt = wopt;
     this.hooks = hooks;
@@ -81,7 +82,7 @@ export class ChunkManager implements WorldStore {
   }
 
   private init: { arena: ArenaKind | null; atlas: AtlasData };
-  private wopt: { climate?: number; studio?: boolean; secret?: number; realistic?: boolean; earth?: EarthSpec | null };
+  private wopt: { climate?: number; studio?: boolean; secret?: number; realistic?: boolean; earth?: EarthSpec | null; era?: Era };
   private workJob: number[] = [];
   private workAt: number[] = [];
 
@@ -89,8 +90,12 @@ export class ChunkManager implements WorldStore {
     const w = new Worker(new URL('../workers/ChunkWorker.ts', import.meta.url), { type: 'module' });
     w.onmessage = (e) => { if (this.workers[i] === w) this.onWorker(i, e.data); };
     w.onerror = (e) => console.error('chunk worker error', e.message);
-    w.postMessage({ t: 'init', seed: this.seed, arena: this.init.arena, atlas: this.init.atlas, client: this.remote, climate: this.wopt.climate, studio: this.wopt.studio, secret: this.wopt.secret, realistic: this.wopt.realistic, earth: this.wopt.earth ?? null });
+    w.postMessage(this.initMsg());
     return w;
+  }
+
+  private initMsg(): Record<string, unknown> {
+    return { t: 'init', seed: this.seed, arena: this.init.arena, atlas: this.init.atlas, client: this.remote, climate: this.wopt.climate, studio: this.wopt.studio, secret: this.wopt.secret, realistic: this.wopt.realistic, earth: this.wopt.earth ?? null, era: this.wopt.era };
   }
 
   private requeue(job: Job | undefined): void {
@@ -382,7 +387,7 @@ export class ChunkManager implements WorldStore {
     this.busy[i] = false;
     const job = this.jobs.get(m.id);
     this.jobs.delete(m.id);
-    if (m.t === 'error') { console.error('worker job failed', m.message); this.requeue(job); this.dispatch(); return; }
+    if (m.t === 'error') { console.error('worker job failed', m.message); if (/not initialised/.test(String(m.message))) this.workers[i]?.postMessage(this.initMsg()); this.requeue(job); this.dispatch(); return; }
     if (!job) { this.dispatch(); return; }
     const c = job.c;
     const alive = this.chunks.get(c.nkey) === c;

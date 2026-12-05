@@ -1,11 +1,12 @@
 import { EarthData } from '../core/earth/EarthData';
+import type { Era } from '../core/worldgen/era';
 import { browserLoaders } from '../core/earth/loaders';
 import type { EarthSpec } from '../core/earth/projection';
 import type { CrucibleView } from '../core/sim/crucible';
 import { archetypeOf } from '../core/sim/sulfurCube';
 import { Contrails, type Glider } from '../rendering/Contrails';
 import type { BlockArray } from '../core/chunk';
-import { isNether, isEnd, localX, dimOf } from '../core/dimension';
+import { isNether, isEnd, localX, dimOf, borderWidth } from '../core/dimension';
 import { NETHER_FOG, type NetherBiome } from '../core/worldgen/nether';
 import { GEN_LEVEL } from '../core/worldgen/genLevel';
 import { MOB_BY_CODE } from '../core/sim/mobs';
@@ -116,6 +117,7 @@ export class Game {
   private frames = 0;
   private lastInput = performance.now();
   private rulesState: RuleSet = {};
+  private borderToastAt = 0;
   private cru: CrucibleView | null = null;
   zoomHeld = false;
   zoomLevel = 4;
@@ -295,6 +297,9 @@ export class Game {
   private applyRules(): void {
     const op = this.session?.me?.op === true, r = this.rulesState;
     this.minimap?.setServerRules(r.allowMinimap !== false || op, r.allowCoords !== false || op);
+    const bw = borderWidth(r.border);
+    if (this.player) this.player.border = bw;
+    this.renderer.setBorder(bw);
   }
   private fpsT = 0;
   private fpsVal = 0;
@@ -324,14 +329,15 @@ export class Game {
     this.hurtEl = document.getElementById('hurt-flash')!;
   }
 
-  private setupCommon(seed: number, remote: boolean, arena: ArenaKind | null = null, climate?: number, studio = false, secret?: number, realistic = false, earth: EarthData | null = null): void {
+  private setupCommon(seed: number, remote: boolean, arena: ArenaKind | null = null, climate?: number, studio = false, secret?: number, realistic = false, earth: EarthData | null = null, era?: Era): void {
     this.earth = earth;
     const s = getSettings();
     const tint = document.getElementById('tint') as HTMLDivElement;
     this.renderer = new Renderer(this.canvas, this.atlas, (x, y, z) => Math.max(this.chunks?.lightProbe(x, y, z, this.renderer.skyState.day) ?? 1, this.dynLightAt(x, y, z)), tint);
-    const rf = { ...(realistic ? { realistic: true } : {}), ...(earth ? { earth } : {}) };
-    this.gen = new WorldGenerator(seed, arena, remote ? { secret: null, climate, ...rf } : climate === undefined && !studio && secret === undefined && !realistic && !earth ? undefined : { climate, studio, ...rf, ...(secret === undefined ? {} : { secret }) });
+    const rf = { ...(realistic ? { realistic: true } : {}), ...(earth ? { earth } : {}), ...(era ? { era } : {}) };
+    this.gen = new WorldGenerator(seed, arena, remote ? { secret: null, climate, ...rf } : climate === undefined && !studio && secret === undefined && !realistic && !earth && !era ? undefined : { climate, studio, ...rf, ...(secret === undefined ? {} : { secret }) });
     this.renderer.setLodWorld(seed, arena, climate, studio, realistic, earth?.spec ?? null);
+    this.renderer.setBorder(borderWidth(this.rulesState.border));
     this.renderer.moving.ctx = { atlas: this.atlas.data, gen: this.gen };
     this.renderer.ghost.ctx = { atlas: this.atlas.data, gen: this.gen };
     this.renderer.ghost.show(null);
@@ -363,7 +369,7 @@ export class Game {
       }
       return null;
     };
-    this.chunks = new ChunkManager(seed, arena, this.atlas.data, { climate, studio, secret, realistic, earth: earth?.spec ?? null }, {
+    this.chunks = new ChunkManager(seed, arena, this.atlas.data, { climate, studio, secret, realistic, earth: earth?.spec ?? null, era }, {
       loadStored: (cx, cz) => this.storedKeys?.has(`${cx},${cz}`) && this.worldMeta ? WorldStorage.loadChunk(this.worldMeta.id, cx, cz) : null,
       requestRemote: (cx, cz) => this.session?.requestChunk?.(cx, cz),
       onGenerated: (cx, cz, ents) => { if (this.session instanceof LocalSession) this.session.onGenerated(cx, cz, ents); },
@@ -549,7 +555,7 @@ export class Game {
     this.worldMeta = rec.meta;
     this.storedKeys = await WorldStorage.chunkKeys(meta.id);
     const earth = rec.meta.earth ? await Game.loadEarth(rec.meta.earth, rec.state?.player ?? null) : null;
-    this.setupCommon(rec.meta.seed, false, rec.meta.arena ?? null, rec.meta.climate, !!rec.meta.studio, rec.meta.secret, !!rec.meta.realistic, earth);
+    this.setupCommon(rec.meta.seed, false, rec.meta.arena ?? null, rec.meta.climate, !!rec.meta.studio, rec.meta.secret, !!rec.meta.realistic, earth, rec.meta.era);
     const s = getSettings();
     const local = new LocalSession(rec.meta, rec.state, this.chunks, this.ev, s.playerName || 'Wayfarer', s.appearance, earth);
     local.initLevels(rec.state, this.storedKeys ?? new Set());
@@ -583,7 +589,7 @@ export class Game {
     step('Loading the world...');
     if (room.earth) step('Downloading map data for this part of the world...');
     const earth = room.earth ? await Game.loadEarth(room.earth, remote.me) : null;
-    this.setupCommon(room.seed, true, room.arena ?? null, room.climate, false, undefined, !!room.realistic, earth);
+    this.setupCommon(room.seed, true, room.arena ?? null, room.climate, false, undefined, !!room.realistic, earth, room.era);
     this.session = remote;
     remote.attach(this.chunks, this.ev, welcome, earth);
     const p = remote.me;
@@ -1397,6 +1403,7 @@ export class Game {
     } else if (!frozen && !this.dim) {
       const wasFlying = this.player.flying;
       this.player.update(dt, playing ? this.input : new InputState(), this.chunks, me.mode, me.dead);
+      if (this.player.borderHit) { this.player.borderHit = false; if (performance.now() - this.borderToastAt > 4000) { this.borderToastAt = performance.now(); toast(`You have reached the world border (${this.player.border.toLocaleString()} blocks wide).`, 'info'); } }
       if (this.player.flying && !wasFlying) { this.input.crouchLatch = this.input.crouch = false; this.mobile.refreshState(); }
       if (this.player.landed) audio.play('player.fall', this.player.x, this.player.y, this.player.z, 0.6);
       if (this.player.enteredWater) { audio.play('splash', this.player.x, this.player.y, this.player.z); this.onFx('splash', this.player.x, this.player.y + 0.5, this.player.z); }

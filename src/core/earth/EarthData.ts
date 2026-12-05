@@ -3,6 +3,8 @@ import { TileStore, TileFetch } from './tiles';
 import { ClimateMap } from './climate';
 import { WaterIndex } from './water';
 
+const REGION = 384, REACH = 336;
+
 export interface EarthLoaders { tile: TileFetch; asset: (name: 'climate.bin' | 'water.bin') => Promise<Uint8Array> }
 
 const BATHY_ZOOM = 10;
@@ -60,16 +62,35 @@ export class EarthData {
     }
   }
 
-  chunkReady(cx: number, cz: number): boolean {
-    const pts: [number, number][] = [[cx * 16 - 48, cz * 16 - 48], [cx * 16 + 64, cz * 16 + 64], [cx * 16 - 48, cz * 16 + 64], [cx * 16 + 64, cz * 16 - 48]];
-    for (const [x, z] of pts) {
-      const [mx, my] = this.proj.merc(x, z);
-      if (!this.tiles.ready(mx, my, this.zoom) || !this.tiles.ready(mx, my, this.bathyZoom)) return false;
+  chunkBox(cx0: number, cz0: number, cx1: number, cz1: number): [number, number, number, number] {
+    const a = (v: number) => Math.floor(v / REGION) * REGION;
+    return [a(cx0 * 16 - REACH), a(cz0 * 16 - REACH), a(cx1 * 16 + 15 + REACH) + REGION - 1, a(cz1 * 16 + 15 + REACH) + REGION - 1];
+  }
+
+  boxReady(x0: number, z0: number, x1: number, z1: number): boolean {
+    const step = 96;
+    for (let z = z0; ; z = Math.min(z1, z + step)) {
+      for (let x = x0; ; x = Math.min(x1, x + step)) {
+        const [mx, my] = this.proj.merc(x, z);
+        if (!this.tiles.ready(mx, my, this.zoom) || !this.tiles.ready(mx, my, this.bathyZoom)) return false;
+        if (x >= x1) break;
+      }
+      if (z >= z1) break;
     }
     return true;
   }
 
+  regionReady(rx: number, rz: number): boolean {
+    return this.boxReady(rx * REGION, rz * REGION, rx * REGION + REGION - 1, rz * REGION + REGION - 1);
+  }
+
+  chunkReady(cx: number, cz: number): boolean {
+    const [x0, z0, x1, z1] = this.chunkBox(cx, cz, cx, cz);
+    return this.boxReady(x0, z0, x1, z1);
+  }
+
   ensureChunks(cx0: number, cz0: number, cx1: number, cz1: number): Promise<void> {
-    return this.ensureBlocks(cx0 * 16 - 48, cz0 * 16 - 48, cx1 * 16 + 64, cz1 * 16 + 64);
+    const [x0, z0, x1, z1] = this.chunkBox(cx0, cz0, cx1, cz1);
+    return this.ensureBlocks(x0, z0, x1, z1);
   }
 }

@@ -13,7 +13,8 @@ import { SECTIONS, Y_BIAS, POS_SCALE } from '../src/rendering/Mesher';
 describe('v59 world height', () => {
   it('is 528 tall for new terrain and keeps older levels at their old ceilings', () => {
     expect(WORLD_HEIGHT).toBe(528);
-    expect(GEN_LEVEL).toBe(21);
+    expect(GEN_LEVEL).toBe(23);
+    expect(topFor(22)).toBe(528);
     expect(topFor(21)).toBe(528);
     expect(topFor(20)).toBe(320);
     expect(topFor(19)).toBe(160);

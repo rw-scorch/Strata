@@ -21,6 +21,8 @@ import { tooltip } from './mc/Gui';
 import { SHOP } from '../core/economy';
 import { ITEM_LIST, getItem } from '../core/items';
 import { hostLine, HostView } from '../core/hosting';
+import { ERAS, ERA_INFO, type Era } from '../core/worldgen/era';
+import { BORDER_MAX } from '../core/dimension';
 
 const SPLASHES = ['Dig deep!', 'Build together!', 'Now with villagers!', 'Made in a browser!', 'Blocks all the way down!', 'iPad approved!', 'Try a double chest!', 'Emeralds wanted!', 'Thirty-minute days!', 'Watch your step!', 'Hand-placed pixels!', 'Fresh from the forge!', 'One more block!', 'Strata strata strata!', 'Sunsets included!', 'Villagers say hmm!'];
 
@@ -297,7 +299,7 @@ export class Menus {
       list.appendChild(h('div', { class: 'list-item' }, thumb,
         h('div', { class: 'meta' },
           h('div', { class: 'name' }, w.name),
-          h('div', { class: 'sub' }, `${MODE_TITLES[w.mode].title} (${MODE_TITLES[w.mode].sub})${w.earth ? ` · Terra 1:${w.earth.scale}` : w.realistic ? ' · Truescale' : ''} · ${w.difficulty} · ${fmtDate(w.lastPlayed)}${w.playTime ? ` · ${fmtTime(w.playTime)}` : ''}`),
+          h('div', { class: 'sub' }, `${MODE_TITLES[w.mode].title} (${MODE_TITLES[w.mode].sub})${w.earth ? ` · Terra 1:${w.earth.scale}` : w.realistic ? ' · Truescale' : ''}${w.era && w.era !== 'medieval' ? ` · ${ERA_INFO[w.era].name}` : ''} · ${w.difficulty} · ${fmtDate(w.lastPlayed)}${w.playTime ? ` · ${fmtTime(w.playTime)}` : ''}`),
         ),
         h('div', { class: 'actions' },
           h('button', { class: 'btn small primary', onclick: () => this.app.playLocal(w) }, 'Play'),
@@ -309,7 +311,7 @@ export class Menus {
 
   private worldActions(w: WorldMeta): void {
     const m = modal(w.name, h('div', { class: 'stack' },
-      h('div', { class: 'kv small' }, h('dt', {}, 'Seed'), h('dd', {}, String(w.seed)), h('dt', {}, 'Created'), h('dd', {}, fmtDate(w.createdAt)), h('dt', {}, 'Mode'), h('dd', {}, `${MODE_TITLES[w.mode].title} (${MODE_TITLES[w.mode].sub})`), h('dt', {}, 'Shape'), h('dd', {}, w.earth ? `Terra, 1:${w.earth.scale}, starting at ${w.earth.lat.toFixed(3)}, ${w.earth.lon.toFixed(3)}` : w.realistic ? 'Truescale' : 'Classic')),
+      h('div', { class: 'kv small' }, h('dt', {}, 'Seed'), h('dd', {}, String(w.seed)), h('dt', {}, 'Created'), h('dd', {}, fmtDate(w.createdAt)), h('dt', {}, 'Mode'), h('dd', {}, `${MODE_TITLES[w.mode].title} (${MODE_TITLES[w.mode].sub})`), h('dt', {}, 'Shape'), h('dd', {}, w.earth ? `Terra, 1:${w.earth.scale}, starting at ${w.earth.lat.toFixed(3)}, ${w.earth.lon.toFixed(3)}` : w.realistic ? 'Truescale' : 'Classic'), h('dt', {}, 'Era'), h('dd', {}, ERA_INFO[w.era ?? 'medieval'].name)),
       h('button', { class: 'btn', onclick: async () => { const n = await promptDialog('Rename world', 'World name', w.name); if (n) { await WorldStorage.rename(w.id, n); m.close(); void this.worlds(); } } }, 'Rename'),
       h('button', { class: 'btn', onclick: async () => { const d = await WorldStorage.duplicate(w.id); if (d) toast(`Created "${d.name}"`, 'success'); m.close(); void this.worlds(); } }, 'Duplicate'),
       h('button', { class: 'btn', onclick: async () => { try { download(await WorldStorage.exportWorld(w.id), `${w.name.replace(/[^a-z0-9]+/gi, '_')}.strata.json`); } catch (e) { toast((e as Error).message, 'error'); } } }, 'Export backup'),
@@ -330,6 +332,9 @@ export class Menus {
     let terra = false;
     let terraScale = 10, terraPlace = 0, terraLat = -41.2865, terraLon = 174.7762;
     let studio = false;
+    let era: Era = 'medieval';
+    let borderI = 2;
+    const BORDERS: [number, string][] = [[5000, '5,000 by 5,000'], [10000, '10,000 by 10,000'], [25000, '25,000 by 25,000 (default)'], [50000, '50,000 by 50,000'], [100000, '100,000 by 100,000'], [0, 'No border']];
     let pvp = true, guestsBuild = true, cheats = false, sharePack = !!this.app.activePackRef(), personalPacks = true;
     const name = h('input', { class: 'input', value: multi ? `${s.playerName || 'Wayfarer'}'s World` : 'New World', maxlength: 32 }) as HTMLInputElement;
     const seed = h('input', { class: 'input', placeholder: 'Leave blank for a random seed', maxlength: 40 }) as HTMLInputElement;
@@ -368,7 +373,7 @@ export class Menus {
       clear(err);
       const sd = seedFromInput(seed.value);
       if (!multi) {
-        const meta = await WorldStorage.create(name.value.trim() || 'New World', sd, studio ? 'creative' : mode, studio ? 'peaceful' : difficulty, arena, arena || studio || terra ? undefined : CLIMATES[climateI][0], studio, realistic && !arena && !studio && !terra, terra && !arena && !studio ? terraSpec() : null);
+        const meta = await WorldStorage.create(name.value.trim() || 'New World', sd, studio ? 'creative' : mode, studio ? 'peaceful' : difficulty, arena, arena || studio || terra ? undefined : CLIMATES[climateI][0], studio, realistic && !arena && !studio && !terra, terra && !arena && !studio ? terraSpec() : null, { era: arena || studio ? 'medieval' : era, border: borderFor() });
         this.app.playLocal(meta);
         return;
       }
@@ -381,7 +386,7 @@ export class Menus {
           body: JSON.stringify({
             name: name.value.trim() || 'Untitled World', seed: sd, mode, difficulty, maxPlayers, ownerId: id.id, ownerSecret: id.secret,
             ownerName: s.playerName || 'Wayfarer', region: region === 'auto' ? undefined : region,
-            settings: { pvp: pvp || !!arena, guestsBuild, cheats, personalPacks }, pack: sharePack ? this.app.activePackRef() : null, arena, climate: arena || terra ? undefined : CLIMATES[climateI][0], realistic: realistic && !arena && !terra, ...(terra && !arena ? { earth: terraSpec() } : {}),
+            settings: { pvp: pvp || !!arena, guestsBuild, cheats, personalPacks }, pack: sharePack ? this.app.activePackRef() : null, arena, climate: arena || terra ? undefined : CLIMATES[climateI][0], realistic: realistic && !arena && !terra, ...(terra && !arena ? { earth: terraSpec() } : {}), era: arena ? 'medieval' : era, border: borderFor(),
           }),
         });
         const j = await res.json() as { code?: string; room?: RoomMeta; error?: string };
@@ -407,6 +412,7 @@ export class Menus {
     ];
     const SCALES: [number, string][] = [[1, '1:1 (true size)'], [10, '1:10'], [100, '1:100 (whole planet fits)'], [1000, '1:1000 (countries in a few minutes)']];
     const terraSpec = () => ({ scale: terraScale, lat: terraLat, lon: terraLon });
+    const borderFor = () => (terra && borderI === 2 ? Math.max(25000, Math.min(BORDER_MAX, Math.ceil(40075016 / terraScale / 1000) * 1000)) : BORDERS[borderI][0]);
     const terraBlock = h('div', {});
     const renderTerra = () => {
       clear(terraBlock);
@@ -441,7 +447,18 @@ export class Menus {
       }
     };
     renderShapes();
-    modeBlock.append(h('div', { class: 'section-title' }, 'Game mode'), modes, h('div', { class: 'section-title' }, 'World shape'), shapes, terraBlock, climateBlock);
+    const eras = h('div', { class: 'mode-cards' });
+    const renderEras = () => {
+      clear(eras);
+      for (const v of ERAS.filter((e) => ERA_INFO[e].ready)) {
+        const t = ERA_INFO[v];
+        eras.appendChild(h('button', { class: `mode-card${era === v ? ' on' : ''}`, onclick: () => { era = v; renderEras(); } }, h('b', {}, t.name), h('span', { class: 'badge' }, t.badge), h('small', {}, t.desc)));
+      }
+    };
+    renderEras();
+    const eraBlock = h('div', {}, h('div', { class: 'section-title' }, 'Era'), eras,
+      h('div', { class: 'small muted' }, 'Sets what villages and towns are built from. Prehistoric, Ancient, Early modern and Industrial are on the way.'));
+    modeBlock.append(h('div', { class: 'section-title' }, 'Game mode'), modes, h('div', { class: 'section-title' }, 'World shape'), shapes, terraBlock, climateBlock, eraBlock);
     const mpOptions = multi ? [
       slider('Maximum players', 1, MAX_PLAYERS_LIMIT, 1, maxPlayers, (v) => `${v}`, (v) => { maxPlayers = v; }),
       select('Server region', REGIONS as [string, string][], region, (v) => { region = v; }),
@@ -458,6 +475,8 @@ export class Menus {
       h('div', { class: 'section-title' }, 'Difficulty'),
       segmented(DIFFICULTIES.map((d) => [d, d[0].toUpperCase() + d.slice(1)] as [Difficulty, string]), difficulty, (d) => { difficulty = d; }),
       toggle('Allow commands', cheats, (v) => { cheats = v; }, '/time, /weather, /give, /tp and the World Shaper.'),
+      select('World border', BORDERS.map(([v, n], i) => [String(i), n]) as [string, string][], String(borderI), (v) => { borderI = Number(v); }),
+      h('div', { class: 'small muted' }, 'A square edge centred on 0 0 that nobody can cross. The Nether border is one eighth as wide. In Terra the default grows to fit the whole mapped planet at your scale, and older worlds that are already bigger get a border that fits them. Operators can change it later with /worldborder.'),
       ...mpOptions, err, create,
     ));
   }

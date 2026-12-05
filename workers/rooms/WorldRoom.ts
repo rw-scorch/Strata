@@ -1,5 +1,7 @@
 import { EarthData } from '../../src/core/earth/EarthData';
 import { validSpec } from '../../src/core/earth/projection';
+import { validEra } from '../../src/core/worldgen/era';
+import { BORDER_MIN, BORDER_MAX, fitBorder } from '../../src/core/dimension';
 import { serverLoaders } from './earth';
 import { SHARD_EVERY_MS } from '../../src/core/special';
 import { Duels } from '../../src/core/labs/duels/Duels';
@@ -54,7 +56,7 @@ export interface Env {
   OWNER_ACCOUNTS?: string;
 }
 
-interface StoredMeta extends RoomMeta { end?: EndState; peak?: number; genBase?: number; pvpV6?: boolean; capV10?: boolean; rules?: RuleSet; ops?: { id: string; hash: string }[]; ownerHash: string; time: number; weather: string; dayCycle: boolean; muted: string[]; bans: Record<string, number>; banInfo?: Record<string, BanInfo>; host?: HostState; official?: 'smp' | 'pvp'; staffOwned?: boolean; }
+interface StoredMeta extends RoomMeta { borderFit?: boolean; end?: EndState; peak?: number; genBase?: number; pvpV6?: boolean; capV10?: boolean; rules?: RuleSet; ops?: { id: string; hash: string }[]; ownerHash: string; time: number; weather: string; dayCycle: boolean; muted: string[]; bans: Record<string, number>; banInfo?: Record<string, BanInfo>; host?: HostState; official?: 'smp' | 'pvp'; staffOwned?: boolean; }
 
 interface Session {
   ws: WebSocket;
@@ -236,7 +238,7 @@ export class WorldRoom extends DurableObject<Env> {
     const m = this.meta!;
     return {
       code: m.code, name: m.name, ownerId: m.ownerId, ownerName: m.ownerName, mode: m.mode, difficulty: m.difficulty,
-      maxPlayers: m.maxPlayers, seed: m.seed, createdAt: m.createdAt, version: PROTOCOL_VERSION, pack: m.pack, settings: m.settings, region: m.region, arena: m.arena ?? null, climate: m.climate, ...(m.realistic ? { realistic: true } : {}), ...(m.earth ? { earth: m.earth } : {}),
+      maxPlayers: m.maxPlayers, seed: m.seed, createdAt: m.createdAt, version: PROTOCOL_VERSION, pack: m.pack, settings: m.settings, region: m.region, arena: m.arena ?? null, climate: m.climate, ...(m.realistic ? { realistic: true } : {}), ...(m.earth ? { earth: m.earth } : {}), ...(m.era ? { era: m.era } : {}),
     };
   }
 
@@ -244,7 +246,7 @@ export class WorldRoom extends DurableObject<Env> {
     if (this.sim) return this.sim;
     const m = this.loadMeta()!;
     if (m.arena) { this.sql.exec('DELETE FROM chunks'); this.cache.clear(); }
-    this.gen = new WorldGenerator(m.seed, m.arena ?? null, { secret: this.oreSeed(), climate: m.climate, ...(m.realistic ? { realistic: true } : {}), ...(this.earthData ? { earth: this.earthData } : {}) });
+    this.gen = new WorldGenerator(m.seed, m.arena ?? null, { secret: this.oreSeed(), climate: m.climate, ...(m.realistic ? { realistic: true } : {}), ...(this.earthData ? { earth: this.earthData } : {}), ...(m.era ? { era: m.era } : {}) });
     this.levels = this.loadLevels(m);
     const store: WorldStore = {
       getBlock: (x, y, z) => {
@@ -279,6 +281,17 @@ export class WorldRoom extends DurableObject<Env> {
     this.sim.peakPlayers = m.peak ?? 0;
     this.sim.weather = (m.weather as 'clear') ?? 'clear';
     this.sim.settings = { pvp: m.settings.pvp, cheats: m.settings.cheats, guestsBuild: m.settings.guestsBuild, dayCycle: m.dayCycle ?? true, weatherCycle: true, ...(m.rules ?? {}) };
+    if (this.sim.settings.border === undefined && !m.borderFit && !m.arena) {
+      const keys: [number, number][] = [];
+      for (const t of ['chunks', 'genlv']) for (const row of this.sql.exec(`SELECT k FROM ${t}`).toArray()) { const [a, b] = String(row.k).split(',').map(Number); if (Number.isFinite(a) && Number.isFinite(b)) keys.push([a, b]); }
+      const pts: { x: number; z: number }[] = [];
+      for (const row of this.sql.exec(`SELECT data FROM players`).toArray()) { try { const d = JSON.parse(row.data as string) as { x?: number; z?: number; homes?: Record<string, { x: number; z: number }> }; for (const q of [d, ...Object.values(d.homes ?? {})]) if (q && Number.isFinite(q.x) && Number.isFinite(q.z)) pts.push({ x: q.x!, z: q.z! }); } catch { /* skip */ } }
+      const fit = fitBorder(keys, pts);
+      if (fit) this.sim.settings.border = fit;
+      m.borderFit = true;
+      m.rules = ruleSnapshot(this.sim.settings);
+      this.saveMeta();
+    }
     const dpRow = this.sql.exec(`SELECT v FROM kv WHERE k = 'datapacks'`).toArray()[0];
     if (dpRow) { try { this.sim.setDataPacks(cleanPackList(JSON.parse(dpRow.v as string))); } catch { /* ignore corrupt */ } }
     if (!m.pvpV6) { m.settings.pvp = true; m.pvpV6 = true; this.sim.settings.pvp = true; this.saveMeta(); }
@@ -730,11 +743,13 @@ export class WorldRoom extends DurableObject<Env> {
     const climate = !arena && typeof body.climate === 'number' && Number.isFinite(body.climate) ? Math.max(0.5, Math.min(4, Math.round(body.climate * 100) / 100)) : undefined;
     const earth = !arena ? validSpec(body.earth) : null;
     const realistic = !arena && !earth && body.realistic === true;
+    const era = arena ? 'medieval' : validEra(body.era);
+    const border = typeof body.border === 'number' && Number.isFinite(body.border) ? (body.border <= 0 ? 0 : Math.max(BORDER_MIN, Math.min(BORDER_MAX, Math.round(body.border)))) : undefined;
     this.meta = {
       code, name: cleanText(body.name, 32) || 'Untitled World', ownerId, ownerName: cleanName(body.ownerName), mode, difficulty, maxPlayers, seed,
       createdAt: Date.now(), version: PROTOCOL_VERSION,
       pack: pack && typeof pack.hash === 'string' ? { name: cleanText(pack.name, 40), hash: cleanText(pack.hash, 80) } : null,
-      arena, ops: [], ...(climate === undefined ? {} : { climate }), ...(realistic ? { realistic: true } : {}), ...(earth ? { earth } : {}),
+      arena, ops: [], ...(climate === undefined ? {} : { climate }), ...(realistic ? { realistic: true } : {}), ...(earth ? { earth } : {}), ...(era !== 'medieval' ? { era } : {}), ...(border === undefined ? {} : { rules: { border } }),
       pvpV6: true, genBase: GEN_LEVEL,
       settings: { ...defaultSettings(), pvp: s.pvp !== false || !!arena, guestsBuild: s.guestsBuild !== false, cheats: mode === 'creative' ? s.cheats !== false : !!s.cheats, personalPacks: s.personalPacks !== false },
       region: cleanText(body.region, 8) || 'auto',
@@ -905,7 +920,7 @@ export class WorldRoom extends DurableObject<Env> {
       genBase: m.genBase, genPts: kv('genpts'), genLv: Object.fromEntries(Object.entries(genLv).map(([k, v]) => [k, v.join(';')])),
       rules, cheats: !!m.settings.cheats, datapacks: kv('datapacks'),
     };
-    const meta = { id: 'export', name: m.name, seed: m.seed, mode: m.mode, difficulty: m.difficulty, createdAt: m.createdAt, lastPlayed: Date.now(), version: SAVE_VERSION, playTime: 0, secret: this.oreSeed(), ...(m.climate === undefined ? {} : { climate: m.climate }), ...(m.realistic ? { realistic: true } : {}), ...(m.earth ? { earth: m.earth } : {}) };
+    const meta = { id: 'export', name: m.name, seed: m.seed, mode: m.mode, difficulty: m.difficulty, createdAt: m.createdAt, lastPlayed: Date.now(), version: SAVE_VERSION, playTime: 0, secret: this.oreSeed(), ...(m.climate === undefined ? {} : { climate: m.climate }), ...(m.realistic ? { realistic: true } : {}), ...(m.earth ? { earth: m.earth } : {}), ...(m.era ? { era: m.era } : {}), ...(m.rules?.border !== undefined ? { border: m.rules.border } : {}) };
     const { readable, writable } = new TransformStream<Uint8Array, Uint8Array>();
     const w = writable.getWriter();
     const enc = new TextEncoder();

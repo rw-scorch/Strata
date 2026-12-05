@@ -1,28 +1,34 @@
 import { SEA_LEVEL } from '../constants';
-import { GH } from './genLevel';
-import { B, makeBlock, doorMeta, FACING_DIRS } from '../blocks';
+import { GH, DETAIL_LEVEL } from './genLevel';
+import { B, makeBlock, doorMeta, FACING_DIRS, NB, FENCE_BASE } from '../blocks';
 import { I, toolId } from '../items';
 import { Rng, hash2 } from '../rng';
 import type { ItemStack } from '../inventory';
 import { PROFESSIONS, JOB_BLOCK, type Profession } from '../trades';
 import type { Column, GenBlockEntity } from './WorldGenerator';
+import type { Era } from './era';
+import { MODERN_TEMPLATES, modernPalette, stampTemplate, templateHeight, type Template, type LootKind } from './templates';
+import { Plot, home, buildTower, buildMidrise, buildTerrace, buildHouse, buildFarmhouse, buildBarn, buildField, buildPasture, furnishTemplate, type TownPal } from './townBuild';
+import { RT, BLOCK_P, ROAD_HALF, gradeGrid, gradeProfile, segY, segTile, nodeTile } from './roads';
 
 export const VILLAGE_REGION = 384;
+export const TOWN_REACH = 256;
 const VILLAGE_BIOMES = new Set(['plains', 'desert', 'snowy_tundra', 'taiga']);
 
 type Style = 'plains' | 'desert' | 'snowy' | 'taiga';
-type Kind = 'well' | 'house' | 'bighouse' | 'farm' | 'smithy' | 'library' | 'lamp';
+type Kind = 'well' | 'house' | 'bighouse' | 'farm' | 'smithy' | 'library' | 'lamp' | 'park' | 'tower' | 'midrise' | 'terrace' | 'farmhouse' | 'barn' | 'field' | 'pasture';
 
 interface Rect { x0: number; z0: number; x1: number; z1: number; }
 interface Building extends Rect {
   kind: Kind; y: number;
   ox: number; oz: number; ux: number; uz: number; vx: number; vz: number; w: number; d: number;
-  seed: number;
+  seed: number; tall?: boolean; h?: number;
 }
 export interface VillageHome { x: number; z: number; prof: Profession; ix?: number; iz?: number; }
+export interface RoadTile { x: number; z: number; y?: number; k?: number }
 export interface VillagePlan {
-  id: string; x: number; z: number; y: number; style: Style; seed: number;
-  roads: { x: number; z: number }[]; buildings: Building[]; homes: VillageHome[]; bounds: Rect;
+  id: string; x: number; z: number; y: number; style: Style; seed: number; era?: Era;
+  roads: RoadTile[]; buildings: Building[]; homes: VillageHome[]; bounds: Rect;
 }
 
 interface Palette { wall: number; corner: number; floor: number; roof: number; base: number; path: number; }
@@ -33,21 +39,24 @@ const PALETTES: Record<Style, Palette> = {
   taiga: { wall: B.SPRUCE_PLANKS, corner: B.SPRUCE_LOG, floor: B.COBBLESTONE, roof: B.SPRUCE_PLANKS, base: B.MOSSY_COBBLESTONE, path: B.GRAVEL },
 };
 
-const SIZE: Record<Kind, [number, number]> = { well: [5, 5], house: [5, 5], bighouse: [7, 7], farm: [7, 9], smithy: [7, 6], library: [7, 7], lamp: [1, 1] };
+const SIZE: Record<Kind, [number, number]> = { well: [5, 5], house: [5, 5], bighouse: [7, 7], farm: [7, 9], smithy: [7, 6], library: [7, 7], lamp: [1, 1], park: [1, 1], tower: [11, 12], midrise: [11, 12], terrace: [20, 10], farmhouse: [9, 7], barn: [9, 13], field: [18, 20], pasture: [14, 12] };
+const TOWN_SIZE: Record<Kind, [number, number]> = { ...SIZE, house: [11, 8], bighouse: [9, 9], farm: [7, 9], smithy: [11, 7], library: [11, 9] };
+
 const PROF_FOR: Partial<Record<Kind, Profession[]>> = {
+  farmhouse: ['farmer'], barn: ['farmer', 'butcher'], midrise: ['cleric', 'mason', 'librarian'], terrace: ['fletcher', 'butcher', 'mason'],
   farm: ['farmer'], smithy: ['toolsmith', 'armorer'], library: ['librarian'],
   house: ['butcher', 'fletcher', 'farmer', 'mason'], bighouse: ['cleric', 'mason', 'fletcher', 'butcher'],
 };
 
 const overlap = (a: Rect, b: Rect) => a.x0 <= b.x1 && b.x0 <= a.x1 && a.z0 <= b.z1 && b.z0 <= a.z1;
 
-export function villageSite(seed: number, rx: number, rz: number, column: (x: number, z: number) => Column): { x: number; z: number; style: Style } | null {
+export function villageSite(seed: number, rx: number, rz: number, column: (x: number, z: number) => Column, maxH = 110): { x: number; z: number; style: Style } | null {
   const h = hash2(rx, rz, seed ^ 0x7111a6e);
   if ((h & 255) > 150) return null;
   const x = rx * VILLAGE_REGION + 80 + ((h >>> 8) % (VILLAGE_REGION - 160));
   const z = rz * VILLAGE_REGION + 80 + ((h >>> 18) % (VILLAGE_REGION - 160));
   const c = column(x, z);
-  if (!VILLAGE_BIOMES.has(c.biome.id) || c.height <= SEA_LEVEL + 1 || c.height > 110) return null;
+  if (!VILLAGE_BIOMES.has(c.biome.id) || c.height <= SEA_LEVEL + 1 || c.height > maxH) return null;
   let lo = c.height, hi = c.height;
   for (const [dx, dz] of [[-16, 0], [16, 0], [0, -16], [0, 16]]) {
     const hh = column(x + dx, z + dz).height;
@@ -58,14 +67,16 @@ export function villageSite(seed: number, rx: number, rz: number, column: (x: nu
   return { x, z, style: b === 'desert' ? 'desert' : b === 'snowy_tundra' ? 'snowy' : b === 'taiga' ? 'taiga' : 'plains' };
 }
 
-export function planVillage(seed: number, rx: number, rz: number, column: (x: number, z: number) => Column): VillagePlan | null {
-  const site = villageSite(seed, rx, rz, column);
+export function planVillage(seed: number, rx: number, rz: number, column: (x: number, z: number) => Column, era?: Era, maxH?: number): VillagePlan | null {
+  if (era === 'modern' && (rx | rz) & 1) return null;
+  const site = villageSite(seed, rx, rz, column, maxH);
   if (!site) return null;
+  if (era === 'modern') return planTown(seed, rx, rz, site, column);
   const vs = hash2(site.x, site.z, seed ^ 0x5eed);
   const rng = new Rng(vs);
   const cy = column(site.x, site.z).height;
   const occupied: Rect[] = [];
-  const roads: { x: number; z: number }[] = [];
+  const roads: RoadTile[] = [];
   const buildings: Building[] = [];
   const homes: VillageHome[] = [];
   const well: Building = mkBuilding('well', site.x - 2, site.z - 2, 1, 0, 0, 1, cy, vs);
@@ -126,6 +137,191 @@ export function planVillage(seed: number, rx: number, rz: number, column: (x: nu
   return { id: `${rx},${rz}`, x: site.x, z: site.z, y: cy, style: site.style, seed: vs, roads, buildings, homes, bounds };
 }
 
+function planTown(seed: number, rx: number, rz: number, site: { x: number; z: number; style: Style }, column: (x: number, z: number) => Column): VillagePlan | null {
+  const vs = hash2(site.x, site.z, seed ^ 0x5eed);
+  const rng = new Rng(vs ^ 0x70e7);
+  const P = BLOCK_P, H = ROAD_HALF;
+  const kx = 2 + rng.int(3), kz = 2 + rng.int(3);
+  const cy = column(site.x, site.z).height;
+  const nx = (i: number) => site.x + i * P, nz = (j: number) => site.z + j * P;
+  const raw: number[][] = [], ground: number[][] = [];
+  for (let i = -kx; i <= kx; i++) {
+    const col: number[] = [], gr: number[] = [];
+    for (let j = -kz; j <= kz; j++) {
+      const hs = [[0, 0], [-3, -3], [3, -3], [-3, 3], [3, 3]].map(([dx, dz]) => column(nx(i) + dx, nz(j) + dz).height).sort((a, b) => a - b);
+      gr.push(i === 0 && j === 0 ? cy : hs[2]);
+      col.push(i === 0 && j === 0 ? cy : Math.max(SEA_LEVEL + 1, hs[2]));
+    }
+    raw.push(col); ground.push(gr);
+  }
+  const skip = ground.map((c, i) => c.map((g, j) => !(i === kx && j === kz) && (g <= SEA_LEVEL || Math.abs(g - cy) > 48)));
+  const hh = gradeGrid(raw, kx, kz, 16, skip);
+  const ny = (i: number, j: number) => hh[i + kx][j + kz];
+  const nodeOk = (i: number, j: number) => { const g = ground[i + kx][j + kz]; return !skip[i + kx][j + kz] && g > SEA_LEVEL && g - ny(i, j) <= 10 && ny(i, j) - g <= 16; };
+  const segOk = (i: number, j: number, di: number, dj: number) => {
+    if (!nodeOk(i, j) || !nodeOk(i + di, j + dj)) return false;
+    for (const t of [P >> 2, P >> 1, (3 * P) >> 2]) {
+      const g = column(nx(i) + di * t, nz(j) + dj * t).height, d = g - segY(ny(i, j), ny(i + di, j + dj), t);
+      if (d > 12 || d < -32) return false;
+    }
+    return true;
+  };
+  const sk = (i: number, j: number, di: number, dj: number) => `${i},${j},${di}`;
+  const good = new Set<string>();
+  for (let i = -kx; i <= kx; i++) for (let j = -kz; j <= kz; j++) {
+    if (i < kx && segOk(i, j, 1, 0)) good.add(sk(i, j, 1, 0));
+    if (j < kz && segOk(i, j, 0, 1)) good.add(sk(i, j, 0, 1));
+  }
+  const reach = new Set<string>(['0,0']);
+  const queue: [number, number][] = [[0, 0]];
+  while (queue.length) {
+    const [i, j] = queue.shift()!;
+    for (const [di, dj, a, b] of [[1, 0, i, j], [-1, 0, i - 1, j], [0, 1, i, j], [0, -1, i, j - 1]]) {
+      if (!good.has(sk(a, b, Math.abs(di), Math.abs(dj)))) continue;
+      const k = `${i + di},${j + dj}`;
+      if (!reach.has(k)) { reach.add(k); queue.push([i + di, j + dj]); }
+    }
+  }
+  const seg = (i: number, j: number, di: number, dj: number) => good.has(sk(i, j, di, dj)) && reach.has(`${i},${j}`);
+  let segs = 0;
+  for (let i = -kx; i <= kx; i++) for (let j = -kz; j <= kz; j++) { if (seg(i, j, 1, 0)) segs++; if (seg(i, j, 0, 1)) segs++; }
+  if (segs < 8) return null;
+  const tiles = new Map<string, RoadTile>();
+  const put = (x: number, z: number, y: number, k: number) => { const key = `${x},${z}`; if (!tiles.has(key)) tiles.set(key, { x, z, y, k }); };
+  const occupied: Rect[] = [];
+  for (let i = -kx; i <= kx; i++) for (let j = -kz; j <= kz; j++) {
+    if (!reach.has(`${i},${j}`)) continue;
+    const open = { e: seg(i, j, 1, 0), w: seg(i - 1, j, 1, 0), s: seg(i, j, 0, 1), n: seg(i, j - 1, 0, 1) };
+    for (let dz = -H; dz <= H; dz++) for (let dx = -H; dx <= H; dx++) put(nx(i) + dx, nz(j) + dz, ny(i, j), nodeTile(dx, dz, open, i === 0 && j === 0));
+    occupied.push({ x0: nx(i) - H, x1: nx(i) + H, z0: nz(j) - H, z1: nz(j) + H });
+  }
+  for (let i = -kx; i <= kx; i++) for (let j = -kz; j <= kz; j++) {
+    if (seg(i, j, 1, 0)) {
+      for (let t = H + 1; t <= P - H - 1; t++) for (let w = -H; w <= H; w++) put(nx(i) + t, nz(j) + w, segY(ny(i, j), ny(i + 1, j), t), segTile(t, w));
+      occupied.push({ x0: nx(i) + H + 1, x1: nx(i) + P - H - 1, z0: nz(j) - H, z1: nz(j) + H });
+    }
+    if (seg(i, j, 0, 1)) {
+      for (let t = H + 1; t <= P - H - 1; t++) for (let w = -H; w <= H; w++) put(nx(i) + w, nz(j) + t, segY(ny(i, j), ny(i, j + 1), t), segTile(t, w));
+      occupied.push({ x0: nx(i) - H, x1: nx(i) + H, z0: nz(j) + H + 1, z1: nz(j) + P - H - 1 });
+    }
+  }
+  const buildings: Building[] = [];
+  const homes: VillageHome[] = [];
+  const blocks: [number, number][] = [];
+  for (let bi = -kx; bi < kx; bi++) for (let bj = -kz; bj < kz; bj++) blocks.push([bi, bj]);
+  const K = Math.max(kx, kz), city = K >= 3;
+  const bdist = (bi: number, bj: number) => Math.max(Math.abs(bi + 0.5), Math.abs(bj + 0.5));
+  const density = (bi: number, bj: number) => 1 - (bdist(bi, bj) - 0.5) / K;
+  const cbd = (bi: number, bj: number) => city && bdist(bi, bj) <= (K >= 4 ? 1.5 : 0.5);
+  const ring = blocks.filter(([bi, bj]) => !cbd(bi, bj) && density(bi, bj) > 0.15);
+  const pick = () => ring.length ? ring.splice(rng.int(ring.length), 1)[0] : [99, 99];
+  const school = pick(), park = pick();
+  const place = (kind: Kind, ox0: number, oz0: number, ux: number, uz: number, vx: number, vz: number, t: number, ya: number, yb: number, extra: Partial<Building> = {}, size?: [number, number], setback = H + 2, slack = 8) => {
+    const [w, d] = size ?? TOWN_SIZE[kind];
+    const ox = ox0 + ux * t + vx * setback, oz = oz0 + uz * t + vz * setback;
+    const u0 = -Math.floor(w / 2);
+    const cs = [[u0, 0], [u0 + w - 1, 0], [u0, d - 1], [u0 + w - 1, d - 1]].map(([u, v]) => [ox + ux * u + vx * v, oz + uz * u + vz * v]);
+    const r: Rect = { x0: Math.min(...cs.map((c) => c[0])), x1: Math.max(...cs.map((c) => c[0])), z0: Math.min(...cs.map((c) => c[1])), z1: Math.max(...cs.map((c) => c[1])) };
+    if (occupied.some((q) => overlap(q, { x0: r.x0 - 1, z0: r.z0 - 1, x1: r.x1 + 1, z1: r.z1 + 1 }))) return false;
+    const y = segY(ya, yb, t);
+    const cc = column((r.x0 + r.x1) >> 1, (r.z0 + r.z1) >> 1);
+    if (cc.height <= SEA_LEVEL || Math.abs(cc.height - y) > slack) return false;
+    const b: Building = { ...r, kind, y, ox, oz, ux, uz, vx, vz, w, d, seed: hash2(ox, oz, vs), ...extra };
+    buildings.push(b); occupied.push(r);
+    const profs = PROF_FOR[kind];
+    if (profs) homes.push({ x: ox - vx, z: oz - vz, prof: profs[hash2(ox, oz, vs ^ 9) % profs.length], ix: ox + vx * Math.floor(d / 2), iz: oz + vz * Math.floor(d / 2) });
+    return true;
+  };
+  for (const [bi, bj] of blocks) {
+    const X = nx(bi), Z = nz(bj);
+    if (bi === park[0] && bj === park[1] && (seg(bi, bj, 1, 0) || seg(bi, bj + 1, 1, 0))) {
+      const y = Math.round((ny(bi, bj) + ny(bi + 1, bj) + ny(bi, bj + 1) + ny(bi + 1, bj + 1)) / 4);
+      const r: Rect = { x0: X + H + 2, z0: Z + H + 2, x1: X + P - H - 2, z1: Z + P - H - 2 };
+      buildings.push({ ...r, kind: 'park', y, ox: r.x0, oz: r.z0, ux: 1, uz: 0, vx: 0, vz: 1, w: r.x1 - r.x0 + 1, d: r.z1 - r.z0 + 1, seed: hash2(X, Z, vs) });
+      occupied.push(r);
+      continue;
+    }
+    const D = density(bi, bj);
+    const edge = bi === -kx || bi === kx - 1 || bj === -kz || bj === kz - 1;
+    const zone = cbd(bi, bj) ? 'cbd' : D > 0.5 ? 'inner' : edge && D <= 0.3 && rng.chance(0.5) ? 'rural' : 'suburb';
+    const sides: [number, number, number, number, number, number, number, number][] = [
+      [X, Z, 1, 0, 0, 1, ny(bi, bj), ny(bi + 1, bj)],
+      [X, Z + P, 1, 0, 0, -1, ny(bi, bj + 1), ny(bi + 1, bj + 1)],
+    ];
+    sides.forEach(([ox, oz, ux, uz, vx, vz, ya, yb], si) => {
+      if (!seg(bi, bj + si, 1, 0)) return;
+      if (bi === school[0] && bj === school[1] && si === 0) { place('library', ox, oz, ux, uz, vx, vz, 17, ya, yb); return; }
+      if (zone === 'cbd') {
+        const tall = (lo: number) => Math.max(6, Math.min(36, Math.round((lo + 24 * D * D * (K / 4)) * (0.7 + rng.next() * 0.6))));
+        if (rng.chance(0.3)) { place('tower', ox, oz, ux, uz, vx, vz, 17, ya, yb, { h: tall(12) }, [23, 12], H + 2, 10); return; }
+        for (const t of [11, 23]) place('tower', ox, oz, ux, uz, vx, vz, t, ya, yb, { h: tall(8) }, [11, 12], H + 2, 10);
+        return;
+      }
+      if (zone === 'inner') {
+        if (rng.chance(0.4)) { place('terrace', ox, oz, ux, uz, vx, vz, 17, ya, yb, {}, [20, 10]); return; }
+        for (const t of [11, 23]) place(rng.chance(0.2) ? 'smithy' : 'midrise', ox, oz, ux, uz, vx, vz, t, ya, yb, { h: 3 + Math.round(5 * D * (0.6 + rng.next() * 0.6)) }, undefined);
+        return;
+      }
+      if (zone === 'rural') {
+        if (si === 0) { place('farmhouse', ox, oz, ux, uz, vx, vz, 11, ya, yb); place('farm', ox, oz, ux, uz, vx, vz, 23, ya, yb); }
+        else for (const t of [11, 23]) place('farm', ox, oz, ux, uz, vx, vz, t, ya, yb);
+        return;
+      }
+      for (const t of [11, 23]) {
+        const q = rng.next();
+        place(q < 0.08 ? 'smithy' : 'house', ox, oz, ux, uz, vx, vz, t, ya, yb, {}, q > 0.75 ? [9, 8] : [11, 8]);
+      }
+    });
+  }
+  const rural: { x: number; z: number; dx: number; dz: number; len: number; prof: number[] }[] = [];
+  for (const [i, j, dx, dz] of [[kx, 0, 1, 0], [-kx, 0, -1, 0], [0, kz, 0, 1], [0, -kz, 0, -1]] as [number, number, number, number][]) {
+    if (!reach.has(`${i},${j}`)) continue;
+    const x = nx(i), z = nz(j), len = 70 + rng.int(60);
+    const prof = gradeProfile(x, z, dx, dz, len, 1, ny(i, j), column, SEA_LEVEL + 2);
+    let end = len;
+    for (let t = H + 1; t <= len; t++) { const g = column(x + dx * t, z + dz * t).height; if (g - prof[t] > 6 || prof[t] - g > 24 || (g <= SEA_LEVEL && t >= len - 8)) { end = t - 1; break; } }
+    if (end < 24) continue;
+    rural.push({ x, z, dx, dz, len: end, prof });
+    for (let t = H + 1; t <= end; t++) for (let w = -1; w <= 1; w++) put(x + dx * t - dz * w, z + dz * t + dx * w, prof[t], w === 0 ? RT.TRAIL : RT.VERGE);
+    occupied.push({ x0: Math.min(x + dx * (H + 1), x + dx * end) - Math.abs(dz), x1: Math.max(x + dx * (H + 1), x + dx * end) + Math.abs(dz), z0: Math.min(z + dz * (H + 1), z + dz * end) - Math.abs(dx), z1: Math.max(z + dz * (H + 1), z + dz * end) + Math.abs(dx) });
+  }
+  for (const r of rural) {
+    let farmstead = false;
+    for (const side of [1, -1]) {
+      const vx = -r.dz * side, vz = r.dx * side;
+      for (let t = 12; t <= r.len - 8;) {
+        const q = rng.next();
+        const kind: Kind = !farmstead && t > 20 && q < 0.35 ? 'farmhouse' : q < 0.75 ? 'field' : 'pasture';
+        const size: [number, number] = kind === 'field' ? [14 + rng.int(10), 14 + rng.int(12)] : kind === 'pasture' ? [10 + rng.int(6), 9 + rng.int(6)] : [9, 7];
+        const at = t + (size[0] >> 1);
+        if (at > r.len - 4) break;
+        const y = r.prof[at];
+        const ok = place(kind, r.x, r.z, r.dx, r.dz, vx, vz, at, y, y, {}, size, kind === 'farmhouse' ? 4 : 3, kind === 'farmhouse' ? 6 : 3);
+        if (ok && kind === 'farmhouse') { farmstead = true; place('barn', r.x, r.z, r.dx, r.dz, vx, vz, at, y, y, {}, [9, 13], 4 + 7 + 2, 6); }
+        t += size[0] + 2;
+      }
+    }
+  }
+  for (let j = -kz; j <= kz; j++) for (let i = -kx; i < kx; i++) for (const [t, side] of [[10, 1], [P - 10, -1]]) {
+    if (!seg(i, j, 1, 0)) continue;
+    const lx = nx(i) + t, lz = nz(j) + side * (H + 1);
+    const r: Rect = { x0: lx, z0: lz, x1: lx, z1: lz };
+    if (occupied.some((q) => overlap(q, r))) continue;
+    buildings.push(mkBuilding('lamp', lx, lz, 1, 0, 0, 1, segY(ny(i, j), ny(i + 1, j), t), vs)); occupied.push(r);
+  }
+  for (let i = -kx; i <= kx; i++) for (let j = -kz; j < kz; j++) for (const [t, side] of [[10, -1], [P - 10, 1]]) {
+    if (!seg(i, j, 0, 1)) continue;
+    const lx = nx(i) + side * (H + 1), lz = nz(j) + t;
+    const r: Rect = { x0: lx, z0: lz, x1: lx, z1: lz };
+    if (occupied.some((q) => overlap(q, r))) continue;
+    buildings.push(mkBuilding('lamp', lx, lz, 1, 0, 0, 1, segY(ny(i, j), ny(i, j + 1), t), vs)); occupied.push(r);
+  }
+  if (homes.length < 2) homes.push({ x: site.x + 5, z: site.z, prof: 'farmer' }, { x: site.x - 5, z: site.z, prof: 'librarian' });
+  const bounds: Rect = { x0: site.x, z0: site.z, x1: site.x, z1: site.z };
+  for (const r of occupied) { bounds.x0 = Math.min(bounds.x0, r.x0); bounds.z0 = Math.min(bounds.z0, r.z0); bounds.x1 = Math.max(bounds.x1, r.x1); bounds.z1 = Math.max(bounds.z1, r.z1); }
+  return { id: `${rx},${rz}`, x: site.x, z: site.z, y: cy, style: site.style, seed: vs, era: 'modern', roads: [...tiles.values()], buildings, homes, bounds };
+}
+
 function mkBuilding(kind: Kind, x: number, z: number, ux: number, uz: number, vx: number, vz: number, y: number, seed: number): Building {
   const [w, d] = SIZE[kind];
   return { kind, x0: x, z0: z, x1: x + w - 1, z1: z + d - 1, y, ox: x, oz: z, ux, uz, vx, vz, w, d, seed: hash2(x, z, seed) };
@@ -140,6 +336,7 @@ const SOFT = new Set<number>([0, B.TALL_GRASS, B.FERN, B.DANDELION, B.POPPY, B.D
 export function stampVillage(plan: VillagePlan, bx: number, bz: number, size: number, set: Setter, get: Getter, column: (x: number, z: number) => Column, entities: GenBlockEntity[], level = 7): void {
   const inChunk = (x: number, z: number) => x >= bx && x < bx + size && z >= bz && z < bz + size;
   const P = PALETTES[plan.style];
+  const M = plan.era === 'modern' ? modernPalette(plan.style, plan.seed) : null;
   const S = (x: number, y: number, z: number, v: number) => { if (inChunk(x, z) && y > 0 && y < GH.top) set(x - bx, y, z - bz, v); };
   const G = (x: number, y: number, z: number) => (inChunk(x, z) ? get(x - bx, y, z - bz) : -1);
 
@@ -147,12 +344,13 @@ export function stampVillage(plan: VillagePlan, bx: number, bz: number, size: nu
   for (let x = Math.max(bx, bb.x0 - 3); x <= Math.min(bx + size - 1, bb.x1 + 3); x++) {
     for (let z = Math.max(bz, bb.z0 - 3); z <= Math.min(bz + size - 1, bb.z1 + 3); z++) {
       const h = column(x, z).height;
-      for (let y = h + 1; y <= Math.min(GH.top - 1, h + 24); y++) { const c = G(x, y, z); if (c !== 0 && SOFT.has(c)) S(x, y, z, 0); }
+      for (let y = h + 1; y <= Math.min(GH.top - 1, h + (M ? 72 : 24)); y++) { const c = G(x, y, z); if (c !== 0 && SOFT.has(c)) S(x, y, z, 0); }
     }
   }
 
   for (const r of plan.roads) {
     if (!inChunk(r.x, r.z)) continue;
+    if (M && r.y !== undefined) { stampRoad(r, r.y, M, S, G, column(r.x, r.z).height); continue; }
     const h = column(r.x, r.z).height;
     const top = G(r.x, h, r.z);
     if (h < SEA_LEVEL || top === B.WATER) { S(r.x, SEA_LEVEL, r.z, P.roof); continue; }
@@ -172,6 +370,62 @@ export function stampVillage(plan: VillagePlan, bx: number, bz: number, size: nu
     };
     const clear = (x: number, z: number, from: number, to: number) => { for (let yy = from; yy <= to; yy++) S(x, yy, z, 0); };
     const front = FACING_DIRS.findIndex(([fx, fz]) => fx === -b.vx && fz === -b.vz);
+
+    if (M) {
+      if (b.kind === 'well') continue;
+      if (b.kind === 'park') { stampPark(b, M, S, G); continue; }
+      if (b.kind === 'lamp') {
+        const x = b.x0, z = b.z0;
+        settle(x, y, z, S, G, M.base, 9);
+        S(x, y, z, makeBlock(M.pave));
+        for (let k = 1; k <= 4; k++) S(x, y + k, z, B.IRON_BARS);
+        S(x, y + 5, z, makeBlock(NB.SEA_LANTERN));
+        continue;
+      }
+      const proc = PROCEDURAL.has(b.kind);
+      const t = proc ? null : modernTemplate(b);
+      const H = t ? templateHeight(t) : clearHeight(b);
+      const yard = b.kind !== 'field' && b.kind !== 'pasture';
+      for (let v = yard ? -1 : 0; v < b.d; v++) for (let u = u0; u <= u1; u++) {
+        const [x, z] = at(u, v);
+        if (!inChunk(x, z)) continue;
+        settle(x, y, z, S, G, M.base);
+        if (v < 0) {
+          const drive = u === 0 || (b.kind === 'house' && b.w >= 11 && u >= 3 && u <= 4);
+          S(x, y, z, drive ? makeBlock(M.path) : B.GRASS);
+          for (let yy = y + 1; yy <= y + 6; yy++) S(x, yy, z, 0);
+          if (!drive && (u === u0 || u === u1) && (b.seed >>> (u & 7)) % 3 === 0) S(x, y + 1, z, B.POPPY);
+          continue;
+        }
+        for (let yy = y + 1; yy <= y + H + 3; yy++) S(x, yy, z, 0);
+      }
+      const ctx = {
+        S, G, inChunk,
+        chest: (x: number, yy: number, z: number, loot: LootKind) => entities.push({ x: x - bx, y: yy, z: z - bz, type: 'chest', items: lootFor(loot, rr) }),
+        mob: (x: number, yy: number, z: number, type: string) => entities.push({ x: x - bx, y: yy, z: z - bz, type: 'mob', items: [], mob: type }),
+        crop: (k: number) => { const c = level >= 8 ? [B.WHEAT, B.WHEAT, B.CARROTS, B.POTATOES, B.BEETROOTS][((k % 5) + 5) % 5] : B.WHEAT; return makeBlock(c, rr.int(c === B.BEETROOTS ? 4 : 8)); },
+      };
+      const lot = { ox: b.ox, oz: b.oz, ux: b.ux, uz: b.uz, vx: b.vx, vz: b.vz, y, w: b.w, d: b.d };
+      const raw = modernPalette(plan.style, b.seed);
+      if (t) {
+        stampTemplate(t, lot, raw, ctx);
+        if (t.id === 'shops' || t.id === 'school') furnishTemplate(new Plot(lot, ctx), t.id, new Rng(b.seed ^ 0xf00d));
+        continue;
+      }
+      const tp: TownPal = { wall: makeBlock(raw.wall), trim: makeBlock(raw.trim), roof: makeBlock(raw.roof), floor: makeBlock(raw.floor), base: makeBlock(raw.base), accent: makeBlock(raw.accent), path: makeBlock(raw.path), glass: makeBlock(B.GLASS) };
+      const plot = new Plot(lot, ctx), br = new Rng(b.seed ^ 0xb11d);
+      switch (b.kind) {
+        case 'tower': buildTower(plot, br, tp, b.h ?? 10); break;
+        case 'midrise': case 'bighouse': buildMidrise(plot, br, tp, b.h ?? 4); break;
+        case 'terrace': buildTerrace(plot, br, tp); break;
+        case 'farmhouse': buildFarmhouse(plot, br); break;
+        case 'barn': buildBarn(plot, br); break;
+        case 'field': buildField(plot, br); break;
+        case 'pasture': buildPasture(plot, br); break;
+        default: buildHouse(plot, br, tp);
+      }
+      continue;
+    }
 
     if (b.kind === 'lamp') {
       const x = b.x0, z = b.z0;
@@ -257,6 +511,13 @@ export function stampVillage(plan: VillagePlan, bx: number, bz: number, size: nu
       S(cx2, y + 1, cz2, makeBlock(B.CHEST, front));
       if (inChunk(cx2, cz2)) entities.push({ x: cx2 - bx, y: y + 1, z: cz2 - bz, type: 'chest', items: smithLoot(rr) });
       const [lx, lz] = at(u1 - 1, 1); S(lx, y + 1, lz, B.IRON_BLOCK);
+    } else if (level >= DETAIL_LEVEL) {
+      const ctx = {
+        S, G, inChunk,
+        chest: (x: number, yy: number, z: number, loot: LootKind) => entities.push({ x: x - bx, y: yy, z: z - bz, type: 'chest', items: lootFor(loot, rr) }),
+        mob: () => {}, crop: () => B.WHEAT,
+      };
+      home(new Plot({ ox: b.ox, oz: b.oz, ux: b.ux, uz: b.uz, vx: b.vx, vz: b.vz, y, w: b.w, d: b.d }, ctx), { i0: 1, v0: 1, i1: b.w - 2, v1: b.d - 2, k: 0, h: H - 1 }, new Rng(b.seed ^ 0x40e), big ? 'ground' : 'flat');
     } else {
       const [wx, wz] = at(u1 - 1, back); S(wx, y + 1, wz, B.WORKBENCH);
       const [bx2, bz2] = at(u0 + 1, back); S(bx2, y + 1, bz2, B.RED_WOOL);
@@ -277,11 +538,99 @@ export function stampVillage(plan: VillagePlan, bx: number, bz: number, size: nu
       if (!inChunk(jx, jz) || G(jx, b.y + 1, jz) !== 0) continue;
       S(jx, b.y + 1, jz, JOB_BLOCK[PROFESSIONS.indexOf(hm.prof)] ?? B.COMPOSTER);
     }
-    if (inChunk(plan.x + 1, plan.z + 1)) {
+    if (M) {
+      if (inChunk(plan.x, plan.z)) S(plan.x, plan.y + 1, plan.z, B.BELL);
+    } else if (inChunk(plan.x + 1, plan.z + 1)) {
       const h = column(plan.x + 1, plan.z + 1).height;
       if (G(plan.x + 1, h + 1, plan.z + 1) === 0) S(plan.x + 1, h + 1, plan.z + 1, B.BELL);
     }
   }
+}
+
+function settle(x: number, y: number, z: number, S: Setter, G: Getter, base?: number, depth = 10): void {
+  for (let yy = y - 1; yy > y - depth; yy--) {
+    const c = G(x, yy, z);
+    if (c === B.GRASS || c === B.SNOWY_GRASS || c === B.MUD) { S(x, yy, z, B.DIRT); return; }
+    if (c !== 0 && c !== B.WATER && !SOFT.has(c)) return;
+    if (base === undefined) return;
+    S(x, yy, z, makeBlock(base));
+  }
+}
+
+const PROCEDURAL = new Set<Kind>(['house', 'bighouse', 'midrise', 'tower', 'terrace', 'farmhouse', 'barn', 'field', 'pasture']);
+function clearHeight(b: Building): number {
+  switch (b.kind) {
+    case 'tower': return (b.h ?? 10) * 4 + 18;
+    case 'midrise': case 'bighouse': return (b.h ?? 4) * 4 + 6;
+    case 'terrace': return 24;
+    case 'field': case 'pasture': return 5;
+    default: return 14;
+  }
+}
+
+function modernTemplate(b: Building): Template {
+  const T = MODERN_TEMPLATES;
+  return b.kind === 'smithy' ? T.shops : b.kind === 'library' ? T.school : T.greenhouse;
+}
+
+function stampPark(b: Building, M: ReturnType<typeof modernPalette>, S: Setter, G: Getter): void {
+  const y = b.y, cxm = (b.x0 + b.x1) >> 1, czm = (b.z0 + b.z1) >> 1;
+  const r = new Rng(b.seed);
+  for (let x = b.x0; x <= b.x1; x++) for (let z = b.z0; z <= b.z1; z++) {
+    if (G(x, y, z) < 0) continue;
+    settle(x, y, z, S, G, M.base);
+    for (let yy = y + 1; yy <= y + 12; yy++) S(x, yy, z, 0);
+    const du = Math.abs(x - cxm), dv = Math.abs(z - czm), m = Math.max(du, dv);
+    if (m <= 1) { S(x, y, z, B.WATER); S(x, y - 1, z, makeBlock(B.SMOOTH_STONE)); continue; }
+    if (m === 2) { S(x, y, z, makeBlock(B.SMOOTH_STONE)); S(x, y + 1, z, makeBlock(B.SMOOTH_STONE)); continue; }
+    if (du === 0 || dv === 0 || m === 3) { S(x, y, z, makeBlock(M.path)); continue; }
+    S(x, y, z, B.GRASS);
+    const ox = x - b.x0, oz = z - b.z0;
+    if (ox % 7 === 3 && oz % 7 === 3) continue;
+    if (r.chance(0.07)) S(x, y + 1, z, [B.POPPY, B.DANDELION, B.CORNFLOWER, B.OXEYE_DAISY][r.int(4)]);
+  }
+  for (let x = b.x0; x <= b.x1; x++) for (let z = b.z0; z <= b.z1; z++) {
+    if ((x - b.x0) % 7 !== 3 || (z - b.z0) % 7 !== 3 || Math.max(Math.abs(x - cxm), Math.abs(z - czm)) <= 4 || x === cxm || z === czm) continue;
+    for (let k = 1; k <= 4; k++) S(x, y + k, z, B.OAK_LOG);
+    for (let dy = 3; dy <= 6; dy++) {
+      const rad = dy >= 6 ? 1 : 2;
+      for (let dx = -rad; dx <= rad; dx++) for (let dz = -rad; dz <= rad; dz++) {
+        if ((dx || dz) === 0 && dy <= 4) continue;
+        if (Math.abs(dx) === 2 && Math.abs(dz) === 2) continue;
+        const px = x + dx, pz = z + dz;
+        if (px < b.x0 || px > b.x1 || pz < b.z0 || pz > b.z1) continue;
+        if (G(px, y + dy, pz) === 0) S(px, y + dy, pz, B.OAK_LEAVES);
+      }
+    }
+  }
+}
+
+function gapBelow(x: number, y: number, z: number, G: Getter): number {
+  let n = 0;
+  for (let yy = y - 1; yy > y - 48 && yy > 0; yy--) { const c = G(x, yy, z); if (c !== 0 && c !== B.WATER && !SOFT.has(c)) break; n++; }
+  return n;
+}
+
+function stampRoad(r: RoadTile, y: number, M: ReturnType<typeof modernPalette>, S: Setter, G: Getter, h: number): void {
+  const rural = r.k === RT.TRAIL || r.k === RT.VERGE;
+  const gap = gapBelow(r.x, y, r.z, G);
+  const bridge = gap >= 4;
+  const top = r.k === RT.ISLAND || (r.k === RT.VERGE && !bridge) ? B.GRASS : rural ? makeBlock(bridge ? B.SPRUCE_PLANKS : M.trail) : makeBlock(r.k === RT.PAVE ? M.pave : r.k === RT.MARK || r.k === RT.CROSS ? M.mark : M.asphalt);
+  S(r.x, y, r.z, top);
+  if (bridge) {
+    if (r.k === RT.PAVE || r.k === RT.VERGE) S(r.x, y + 1, r.z, rural ? makeBlock(FENCE_BASE) : B.IRON_BARS);
+    S(r.x, y - 1, r.z, makeBlock(rural ? B.SPRUCE_PLANKS : M.base));
+    if ((r.x & 7) === 0 && (r.z & 7) === 0) for (let yy = y - 2; yy > y - 2 - gap && yy > 0; yy--) S(r.x, yy, r.z, makeBlock(rural ? B.SPRUCE_LOG : M.base));
+  } else settle(r.x, y, r.z, S, G, M.base, 13);
+  for (let yy = y + (bridge && (r.k === RT.PAVE || r.k === RT.VERGE) ? 2 : 1); yy <= Math.max(y + 6, Math.min(h + 2, y + 40)); yy++) S(r.x, yy, r.z, 0);
+  if (r.k === RT.ISLAND && (r.x + r.z) & 1) S(r.x, y + 1, r.z, B.POPPY);
+}
+
+function lootFor(k: LootKind, r: Rng): (ItemStack | null)[] {
+  if (k === 'shop') return fill(r, [[I.BREAD, 2, 6, 0.6], [I.COOKIE, 2, 8, 0.4], [I.BAKED_POTATO, 1, 4, 0.4], [I.EMERALD, 1, 4, 0.45], [I.IRON_INGOT, 1, 4, 0.35], [B.GLASS, 4, 12, 0.3], [I.CLOCK, 1, 1, 0.1], [I.COMPASS, 1, 1, 0.1]]);
+  if (k === 'school') return fill(r, [[I.PAPER, 2, 9, 0.7], [I.BOOK, 1, 4, 0.5], [I.WRITABLE_BOOK, 1, 1, 0.25], [I.INK_SAC, 1, 3, 0.3], [I.FEATHER, 1, 4, 0.3], [I.APPLE, 1, 3, 0.4], [I.COMPASS, 1, 1, 0.1]]);
+  if (k === 'smith') return smithLoot(r);
+  return houseLoot(r);
 }
 
 function fill(r: Rng, table: [number, number, number, number][]): (ItemStack | null)[] {

@@ -3,6 +3,7 @@ import type { Blueprint } from '../core/blueprint';
 import { localSupporterColor } from '../storage/Settings';
 import { GenRegistry, GEN_LEVEL, LEGACY_LEVEL } from '../core/worldgen/genLevel';
 import { ruleSnapshot } from '../core/sim/WorldSim';
+import { fitBorder } from '../core/dimension';
 import { WorldSim, SimPlayer, SimEvent, newPlayer, BlockEntity, entTypeCode, entExtra, freshEndState } from '../core/sim/WorldSim';
 import { Minigame, GameState } from '../core/labs/minigames/Minigame';
 import { WorldGenerator } from '../core/worldgen/WorldGenerator';
@@ -34,7 +35,7 @@ export class LocalSession implements GameSession {
     this.meta = meta;
     this.ev = ev;
     this.chunks = chunks;
-    const gen = new WorldGenerator(meta.seed, meta.arena ?? null, meta.climate === undefined && !meta.studio && meta.secret === undefined && !meta.realistic && !earth ? undefined : { climate: meta.climate, studio: meta.studio, ...(meta.realistic ? { realistic: true } : {}), ...(earth ? { earth } : {}), ...(meta.secret === undefined ? {} : { secret: meta.secret }) });
+    const gen = new WorldGenerator(meta.seed, meta.arena ?? null, meta.climate === undefined && !meta.studio && meta.secret === undefined && !meta.realistic && !earth && !meta.era ? undefined : { climate: meta.climate, studio: meta.studio, ...(meta.realistic ? { realistic: true } : {}), ...(earth ? { earth } : {}), ...(meta.era ? { era: meta.era } : {}), ...(meta.secret === undefined ? {} : { secret: meta.secret }) });
     this.sim = new WorldSim({
       seed: meta.seed, store: chunks, gen, difficulty: meta.difficulty, emit: (e) => this.onEvent(e),
       validateMoves: false, authoritative: true, spawn: state?.spawn ?? undefined,
@@ -43,6 +44,7 @@ export class LocalSession implements GameSession {
     if (meta.arena) this.sim.game = new Minigame(this.sim, meta.arena);
     this.sim.settings.dayCycle = state?.dayCycle ?? true;
     Object.assign(this.sim.settings, state?.rules ?? {});
+    if (this.sim.settings.border === undefined && meta.border !== undefined) this.sim.settings.border = meta.border;
     this.sim.setDataPacks(cleanPackList(state?.datapacks));
     if (meta.studio) {
       this.sim.settings.mobSpawning = false;
@@ -79,7 +81,7 @@ export class LocalSession implements GameSession {
     this.me = p;
     this.pendingMobs = state?.mobs ?? [];
     if (state?.fixtures) this.sim.loadFixtures(state.fixtures);
-    this.info = { kind: 'local', name: meta.name, seed: meta.seed, climate: meta.climate, realistic: !!meta.realistic, ...(meta.earth ? { earth: meta.earth } : {}), studio: !!meta.studio, mode: p.mode, difficulty: meta.difficulty, spawn: this.sim.spawn, isOwner: true, arena: meta.arena ?? null };
+    this.info = { kind: 'local', name: meta.name, seed: meta.seed, climate: meta.climate, realistic: !!meta.realistic, ...(meta.earth ? { earth: meta.earth } : {}), ...(meta.era ? { era: meta.era } : {}), studio: !!meta.studio, mode: p.mode, difficulty: meta.difficulty, spawn: this.sim.spawn, isOwner: true, arena: meta.arena ?? null };
   }
 
   private pendingMobs: WorldState['mobs'];
@@ -97,6 +99,14 @@ export class LocalSession implements GameSession {
   private levels = new GenRegistry(GEN_LEVEL);
 
   initLevels(state: WorldState | null, stored: Set<string>): void {
+    if (this.sim.settings.border === undefined && !this.meta.arena && !this.meta.studio) {
+      const keys: [number, number][] = [];
+      for (const k of [...stored, ...(state?.beChunks ?? [])]) { const [a, b] = k.split(',').map(Number); if (Number.isFinite(a) && Number.isFinite(b)) keys.push([a, b]); }
+      for (const q of state?.genPts ?? []) keys.push(q);
+      const p = state?.player;
+      const fit = fitBorder(keys, [p, p?.spawn, state?.spawn, ...Object.values(p?.homes ?? {})].filter((q): q is { x: number; y: number; z: number } => !!q));
+      if (fit) { this.sim.settings.border = fit; this.ev.rules?.(ruleSnapshot(this.sim.settings)); }
+    }
     if (!state) { this.levels = new GenRegistry(GEN_LEVEL); return; }
     if (state.genBase === undefined) {
       const pts: [number, number][] = [];

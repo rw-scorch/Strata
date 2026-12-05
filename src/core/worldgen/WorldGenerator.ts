@@ -1,13 +1,14 @@
-import { CHUNK_SIZE, SEA_LEVEL, CHUNK_VOLUME } from '../constants';
+import { CHUNK_SIZE, SEA_LEVEL, CHUNK_VOLUME, WORLD_HEIGHT } from '../constants';
+import type { Era } from './era';
 import { Simplex, smoothstep, lerp } from '../noise';
 import { Rng, hash2, hash3, hashFloat2, mix32 } from '../rng';
-import { B, CB, makeBlock, X, XV, sp, SPECIES, terracottaId, bid, VINE_BODY, DL_TILT_SHIFT, SMALL_UPPER, DRIP_DOWN, SHRIEK_SUMMON, FACING_DIRS, deepslateOreOf, PB, POPLAR_LEAVES, AXIS_X, AXIS_Z, SU, EMERALD_ORE } from '../blocks';
+import { B, CB, makeBlock, X, XV, sp, SPECIES, terracottaId, bid, VINE_BODY, DL_TILT_SHIFT, SMALL_UPPER, DRIP_DOWN, SHRIEK_SUMMON, FACING_DIRS, deepslateOreOf, PB, POPLAR_LEAVES, AXIS_X, AXIS_Z, SU, EMERALD_ORE, DIRT_PATH, FENCE_BASE } from '../blocks';
 import { I, toolId } from '../items';
 import { BIOMES, Biome, BiomeId, biome } from './biomes';
 import type { ItemStack } from '../inventory';
 import { ArenaKind, arenaLayout, generateArenaChunk } from '../labs/minigames/arena';
-import { VillagePlan, VILLAGE_REGION, planVillage, stampVillage } from './village';
-import { GEN_LEVEL, LANDFORM_LEVEL, RIVER_LEVEL, BIOME_LEVEL, BIOME2_LEVEL, CAVE_LEVEL, STRUCT_LEVEL, DEEP_LEVEL, DEEPSLATE_TOP, DEEPSLATE_SOLID, DAPPLED_LEVEL, SULFUR_LEVEL, TALL_LEVEL, STRUCT3_LEVEL, ORDER_LEVEL, ORE_LEVEL, GH, topFor } from './genLevel';
+import { VillagePlan, VILLAGE_REGION, TOWN_REACH, planVillage, stampVillage } from './village';
+import { GEN_LEVEL, DETAIL_LEVEL, CLIMATE_LEVEL, LANDFORM_LEVEL, RIVER_LEVEL, BIOME_LEVEL, BIOME2_LEVEL, CAVE_LEVEL, STRUCT_LEVEL, DEEP_LEVEL, DEEPSLATE_TOP, DEEPSLATE_SOLID, DAPPLED_LEVEL, SULFUR_LEVEL, TALL_LEVEL, STRUCT3_LEVEL, ORDER_LEVEL, ORE_LEVEL, GH, topFor } from './genLevel';
 import { NetherGen, type NetherBiome } from './nether';
 import { isNether, isEnd, END_X } from '../dimension';
 import { EndGen } from './end';
@@ -20,6 +21,7 @@ import { grandOak, silverBirch, spire, canopyGiant, rainforestTree, duskOak } fr
 import { TreeSet, megaJungle, megaSpruce, jungleVines, hangingVines, acacia, darkOak, cherry, mangrove, hugeMushroom, iceSpike, poplar, shelfMushroom } from './trees';
 import { StructurePlan, STRONGHOLD_REGION, TRIAL_REGION, planStronghold, planTrial, stampStructure } from './structures';
 import { LandmarkKind, LandmarkPlan, LANDMARKS, LANDMARK_KINDS, SURFACE_LANDMARKS, planLandmark, stampLandmark, landmarkTouches } from './landmarks';
+import { naturalDetails } from './nature';
 
 export interface Column {
   height: number;
@@ -34,7 +36,7 @@ export interface Column {
 
 export interface GenBlockEntity { x: number; y: number; z: number; type: 'chest' | 'spawner' | 'trial' | 'vault' | 'mob' | 'frame'; items: (ItemStack | null)[]; mob?: string; face?: number; }
 export interface GeneratedChunk { blocks: Uint32Array; entities: GenBlockEntity[]; special?: boolean; }
-export interface GenOptions { secret?: number | null; climate?: number; studio?: boolean; realistic?: boolean; earth?: EarthData | null; }
+export interface GenOptions { secret?: number | null; climate?: number; studio?: boolean; realistic?: boolean; earth?: EarthData | null; era?: Era; }
 export const STUDIO_FLOOR = 6, STUDIO_PLOT = 64;
 
 const S = CHUNK_SIZE;
@@ -61,18 +63,19 @@ export class WorldGenerator {
     if (this.arena || this.studio) return null;
     const k = `${rx},${rz}`;
     if (!this.villageCache.has(k)) {
-      if (this.villageCache.size > 64) this.villageCache.clear();
-      this.villageCache.set(k, planVillage(this.seed, rx, rz, (x, z) => this.columnV1(x, z)));
+      if (this.villageCache.size > 256) this.villageCache.clear();
+      if (this.earth && !this.earth.regionReady(rx, rz)) return null;
+      const col = this.earth ? (x: number, z: number) => this.column(x, z) : (x: number, z: number) => this.columnV1(x, z);
+      this.villageCache.set(k, planVillage(this.seed, rx, rz, col, this.era === 'medieval' ? undefined : this.era, this.earth ? WORLD_HEIGHT - 48 : undefined));
     }
     return this.villageCache.get(k)!;
   }
 
   villagesNear(x: number, z: number, r: number): VillagePlan[] {
     const out: VillagePlan[] = [];
-    if (this.earth) return out;
-    const R = VILLAGE_REGION;
-    for (let rz = Math.floor((z - r - 80) / R); rz <= Math.floor((z + r + 80) / R); rz++) {
-      for (let rx = Math.floor((x - r - 80) / R); rx <= Math.floor((x + r + 80) / R); rx++) {
+    const R = VILLAGE_REGION, m = this.era === 'modern' ? TOWN_REACH : 80;
+    for (let rz = Math.floor((z - r - m) / R); rz <= Math.floor((z + r + m) / R); rz++) {
+      for (let rx = Math.floor((x - r - m) / R); rx <= Math.floor((x + r + m) / R); rx++) {
         const v = this.village(rx, rz);
         if (!v) continue;
         if (v.bounds.x1 + r < x || v.bounds.x0 - r > x || v.bounds.z1 + r < z || v.bounds.z0 - r > z) continue;
@@ -148,7 +151,7 @@ export class WorldGenerator {
     const k = `${kind}${rx},${rz}`;
     if (!this.landmarkCache.has(k)) {
       if (this.landmarkCache.size > 512) this.landmarkCache.clear();
-      const blocked = (x: number, z: number, r: number) => this.villagesNear(x, z, r).length > 0;
+      const blocked = (x: number, z: number, r: number) => !this.earth && this.villagesNear(x, z, r).length > 0;
       this.landmarkCache.set(k, planLandmark(kind, secret, rx, rz, (x, z) => this.probe(x, z), blocked));
     }
     return this.landmarkCache.get(k)!;
@@ -219,12 +222,14 @@ export class WorldGenerator {
   readonly studio: boolean;
   readonly real: boolean;
   readonly earth: EarthData | null;
+  readonly era: Era;
   private readonly ck: number;
   private readonly net: StreamNet | null;
 
   constructor(seed: number, arena: ArenaKind | null = null, opts?: GenOptions) {
     this.seed = seed >>> 0;
     this.earth = !arena && !opts?.studio ? opts?.earth ?? null : null;
+    this.era = !arena && !opts?.studio && opts?.era === 'modern' ? 'modern' : 'medieval';
     this.real = (!!opts?.realistic || !!this.earth) && !arena && !opts?.studio;
     this.climate = opts?.climate === undefined ? (this.real ? 1 : undefined) : Math.max(0.5, Math.min(4, opts.climate));
     this.ck = (this.climate ?? 1) * (this.real ? REAL_BIOME : 1);
@@ -642,7 +647,11 @@ export class WorldGenerator {
     else if (riverW > 0.55 && height < SEA_LEVEL + 1) id = temp < -0.45 ? 'snowy_tundra' : 'river';
     else if (land < 0.5 && height >= SEA_LEVEL + 2) id = 'island';
     else if (height <= SEA_LEVEL + 2 && land < 0.85 && temp > -0.45 && swampW < 0.4) id = 'beach';
-    else if (mw > 0.45) id = (height > (R ? 250 : 112) && !(cl && temp > 0.25)) || temp < -0.3 ? 'snowy_mountains' : 'mountains';
+    else if (mw > 0.45) {
+      const snowLine = this.lv >= CLIMATE_LEVEL ? (R ? 250 : 112) + Math.max(0, temp) * (R ? 160 : 70) : R ? 250 : 112;
+      const hot = this.lv >= CLIMATE_LEVEL && temp > 0.3;
+      id = !hot && ((height > snowLine && !(cl && temp > 0.25)) || temp < -0.3) ? 'snowy_mountains' : 'mountains';
+    }
     else if (swampW > 0.4) id = 'swamp';
     else if (temp > 0.42) id = humid < 0.05 ? 'desert' : humid > 0.25 ? 'jungle' : 'plains';
     else if (temp < -0.45) id = humid > -0.1 ? 'taiga' : 'snowy_tundra';
@@ -830,12 +839,115 @@ export class WorldGenerator {
     for (const p of structs) stampStructure(p, this.oreSeed!, bx, bz, S, set, entities, this.lv);
     for (const v of this.villagesNear(bx + 8, bz + 8, 12)) stampVillage(v, bx, bz, S, set, get, (x, z) => this.column(x, z), entities, this.lv);
     if (this.lv >= 5) for (const pp of this.portalsNear(bx, bz)) stampRuinedPortal(pp, bx, bz, S, set, get, entities);
-    if (this.lv >= BIOME_LEVEL) this.placeBoulders(cx, cz, cols, set);
+    if (this.lv >= BIOME_LEVEL) {
+      const near = this.lv >= DETAIL_LEVEL || this.era === 'modern' ? this.villagesNear(bx + 8, bz + 8, 24) : [];
+      this.placeBoulders(cx, cz, cols, set, near.length ? (x, z) => near.some((v) => x >= v.bounds.x0 - 4 && x <= v.bounds.x1 + 4 && z >= v.bounds.z0 - 4 && z <= v.bounds.z1 + 4) : null);
+    }
     if (this.lv >= STRUCT_LEVEL) for (const lm of this.landmarksNear(bx, bz, bx + S - 1, bz + S - 1)) stampLandmark(lm, bx, bz, set, get, entities);
+    if (this.lv >= DETAIL_LEVEL) {
+      const trees: { lx: number; lz: number; big: boolean }[] = [];
+      for (let z = 0; z < S; z++) for (let x = 0; x < S; x++) if (this.treeAt(bx + x, bz + z, colAt(x, z))) trees.push({ lx: x, lz: z, big: false });
+      if (this.real) for (let gz = Math.floor(bz / 7); gz <= Math.floor((bz + S - 1) / 7); gz++) for (let gx = Math.floor(bx / 7); gx <= Math.floor((bx + S - 1) / 7); gx++) {
+        const t = this.tallTree(gx, gz);
+        if (t && t.wx >= bx && t.wx < bx + S && t.wz >= bz && t.wz < bz + S) trees.push({ lx: t.wx - bx, lz: t.wz - bz, big: true });
+      }
+      const towns = this.villagesNear(bx + 8, bz + 8, 24);
+      const blocked = (x: number, z: number) => towns.some((v) => x >= v.bounds.x0 - 4 && x <= v.bounds.x1 + 4 && z >= v.bounds.z0 - 4 && z <= v.bounds.z1 + 4);
+      naturalDetails({ seed: this.seed, cx, cz, set, get, colAt, noise: (x, z) => this.nVariety.noise2(x, z), trees, blocked });
+      if (!this.earth) this.stampTrails(cx, cz, set, get, colAt);
+    }
     this.placeVegetation(cx, cz, rng, set, get, colAt);
     this.placeWaterfalls(rng, set, get, colAt);
     if (this.lv >= SULFUR_LEVEL) this.sulfurSpring(cx, cz, set, colAt);
     return structs.length ? { blocks, entities, special: true } : { blocks, entities };
+  }
+
+  private trailCache = new Map<string, [number, number][] | null>();
+
+  private trailPoints(rx: number, rz: number, dir: 0 | 1): [number, number][] | null {
+    const key = `${rx},${rz},${dir}`;
+    if (this.trailCache.has(key)) return this.trailCache.get(key)!;
+    if (this.trailCache.size > 512) this.trailCache.clear();
+    let out: [number, number][] | null = null;
+    const a = this.village(rx, rz);
+    if (a) {
+      let b: VillagePlan | null = null;
+      for (let k = 1; k <= 2 && !b; k++) b = dir === 0 ? this.village(rx + k, rz) : this.village(rx, rz + k);
+      if (b) {
+        const L = Math.hypot(b.x - a.x, b.z - a.z), n = Math.max(2, Math.round(L / 40));
+        const px = -(b.z - a.z) / L, pz = (b.x - a.x) / L;
+        let ctrl: [number, number][] = [];
+        for (let i = 0; i <= n; i++) {
+          const t = i / n, off = i === 0 || i === n ? 0 : ((hash2(rx * 7 + i, rz * 13 + dir, this.seed ^ 0x7a1) & 1023) / 1023 - 0.5) * Math.min(36, L * 0.12);
+          ctrl.push([a.x + (b.x - a.x) * t + px * off, a.z + (b.z - a.z) * t + pz * off]);
+        }
+        for (let pass = 0; pass < 2; pass++) {
+          const sm: [number, number][] = [ctrl[0]];
+          for (let i = 0; i < ctrl.length - 1; i++) { const [x0, z0] = ctrl[i], [x1, z1] = ctrl[i + 1]; sm.push([x0 * 0.75 + x1 * 0.25, z0 * 0.75 + z1 * 0.25], [x0 * 0.25 + x1 * 0.75, z0 * 0.25 + z1 * 0.75]); }
+          sm.push(ctrl[ctrl.length - 1]); ctrl = sm;
+        }
+        const pts: [number, number][] = [];
+        for (let i = 0; i < ctrl.length - 1; i++) {
+          const [x0, z0] = ctrl[i], [x1, z1] = ctrl[i + 1], m = Math.max(1, Math.ceil(Math.hypot(x1 - x0, z1 - z0)));
+          for (let j = 0; j < m; j++) { const p: [number, number] = [Math.round(x0 + ((x1 - x0) * j) / m), Math.round(z0 + ((z1 - z0) * j) / m)]; const q = pts[pts.length - 1]; if (!q || q[0] !== p[0] || q[1] !== p[1]) pts.push(p); }
+        }
+        const inside = (x: number, z: number) => [a, b!].some((v) => x >= v.bounds.x0 - 3 && x <= v.bounds.x1 + 3 && z >= v.bounds.z0 - 3 && z <= v.bounds.z1 + 3);
+        out = pts.filter(([x, z]) => !inside(x, z));
+      }
+    }
+    this.trailCache.set(key, out);
+    return out;
+  }
+
+  private stampTrails(cx: number, cz: number, set: (x: number, y: number, z: number, v: number) => void, get: (x: number, y: number, z: number) => number, colAt: (x: number, z: number) => Column): void {
+    if (this.arena || this.studio) return;
+    const bx = cx * S, bz = cz * S, R = VILLAGE_REGION;
+    const towns = this.villagesNear(bx + 8, bz + 8, 24);
+    const blocked = (x: number, z: number) => towns.some((v) => x >= v.bounds.x0 - 2 && x <= v.bounds.x1 + 2 && z >= v.bounds.z0 - 2 && z <= v.bounds.z1 + 2);
+    const PLANT = new Set<number>([B.TALL_GRASS, B.FERN, B.DANDELION, B.POPPY, B.SNOW, B.DEAD_BUSH, B.OXEYE_DAISY, B.AZURE_BLUET, B.CORNFLOWER, B.ALLIUM]);
+    const COARSE = sp(B.DIRT, 1), PODZOL = sp(B.DIRT, 2);
+    const LOGLIKE = new Set<number>([B.OAK_LOG, B.BIRCH_LOG, B.SPRUCE_LOG, B.JUNGLE_LOG]);
+    for (let rz = Math.floor((bz - 2 * R - 320) / R); rz <= Math.floor((bz + S + 40) / R); rz++) for (let rx = Math.floor((bx - 2 * R - 320) / R); rx <= Math.floor((bx + S + 40) / R); rx++) for (const dir of [0, 1] as const) {
+      const pts = this.trailPoints(rx, rz, dir);
+      if (!pts || !pts.length) continue;
+      for (let i = 0; i < pts.length; i++) {
+        const [wx, wz] = pts[i];
+        if (wx < bx - 2 || wx > bx + S + 1 || wz < bz - 2 || wz > bz + S + 1) continue;
+        const [nx2, nz2] = pts[Math.min(pts.length - 1, i + 1)], dx = Math.sign(nx2 - wx), dz = Math.sign(nz2 - wz);
+        for (const w of [0, 1]) {
+          const x = wx - bx + (w ? -dz || 0 : 0), z = wz - bz + (w ? dx || 0 : 0);
+          if (x < 0 || x >= S || z < 0 || z >= S || blocked(x + bx, z + bz)) continue;
+          const c = colAt(x, z);
+          let y = c.height + 2;
+          while (y > 1 && (get(x, y, z) === 0 || PLANT.has(bid(get(x, y, z))))) { if (get(x, y, z) !== 0) set(x, y, z, 0); y--; }
+          const top = get(x, y, z);
+          const deck = Math.max(c.height, SEA_LEVEL);
+          if (top === B.WATER || deck - y >= 4) {
+            if (top === B.WATER && c.water !== undefined && c.water - c.height > 12) continue;
+            const dy = top === B.WATER ? y : deck;
+            set(x, dy, z, B.SPRUCE_PLANKS);
+            for (let k = 1; k <= 3; k++) if (get(x, dy + k, z) !== 0 && !LOGLIKE.has(bid(get(x, dy + k, z)))) set(x, dy + k, z, 0);
+            const ex = x + (w ? -dz || 0 : dz || 0), ez = z + (w ? dx || 0 : -dx || 0);
+            if (ex >= 0 && ex < S && ez >= 0 && ez < S && get(ex, dy, ez) !== B.SPRUCE_PLANKS) { set(ex, dy + 1, ez, makeBlock(FENCE_BASE)); if (get(ex, dy, ez) === 0 || get(ex, dy, ez) === B.WATER) set(ex, dy, ez, B.SPRUCE_PLANKS); }
+            if (top !== B.WATER && ((wx + wz) % 6) === 0) for (let yy = dy - 1; yy > dy - 40 && yy > 0 && (get(x, yy, z) === 0 || get(x, yy, z) === B.WATER); yy--) set(x, yy, z, B.SPRUCE_LOG);
+            continue;
+          }
+          if (top === B.GRASS || top === B.DIRT || top === COARSE || top === PODZOL || top === B.SNOWY_GRASS || top === B.MUD) set(x, y, z, makeBlock(DIRT_PATH));
+          else if (top === B.SAND) set(x, y, z, B.SANDSTONE);
+          else if (top === B.STONE) set(x, y, z, B.GRAVEL);
+          if (w === 0 && (hash2(wx, wz, this.seed ^ 0x1a77) % 61) === 0) {
+            const lx = x + (dz || 0) * 2, lz = z - (dx || 0) * 2;
+            if (lx < 0 || lx >= S || lz < 0 || lz >= S) continue;
+            let ly = colAt(lx, lz).height + 2;
+            while (ly > 1 && get(lx, ly, lz) === 0) ly--;
+            if (get(lx, ly + 1, lz) !== 0 || get(lx, ly, lz) === B.WATER) continue;
+            const cold = /taiga|snowy|mountain/.test(c.biome.id);
+            if (cold) { set(lx, ly + 1, lz, B.COBBLESTONE); set(lx, ly + 2, lz, B.MOSSY_COBBLESTONE); set(lx, ly + 3, lz, B.COBBLESTONE); }
+            else { set(lx, ly + 1, lz, makeBlock(FENCE_BASE)); set(lx, ly + 2, lz, makeBlock(FENCE_BASE)); set(lx, ly + 3, lz, makeBlock(B.LANTERN)); }
+          }
+        }
+      }
+    }
   }
 
   private sulfurSpring(cx: number, cz: number, set: (x: number, y: number, z: number, v: number) => void, colAt: (x: number, z: number) => Column): void {
@@ -1670,11 +1782,12 @@ export class WorldGenerator {
     if (stump) { set(lx + sx, y0, lz + sz, makeBlock(PB.POPLAR_LOG), true); shelfMushroom(set, lx + sx, y0, lz + sz, rnd, 4); }
   }
 
-  private placeBoulders(cx: number, cz: number, cols: Column[], set: (x: number, y: number, z: number, v: number) => void): void {
+  private placeBoulders(cx: number, cz: number, cols: Column[], set: (x: number, y: number, z: number, v: number) => void, blocked: ((x: number, z: number) => boolean) | null = null): void {
     for (let lz = -M; lz < S + M; lz++) for (let lx = -M; lx < S + M; lx++) {
       const col = cols[(lz + M) * W + (lx + M)];
       if (col.biome.id !== 'old_growth_taiga' || (col.water !== undefined && col.height < col.water)) continue;
       const wx = cx * S + lx, wz = cz * S + lz;
+      if (blocked?.(wx, wz)) continue;
       const hh = hash2(wx, wz, this.seed ^ 0xb01d);
       if ((hh & 1023) >= 3) continue;
       const r = 1 + ((hh >>> 10) & 1), y0 = col.height;

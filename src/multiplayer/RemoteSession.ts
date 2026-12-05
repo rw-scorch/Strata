@@ -171,7 +171,7 @@ export class RemoteSession implements GameSession {
     this.room = w.room;
     if (first) {
       this.sim = new WorldSim({
-        seed: w.room.seed, store: this.chunks!, gen: new WorldGenerator(w.room.seed, w.room.arena ?? null, { secret: null, climate: w.room.climate, ...(w.room.realistic ? { realistic: true } : {}), ...(this.earth ? { earth: this.earth } : {}) }), difficulty: w.room.difficulty, emit: (e) => {
+        seed: w.room.seed, store: this.chunks!, gen: new WorldGenerator(w.room.seed, w.room.arena ?? null, { secret: null, climate: w.room.climate, ...(w.room.realistic ? { realistic: true } : {}), ...(this.earth ? { earth: this.earth } : {}), ...(w.room.era ? { era: w.room.era } : {}) }), difficulty: w.room.difficulty, emit: (e) => {
           if (e.e === 'sound' && e.src && e.src === this.me?.id) this.ev?.sound(e.s, e.x, e.y, e.z, e.vol, e.pitch);
           else if (e.e === 'particles' && e.src && e.src === this.me?.id) this.ev?.fx(e.k, e.x, e.y, e.z, e.d);
         },
@@ -195,7 +195,7 @@ export class RemoteSession implements GameSession {
     this.sim.setDataPacks(cleanPackList(w.recipes ?? []));
     this.ev?.recipes?.(this.sim.dataPacks);
     this.info = {
-      kind: 'remote', name: w.room.name, seed: w.room.seed, climate: w.room.climate, realistic: !!w.room.realistic, ...(w.room.earth ? { earth: w.room.earth } : {}), mode: y.mode, difficulty: w.room.difficulty, spawn: w.worldSpawn,
+      kind: 'remote', name: w.room.name, seed: w.room.seed, climate: w.room.climate, realistic: !!w.room.realistic, ...(w.room.earth ? { earth: w.room.earth } : {}), ...(w.room.era ? { era: w.room.era } : {}), mode: y.mode, difficulty: w.room.difficulty, spawn: w.worldSpawn,
       roomCode: w.room.code, isOwner: y.op,
     };
     this.players.clear();
