@@ -29,6 +29,7 @@ let booting: Promise<void> = Promise.resolve();
 scope.onmessage = (e) => {
   const m = e.data;
   if (m.t === 'init') {
+    atlas = m.atlas;
     booting = (async () => {
       const rf = m.realistic ? { realistic: true } : {};
       earth = m.earth ? await EarthData.load(m.earth, browserLoaders(), 40) : null;
