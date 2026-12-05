@@ -35,7 +35,7 @@ export function showResourcePacks(parent: HTMLElement, apply: (ids: string[]) =>
         h('div', { class: 'meta' },
           h('div', { class: 'name' }, m.name, ' ', h('span', { class: `badge ${m.format === 'java' ? 'gold' : 'teal'}` }, m.format === 'java' ? `Java ${m.formatVersion}` : `Bedrock ${m.formatVersion}`)),
           h('div', { class: 'sub' }, `${r.mappedBlocks}/${r.totalBlocks} blocks · ${r.mappedItems}/${r.totalItems} items · ${r.animated} animated · ${(m.sizeBytes / 1048576).toFixed(1)} MB`),
-          packStale(m) ? h('div', { class: 'sub outdated' }, 'Imported by an older version, so newer blocks, items, villagers and screens use Strata textures. ', h('button', { class: 'btn small primary', onclick: () => { replaceId = m.id; fileInput.click(); } }, 'Re-import this pack')) : null,
+          packStale(m) && !p.refreshable ? h('div', { class: 'sub outdated' }, 'Imported by an older version before packs were kept for automatic updates. Re-import it once and it will keep itself up to date from then on. ', h('button', { class: 'btn small primary', onclick: () => { replaceId = m.id; fileInput.click(); } }, 'Re-import this pack')) : null,
           m.description ? h('div', { class: 'sub' }, m.description) : null,
         ),
         h('div', { class: 'actions' },

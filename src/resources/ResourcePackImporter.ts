@@ -3,6 +3,7 @@ import { unzipSync } from 'fflate';
 import { BLOCKS, B, CAVE_TEX, SPRITE_BLOCKS } from '../core/blocks';
 import { ITEMS } from '../core/items';
 import { decodeTGA } from './tga';
+import { GAME_VERSION } from '../core/constants';
 
 export type PackFormat = 'java' | 'bedrock';
 
@@ -41,6 +42,7 @@ export interface PackManifest {
   itemNames?: Record<string, string>;
   importer?: number;
   catalog?: string;
+  game?: string;
 }
 
 
@@ -53,8 +55,8 @@ export const CATALOG = (() => {
   return (h >>> 0).toString(36);
 })();
 
-export function packStale(m: { importer?: number; catalog?: string }): boolean {
-  return (m.importer ?? 0) < IMPORTER_VERSION || m.catalog !== CATALOG;
+export function packStale(m: { importer?: number; catalog?: string; game?: string }): boolean {
+  return (m.importer ?? 0) < IMPORTER_VERSION || m.catalog !== CATALOG || m.game !== GAME_VERSION;
 }
 
 export const GUI_SPRITES = [
@@ -682,7 +684,7 @@ export async function importPack(fileName: string, data: Uint8Array): Promise<Im
   const hash = await sha256Hex(sortedPaths.flatMap((p) => [enc.encode(p), files[p]]));
   const sizeBytes = sortedPaths.reduce((n, p) => n + files[p].length, 0);
   const manifest: PackManifest = {
-    importer: IMPORTER_VERSION, catalog: CATALOG,
+    importer: IMPORTER_VERSION, catalog: CATALOG, game: GAME_VERSION,
     id: `pack-${hash.slice(0, 16)}`, name: name.slice(0, 60) || 'Imported Pack', description: description.slice(0, 200),
     format: isJava ? 'java' : 'bedrock', formatVersion, hash, importedAt: Date.now(), sizeBytes, report,
     blockFaces, itemTextures, animations, sounds, special, itemNames,

@@ -1,4 +1,6 @@
+import type { EarthSpec } from '../../core/earth/projection';
 import type { BlockArray } from '../../core/chunk';
+import { WORLD_HEIGHT } from '../../core/constants';
 import * as THREE from 'three';
 import { ATMO_GLSL, type AtmoUniforms } from '../Atmosphere';
 import type { ArenaKind } from '../../core/labs/minigames/arena';
@@ -9,7 +11,7 @@ interface Tile { key: string; x0: number; z0: number; size: number; mesh: THREE.
 
 const ROOT = 4096;
 
-const SURF = new Map<number, Map<string, { h: Uint8Array; id: Uint16Array }>>();
+const SURF = new Map<number, Map<string, { h: Uint16Array; id: Uint16Array }>>();
 const SKIP_TOP = new Uint8Array(ID_LIMIT);
 for (const b of BLOCKS) if (b && isBaseId(b.id) && (b.render === 'cross' || b.render === 'crop' || b.render === 'torch' || b.render === 'redstone' || b.render === 'none' || b.render === 'ladder')) SKIP_TOP[b.id] = 1;
 
@@ -34,9 +36,9 @@ export class LodManager {
   readonly mask: THREE.DataTexture;
   private maskData = new Uint8Array(1);
 
-  constructor(seed: number, arena: ArenaKind | null, colors: Uint8Array, uniforms: { uDay: { value: number }; uFogColor: { value: THREE.Color }; uSkyColor: { value: THREE.Color } } & AtmoUniforms, climate?: number, studio = false) {
-    this.surfaces = LodManager.pending(seed);
-    this.seed = seed;
+  constructor(seed: number, arena: ArenaKind | null, colors: Uint8Array, uniforms: { uDay: { value: number }; uFogColor: { value: THREE.Color }; uSkyColor: { value: THREE.Color } } & AtmoUniforms, climate?: number, studio = false, realistic = false, earth: EarthSpec | null = null) {
+    this.surfaces = LodManager.pending(LodManager.surfKey(seed, realistic, earth));
+    this.seed = LodManager.surfKey(seed, realistic, earth);
     this.mask = new THREE.DataTexture(this.maskData, 1, 1, THREE.RedFormat, THREE.UnsignedByteType);
     this.mask.magFilter = THREE.NearestFilter;
     this.mask.minFilter = THREE.NearestFilter;
@@ -85,7 +87,7 @@ export class LodManager {
       const w = new Worker(new URL('../../workers/LodWorker.ts', import.meta.url), { type: 'module' });
       w.onmessage = (e) => this.onWorker(i, e.data);
       w.onerror = (e) => console.error('lod worker error', e.message);
-      w.postMessage({ t: 'init', seed, arena, colors, climate, studio });
+      w.postMessage({ t: 'init', seed, arena, colors, climate, studio, realistic, earth });
       for (const [k, s] of this.surfaces) { const [cx, cz] = k.split(',').map(Number); w.postMessage({ t: 'surf', cx, cz, h: s.h, id: s.id }); }
       this.workers.push(w);
       this.busy.push(false);
@@ -137,18 +139,24 @@ export class LodManager {
     this.material.uniforms.uMaskSize.value = size;
   }
 
-  private surfaces: Map<string, { h: Uint8Array; id: Uint16Array }>;
+  private surfaces: Map<string, { h: Uint16Array; id: Uint16Array }>;
 
-  static pending(seed: number): Map<string, { h: Uint8Array; id: Uint16Array }> {
+  static surfKey(seed: number, realistic = false, earth: EarthSpec | null = null): number {
+    if (earth) { let h = (seed ^ 0x3a47) >>> 0; for (const v of [earth.scale, earth.lat, earth.lon]) h = Math.imul(h ^ Math.round(v * 1e4), 16777619) >>> 0; return h; }
+    return realistic ? (seed ^ 0x7e5ca1e) >>> 0 : seed;
+  }
+
+  static pending(seed: number): Map<string, { h: Uint16Array; id: Uint16Array }> {
     let m = SURF.get(seed);
     if (!m) { SURF.clear(); m = new Map(); SURF.set(seed, m); }
     return m;
   }
 
-  static record(seed: number, cx: number, cz: number, blocks: BlockArray): { h: Uint8Array; id: Uint16Array } | null {
-    const h = new Uint8Array(256), id = new Uint16Array(256);
+  static record(seed: number, cx: number, cz: number, blocks: BlockArray): { h: Uint16Array; id: Uint16Array } | null {
+    const h = new Uint16Array(256), id = new Uint16Array(256);
+    const top = Math.min(WORLD_HEIGHT, blocks.length >> 8) - 1;
     for (let i = 0; i < 256; i++) {
-      for (let y = 255; y >= 0; y--) {
+      for (let y = top; y >= 0; y--) {
         const v = blocks[(y * 16 + (i >> 4)) * 16 + (i & 15)], b = bid(v);
         if (b && SKIP_TOP[b] !== 1) { h[i] = y; id[i] = tix(v); break; }
       }

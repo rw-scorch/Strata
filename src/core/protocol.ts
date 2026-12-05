@@ -1,3 +1,4 @@
+import type { EarthSpec } from './earth/projection';
 import type { SignData } from './signs';
 import type { Equipped } from './shop';
 import type { HostView } from './hosting';
@@ -39,6 +40,8 @@ export interface RoomMeta {
   region: string;
   arena?: ArenaKind | null;
   climate?: number;
+  realistic?: boolean;
+  earth?: EarthSpec;
 }
 
 export interface RoomInfo {

@@ -1,3 +1,4 @@
+import type { EarthData } from '../core/earth/EarthData';
 import type { Blueprint } from '../core/blueprint';
 import { localSupporterColor } from '../storage/Settings';
 import { GenRegistry, GEN_LEVEL, LEGACY_LEVEL } from '../core/worldgen/genLevel';
@@ -29,11 +30,11 @@ export class LocalSession implements GameSession {
   private playStart = Date.now();
   flying = false;
 
-  constructor(meta: WorldMeta, state: WorldState | null, chunks: ChunkManager, ev: SessionEvents, name: string, appearance: Appearance) {
+  constructor(meta: WorldMeta, state: WorldState | null, chunks: ChunkManager, ev: SessionEvents, name: string, appearance: Appearance, earth: EarthData | null = null) {
     this.meta = meta;
     this.ev = ev;
     this.chunks = chunks;
-    const gen = new WorldGenerator(meta.seed, meta.arena ?? null, meta.climate === undefined && !meta.studio && meta.secret === undefined ? undefined : { climate: meta.climate, studio: meta.studio, ...(meta.secret === undefined ? {} : { secret: meta.secret }) });
+    const gen = new WorldGenerator(meta.seed, meta.arena ?? null, meta.climate === undefined && !meta.studio && meta.secret === undefined && !meta.realistic && !earth ? undefined : { climate: meta.climate, studio: meta.studio, ...(meta.realistic ? { realistic: true } : {}), ...(earth ? { earth } : {}), ...(meta.secret === undefined ? {} : { secret: meta.secret }) });
     this.sim = new WorldSim({
       seed: meta.seed, store: chunks, gen, difficulty: meta.difficulty, emit: (e) => this.onEvent(e),
       validateMoves: false, authoritative: true, spawn: state?.spawn ?? undefined,
@@ -78,7 +79,7 @@ export class LocalSession implements GameSession {
     this.me = p;
     this.pendingMobs = state?.mobs ?? [];
     if (state?.fixtures) this.sim.loadFixtures(state.fixtures);
-    this.info = { kind: 'local', name: meta.name, seed: meta.seed, climate: meta.climate, studio: !!meta.studio, mode: p.mode, difficulty: meta.difficulty, spawn: this.sim.spawn, isOwner: true, arena: meta.arena ?? null };
+    this.info = { kind: 'local', name: meta.name, seed: meta.seed, climate: meta.climate, realistic: !!meta.realistic, ...(meta.earth ? { earth: meta.earth } : {}), studio: !!meta.studio, mode: p.mode, difficulty: meta.difficulty, spawn: this.sim.spawn, isOwner: true, arena: meta.arena ?? null };
   }
 
   private pendingMobs: WorldState['mobs'];

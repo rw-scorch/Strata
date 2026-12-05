@@ -1,3 +1,4 @@
+import type { EarthSpec } from '../core/earth/projection';
 import type { DataRecipes } from '../core/crafting';
 import type { ArenaKind } from '../core/labs/minigames/arena';
 import { dbGet, dbPut, dbDelete, dbKeys, dbAll, dbPutMany, prefixRange } from './db';
@@ -21,6 +22,8 @@ export interface WorldMeta {
   climate?: number;
   studio?: boolean;
   secret?: number;
+  realistic?: boolean;
+  earth?: EarthSpec;
 }
 
 export interface SavedPlayer {
@@ -80,8 +83,8 @@ export const WorldStorage = {
     return all.map((r) => migrate(r).meta).sort((a, b) => b.lastPlayed - a.lastPlayed);
   },
 
-  async create(name: string, seed: number, mode: GameMode, difficulty: Difficulty, arena: ArenaKind | null = null, climate?: number, studio = false): Promise<WorldMeta> {
-    const meta: WorldMeta = { id: newId(), name: name.slice(0, 32) || 'New World', seed, mode, difficulty, createdAt: Date.now(), lastPlayed: Date.now(), version: SAVE_VERSION, playTime: 0, arena, ...(arena || climate === undefined || studio ? {} : { climate }), ...(studio && !arena ? { studio: true } : {}) };
+  async create(name: string, seed: number, mode: GameMode, difficulty: Difficulty, arena: ArenaKind | null = null, climate?: number, studio = false, realistic = false, earth: EarthSpec | null = null): Promise<WorldMeta> {
+    const meta: WorldMeta = { id: newId(), name: name.slice(0, 32) || 'New World', seed, mode, difficulty, createdAt: Date.now(), lastPlayed: Date.now(), version: SAVE_VERSION, playTime: 0, arena, ...(arena || climate === undefined || studio ? {} : { climate }), ...(studio && !arena ? { studio: true } : {}), ...(realistic && !arena && !studio && !earth ? { realistic: true } : {}), ...(earth && !arena && !studio ? { earth } : {}) };
     await dbPut('worlds', meta.id, { meta, state: null } satisfies WorldRecord);
     return meta;
   },

@@ -48,7 +48,7 @@ import { Starfall } from './starfall';
 import { Crucible, type CrucibleCfg, type CrucibleView, type CrucibleStash } from './crucible';
 import { KIT_PRESETS, presetKit, kitFromInv, kitInvOf, kitName, sanitizeKits, kitSummary, type KitBook, type KitDef } from './kits';
 import { Blueprint, bpCosts, bpItem } from '../blueprint';
-import { isNether, isEnd, toNether, toOverworld, NETHER_HEIGHT, NETHER_LAVA, localX, cmdXYZ, END_X, END_SPAWN, dimOf } from '../dimension';
+import { isNether, isEnd, toNether, toOverworld, NETHER_HEIGHT, NETHER_LAVA, localX, cmdXYZ, END_X, END_SPAWN, dimOf, NETHER_EDGE } from '../dimension';
 import { portalRoomCenter } from '../worldgen/structures';
 import { EXIT_Y, exitPortalCells, gatewaySpot } from '../worldgen/end';
 
@@ -410,6 +410,7 @@ export function villagerPhase(time: number): 'idle' | 'work' | 'meet' | 'rest' {
 const MONSTER_CAP = 70;
 const FOLLOW: Record<string, number> = { hollowed: 35, cinderhusk: 35, piglin_brute: 16 };
 const CREATURE_CAP = 10;
+const CAVE_CAP = 8;
 const SPAWN_RANGE = 128;
 const DIR4H = [[1, 0], [-1, 0], [0, 1], [0, -1]];
 const FLAM: [number, number][] = [];
@@ -6123,9 +6124,9 @@ export class WorldSim {
     return this.info.exposed(Math.floor(x), Math.floor(y), Math.floor(z));
   }
 
-  private mobCounts(): { mon: number[]; cre: number[]; total: number } {
+  private mobCounts(): { mon: number[]; cre: number[]; cave: number[]; total: number } {
     const ps = [...this.players.values()];
-    const mon = new Array(ps.length).fill(0), cre = new Array(ps.length).fill(0);
+    const mon = new Array(ps.length).fill(0), cre = new Array(ps.length).fill(0), cave = new Array(ps.length).fill(0);
     let total = 0;
     for (const e of this.entities.values()) {
       if (e.kind !== 'mob') continue;
@@ -6134,17 +6135,18 @@ export class WorldSim {
       total++;
       for (let i = 0; i < ps.length; i++) {
         if (mobDist2(e.x - ps[i].x, e.y - ps[i].y, e.z - ps[i].z) > SPAWN_RANGE * SPAWN_RANGE) continue;
-        if (def.hostile || def.neutral) mon[i]++; else cre[i]++;
+        if (def.hostile || def.neutral) mon[i]++; else if (e.type === 'sulfur_cube') cave[i]++; else cre[i]++;
       }
     }
-    return { mon, cre, total };
+    return { mon, cre, cave, total };
   }
 
   private naturalSpawn(): void {
     if (this.settings.mobSpawning === false || !this.spawnChunks.size) return;
     const monsters = this.difficulty !== 'peaceful';
     const creatures = this.tickCount % 400 === 0;
-    if (!monsters && !creatures) return;
+    const caves = this.tickCount % 100 === 50;
+    if (!monsters && !creatures && !caves) return;
     const counts = this.mobCounts();
     if (counts.total >= MAX_NATURAL) return;
     const cap = this.settings.mobCap ?? MONSTER_CAP;
@@ -6161,6 +6163,10 @@ export class WorldSim {
       if (creatures && near.some((i) => counts.cre[i] < CREATURE_CAP)) {
         const n = this.spawnForChunk(false, cx, cz);
         if (n) near.forEach((i) => (counts.cre[i] += n));
+      }
+      if (caves && near.some((i) => counts.cave[i] < CAVE_CAP)) {
+        const n = this.spawnCaveChunk(cx, cz);
+        if (n) near.forEach((i) => (counts.cave[i] += n));
       }
       if (this.info.budget < 0) break;
     }
@@ -6195,7 +6201,6 @@ export class WorldSim {
     if (top < 0 && !this.info.heightMap(cx, cz)) return 0;
     const y = this.rng.int(Math.min(WORLD_HEIGHT - 2, top + 1) + 1);
     if (y < 1 || isSolid(this.get(sx, y, sz))) return 0;
-    if (!hostile) { const c = this.spawnSulfurCubes(sx, y, sz); if (c) return c; }
     let spawned = 0;
     for (let g = 0; g < 3; g++) {
       let x = sx, z = sz;
@@ -6232,6 +6237,19 @@ export class WorldSim {
       }
     }
     return spawned;
+  }
+
+  private spawnCaveChunk(cx: number, cz: number): number {
+    if (isNether(cx * 16) || isEnd(cx * 16)) return 0;
+    const sx = cx * 16 + this.rng.int(16), sz = cz * 16 + this.rng.int(16);
+    const top = this.info.top(sx, sz);
+    if (top < 0 && !this.info.heightMap(cx, cz)) return 0;
+    const y = this.rng.int(Math.min(WORLD_HEIGHT - 2, top + 1) + 1);
+    if (y < 1 || isSolid(this.get(sx, y, sz)) || !this.isTicking(sx, sz)) return 0;
+    let reach = Infinity;
+    for (const p of this.players.values()) if (!p.dead) reach = Math.min(reach, mobDist2(p.x - sx - 0.5, p.y - y, p.z - sz - 0.5));
+    if (reach > SPAWN_RANGE * SPAWN_RANGE) return 0;
+    return this.spawnSulfurCubes(sx, y, sz);
   }
 
   private spawnSulfurCubes(sx: number, sy: number, sz: number): number {
@@ -8377,7 +8395,7 @@ export class WorldSim {
       case 'help': {
         const base = 'Teleports: /spawn, /sethome [name], /home [name], /delhome <name>, /homes, /tpa <player>, /tpahere <player>, /tpaccept, /tpdeny, /back, /rtp (random spot within 2500 blocks). Kits: /kit list, /kit <name>. Teleports take a short warm-up and are blocked in combat. Other: /coords, /clearsel, /help.';
         if (!allowed) return base;
-        return `${base} Admin and creative: /time set day|noon|night|midnight|<n>, /time cycle on|off, /weather clear|rain|thunder, /give <item> [n], /enchant <enchantment> [level], /unenchant [enchantment|all], /enchantmax, /kit maxdiamond|maxnetherite, /lootdrop, /repair, /heal, /tp <x> <y> <z> [overworld|nether] (~ for relative), /setspawn, /summon <creature> [n], /kill, /pos1, /pos2, /fill <block> [hollow|outline], /replace <from> <to>, /seed, /locate <${Object.keys(LOCATE_NAMES).join('|')}>, /gamerule <rule> [value]${p.op ? ', /gamemode survival|creative, /troll <prank> <player>, /anticheat status|on|off|level|kick|log' : ''}${p.op && this.serverMode ? ', /countdown <time> [label], /resetworld <time> confirm (owner)' : ''}.`;
+        return `${base} Admin and creative: /time set day|noon|night|midnight|<n>, /time cycle on|off, /weather clear|rain|thunder, /give <item> [n], /enchant <enchantment> [level], /unenchant [enchantment|all], /enchantmax, /kit maxdiamond|maxnetherite, /lootdrop, /repair, /heal, /tp <x> <y> <z> [overworld|nether] (~ for relative), ${this.gen.earth ? '/tpll <latitude> <longitude>, ' : ''}/setspawn, /summon <creature> [n], /kill, /pos1, /pos2, /fill <block> [hollow|outline], /replace <from> <to>, /seed, /locate <${Object.keys(LOCATE_NAMES).join('|')}>, /gamerule <rule> [value]${p.op ? ', /gamemode survival|creative, /troll <prank> <player>, /anticheat status|on|off|level|kick|log' : ''}${p.op && this.serverMode ? ', /countdown <time> [label], /resetworld <time> confirm (owner)' : ''}.`;
       }
       case 'seed': if (this.serverMode && !p.op) return 'Only operators can see the seed on a server.'; return `Seed: ${this.seed}`;
       case 'gamerule': {
@@ -8601,6 +8619,17 @@ export class WorldSim {
       }
       case 'spawn': {
         return this.warpPlayer(p, this.spawn.x, this.spawn.y, this.spawn.z, true, 'Teleported to the world spawn.').msg;
+      }
+      case 'tpll': {
+        if (!allowed) return need();
+        const E = this.gen.earth;
+        if (!E) return 'This is not a Terra world, so it has no latitude and longitude.';
+        const nums = parts.slice(1).join(' ').replace(/,/g, ' ').trim().split(/\s+/).map(Number);
+        if (nums.length < 2 || !nums.slice(0, 2).every(Number.isFinite) || Math.abs(nums[0]) > 84 || Math.abs(nums[1]) > 180) return 'Usage: /tpll <latitude> <longitude>, for example /tpll -41.29 174.78';
+        const [x, z] = E.proj.xz(nums[0], nums[1]);
+        if (Math.abs(x) > NETHER_EDGE - 64 || Math.abs(z) > 2.9e7) return `That place is outside this world. At 1:${E.spec.scale} the world spans about ${Math.round(((NETHER_EDGE - 64) * 2 * E.spec.scale) / 1000).toLocaleString()} km east to west around its start.`;
+        const y = Math.max(SEA_LEVEL, this.gen.column(Math.floor(x), Math.floor(z)).height) + 2;
+        return this.warpPlayer(p, Math.floor(x) + 0.5, y, Math.floor(z) + 0.5, true, `Teleported to ${nums[0].toFixed(4)}, ${nums[1].toFixed(4)}.`).msg;
       }
       case 'rtp': case 'wild': case 'randomtp':
         return this.randomTeleport(p, allowed);

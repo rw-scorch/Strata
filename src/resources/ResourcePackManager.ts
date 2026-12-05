@@ -18,7 +18,7 @@ export interface ComposedPack {
   itemNames: Map<string, string>;
 }
 
-export interface InstalledPack { manifest: PackManifest; iconURL: string | null; }
+export interface InstalledPack { manifest: PackManifest; iconURL: string | null; refreshable: boolean; }
 
 const MAX_PACK_BYTES = 80 * 1024 * 1024;
 
@@ -42,6 +42,7 @@ export async function decodeImage(bytes: Uint8Array): Promise<ImageSource> {
 
 class Manager {
   private listeners = new Set<() => void>();
+  revision = 0;
 
   onChange(fn: () => void): () => void { this.listeners.add(fn); return () => this.listeners.delete(fn); }
   private changed(): void { for (const l of this.listeners) l(); }
@@ -51,7 +52,8 @@ class Manager {
     const out: InstalledPack[] = [];
     for (const m of manifests) {
       const icon = await dbGet<Uint8Array>('packfiles', `${m.id}|__icon`);
-      out.push({ manifest: m, iconURL: icon ? URL.createObjectURL(new Blob([icon as BlobPart], { type: 'image/png' })) : null });
+      const refreshable = (await dbKeys('packfiles', prefixRange(`${m.id}|__zip`))).length > 0;
+      out.push({ manifest: m, iconURL: icon ? URL.createObjectURL(new Blob([icon as BlobPart], { type: 'image/png' })) : null, refreshable });
     }
     return out.sort((a, b) => b.manifest.importedAt - a.manifest.importedAt);
   }
@@ -60,6 +62,7 @@ class Manager {
     if (file.size > MAX_PACK_BYTES) throw new Error(`That file is ${(file.size / 1048576).toFixed(0)} MB. The limit is 80 MB.`);
     const data = new Uint8Array(await file.arrayBuffer());
     const res: ImportedPack = await importPack(file.name, data);
+    void navigator.storage?.persist?.().catch(() => false);
     await this.store(res, data, file.name);
     return res.manifest;
   }
@@ -69,7 +72,16 @@ class Manager {
     return all.filter((m) => packStale(m));
   }
 
+  private running: Promise<{ upgraded: string[]; missing: string[] }> | null = null;
+
   async upgrade(ids: string[], onStart?: (name: string) => void): Promise<{ upgraded: string[]; missing: string[] }> {
+    while (this.running) await this.running.catch(() => null);
+    this.running = this.upgradeNow(ids, onStart);
+    try { return await this.running; } finally { this.running = null; }
+  }
+
+  private async upgradeNow(ids: string[], onStart?: (name: string) => void): Promise<{ upgraded: string[]; missing: string[] }> {
+    void navigator.storage?.persist?.().catch(() => false);
     const upgraded: string[] = [], missing: string[] = [];
     for (const id of ids) {
       const m = await dbGet<PackManifest>('packs', id);
@@ -90,13 +102,16 @@ class Manager {
 
   private async store(res: ImportedPack, zip?: Uint8Array, fileName?: string): Promise<void> {
     const id = res.manifest.id;
-    const old = await dbKeys('packfiles', prefixRange(`${id}|`));
-    for (const k of old) await dbDelete('packfiles', k);
-    const entries: [string, unknown][] = Object.entries(res.files).map(([p, d]) => [`${id}|${p}`, d]);
-    if (res.icon) entries.push([`${id}|__icon`, res.icon]);
+    const entries: [string, unknown][] = [];
     if (zip) { entries.push([`${id}|__zip`, zip]); entries.push([`${id}|__name`, fileName ?? 'pack.zip']); }
+    if (res.icon) entries.push([`${id}|__icon`, res.icon]);
+    for (const [p, d] of Object.entries(res.files)) entries.push([`${id}|${p}`, d]);
+    const keep = new Set(entries.map(([k]) => k));
+    if (!zip) { keep.add(`${id}|__zip`); keep.add(`${id}|__name`); }
     for (let i = 0; i < entries.length; i += 200) await dbPutMany('packfiles', entries.slice(i, i + 200));
     await dbPut('packs', id, res.manifest);
+    for (const k of await dbKeys('packfiles', prefixRange(`${id}|`))) if (!keep.has(k as string)) await dbDelete('packfiles', k);
+    this.revision++;
     this.changed();
   }
 
@@ -104,6 +119,7 @@ class Manager {
     const keys = await dbKeys('packfiles', prefixRange(`${id}|`));
     for (const k of keys) await dbDelete('packfiles', k);
     await dbDelete('packs', id);
+    this.revision++;
     updateSettings({ activePacks: getSettings().activePacks.filter((x) => x !== id) });
     this.changed();
   }

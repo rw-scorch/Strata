@@ -297,7 +297,7 @@ export class Menus {
       list.appendChild(h('div', { class: 'list-item' }, thumb,
         h('div', { class: 'meta' },
           h('div', { class: 'name' }, w.name),
-          h('div', { class: 'sub' }, `${MODE_TITLES[w.mode].title} (${MODE_TITLES[w.mode].sub}) · ${w.difficulty} · ${fmtDate(w.lastPlayed)}${w.playTime ? ` · ${fmtTime(w.playTime)}` : ''}`),
+          h('div', { class: 'sub' }, `${MODE_TITLES[w.mode].title} (${MODE_TITLES[w.mode].sub})${w.earth ? ` · Terra 1:${w.earth.scale}` : w.realistic ? ' · Truescale' : ''} · ${w.difficulty} · ${fmtDate(w.lastPlayed)}${w.playTime ? ` · ${fmtTime(w.playTime)}` : ''}`),
         ),
         h('div', { class: 'actions' },
           h('button', { class: 'btn small primary', onclick: () => this.app.playLocal(w) }, 'Play'),
@@ -309,7 +309,7 @@ export class Menus {
 
   private worldActions(w: WorldMeta): void {
     const m = modal(w.name, h('div', { class: 'stack' },
-      h('div', { class: 'kv small' }, h('dt', {}, 'Seed'), h('dd', {}, String(w.seed)), h('dt', {}, 'Created'), h('dd', {}, fmtDate(w.createdAt)), h('dt', {}, 'Mode'), h('dd', {}, `${MODE_TITLES[w.mode].title} (${MODE_TITLES[w.mode].sub})`)),
+      h('div', { class: 'kv small' }, h('dt', {}, 'Seed'), h('dd', {}, String(w.seed)), h('dt', {}, 'Created'), h('dd', {}, fmtDate(w.createdAt)), h('dt', {}, 'Mode'), h('dd', {}, `${MODE_TITLES[w.mode].title} (${MODE_TITLES[w.mode].sub})`), h('dt', {}, 'Shape'), h('dd', {}, w.earth ? `Terra, 1:${w.earth.scale}, starting at ${w.earth.lat.toFixed(3)}, ${w.earth.lon.toFixed(3)}` : w.realistic ? 'Truescale' : 'Classic')),
       h('button', { class: 'btn', onclick: async () => { const n = await promptDialog('Rename world', 'World name', w.name); if (n) { await WorldStorage.rename(w.id, n); m.close(); void this.worlds(); } } }, 'Rename'),
       h('button', { class: 'btn', onclick: async () => { const d = await WorldStorage.duplicate(w.id); if (d) toast(`Created "${d.name}"`, 'success'); m.close(); void this.worlds(); } }, 'Duplicate'),
       h('button', { class: 'btn', onclick: async () => { try { download(await WorldStorage.exportWorld(w.id), `${w.name.replace(/[^a-z0-9]+/gi, '_')}.strata.json`); } catch (e) { toast((e as Error).message, 'error'); } } }, 'Export backup'),
@@ -326,6 +326,9 @@ export class Menus {
     let region = s.region;
     const CLIMATES: [number, string][] = [[0.5, 'Patchwork'], [0.75, 'Compact'], [1, 'Natural'], [1.5, 'Broad'], [2.5, 'Vast'], [4, 'Continental']];
     let climateI = 2;
+    let realistic = false;
+    let terra = false;
+    let terraScale = 10, terraPlace = 0, terraLat = -41.2865, terraLon = 174.7762;
     let studio = false;
     let pvp = true, guestsBuild = true, cheats = false, sharePack = !!this.app.activePackRef(), personalPacks = true;
     const name = h('input', { class: 'input', value: multi ? `${s.playerName || 'Wayfarer'}'s World` : 'New World', maxlength: 32 }) as HTMLInputElement;
@@ -365,7 +368,7 @@ export class Menus {
       clear(err);
       const sd = seedFromInput(seed.value);
       if (!multi) {
-        const meta = await WorldStorage.create(name.value.trim() || 'New World', sd, studio ? 'creative' : mode, studio ? 'peaceful' : difficulty, arena, arena || studio ? undefined : CLIMATES[climateI][0], studio);
+        const meta = await WorldStorage.create(name.value.trim() || 'New World', sd, studio ? 'creative' : mode, studio ? 'peaceful' : difficulty, arena, arena || studio || terra ? undefined : CLIMATES[climateI][0], studio, realistic && !arena && !studio && !terra, terra && !arena && !studio ? terraSpec() : null);
         this.app.playLocal(meta);
         return;
       }
@@ -378,7 +381,7 @@ export class Menus {
           body: JSON.stringify({
             name: name.value.trim() || 'Untitled World', seed: sd, mode, difficulty, maxPlayers, ownerId: id.id, ownerSecret: id.secret,
             ownerName: s.playerName || 'Wayfarer', region: region === 'auto' ? undefined : region,
-            settings: { pvp: pvp || !!arena, guestsBuild, cheats, personalPacks }, pack: sharePack ? this.app.activePackRef() : null, arena, climate: arena ? undefined : CLIMATES[climateI][0],
+            settings: { pvp: pvp || !!arena, guestsBuild, cheats, personalPacks }, pack: sharePack ? this.app.activePackRef() : null, arena, climate: arena || terra ? undefined : CLIMATES[climateI][0], realistic: realistic && !arena && !terra, ...(terra && !arena ? { earth: terraSpec() } : {}),
           }),
         });
         const j = await res.json() as { code?: string; room?: RoomMeta; error?: string };
@@ -395,7 +398,50 @@ export class Menus {
       h('div', { class: 'section-title' }, 'Climate Breadth'),
       slider('Biome size', 0, CLIMATES.length - 1, 1, climateI, (v) => `${CLIMATES[v][1]} (${CLIMATES[v][0]}x)`, (v) => { climateI = v; }),
       h('div', { class: 'small muted' }, 'Biomes follow temperature like Java: deserts and jungles sit in warm belts, snow in cold ones, with temperate land between. Larger settings stretch every climate zone so biomes are bigger and change more gradually.'));
-    modeBlock.append(h('div', { class: 'section-title' }, 'Game mode'), modes, climateBlock);
+    const PLACES: [string, number, number][] = [
+      ['Wellington, New Zealand', -41.2865, 174.7762], ['Auckland, New Zealand', -36.8485, 174.7633], ['Queenstown, New Zealand', -45.0312, 168.6626],
+      ['Aoraki / Mount Cook, New Zealand', -43.7340, 170.0960], ['Christchurch, New Zealand', -43.5321, 172.6362], ['Sydney, Australia', -33.8568, 151.2153],
+      ['Tokyo, Japan', 35.6762, 139.6503], ['London, England', 51.5072, -0.1276], ['New York, USA', 40.7128, -74.0060], ['Grand Canyon, USA', 36.0544, -112.1401],
+      ['Jungfrau, Swiss Alps', 46.5370, 7.9620], ['Everest Base Camp, Nepal', 28.0026, 86.8528], ['Kilauea, Hawaii', 19.4069, -155.2834],
+      ['Rio de Janeiro, Brazil', -22.9068, -43.1729], ['Cape Town, South Africa', -33.9249, 18.4241], ['Custom latitude and longitude', NaN, NaN],
+    ];
+    const SCALES: [number, string][] = [[1, '1:1 (true size)'], [10, '1:10'], [100, '1:100 (whole planet fits)'], [1000, '1:1000 (countries in a few minutes)']];
+    const terraSpec = () => ({ scale: terraScale, lat: terraLat, lon: terraLon });
+    const terraBlock = h('div', {});
+    const renderTerra = () => {
+      clear(terraBlock);
+      if (!terra) return;
+      const place = h('select', { class: 'input', onchange: (e: Event) => { terraPlace = Number((e.target as HTMLSelectElement).value); const p = PLACES[terraPlace]; if (Number.isFinite(p[1])) { terraLat = p[1]; terraLon = p[2]; } renderTerra(); } },
+        ...PLACES.map(([n], i) => h('option', { value: String(i), ...(i === terraPlace ? { selected: true } : {}) }, n)));
+      const scale = h('select', { class: 'input', onchange: (e: Event) => { const v = (e.target as HTMLSelectElement).value; terraScale = v === 'c' ? terraScale : Number(v); renderTerra(); } },
+        ...SCALES.map(([v, n]) => h('option', { value: String(v), ...(v === terraScale ? { selected: true } : {}) }, n)),
+        h('option', { value: 'c', ...(SCALES.every(([v]) => v !== terraScale) ? { selected: true } : {}) }, 'Custom'));
+      const num = (label: string, val: number, min: number, max: number, step: number, set: (v: number) => void) => h('label', { class: 'small' }, label, ' ',
+        h('input', { class: 'input', type: 'number', min: String(min), max: String(max), step: String(step), value: String(val), style: 'width:9em', onchange: (e: Event) => { const v = Number((e.target as HTMLInputElement).value); if (Number.isFinite(v)) { set(Math.max(min, Math.min(max, v))); renderTerra(); } } }));
+      const km = Math.round(480 * terraScale);
+      terraBlock.append(
+        h('div', { class: 'section-title' }, 'Terra'),
+        h('div', { class: 'row' }, h('span', { class: 'small' }, 'Start at '), place),
+        ...(!Number.isFinite(PLACES[terraPlace][1]) ? [h('div', { class: 'row' }, num('Latitude', terraLat, -84, 84, 0.0001, (v) => { terraLat = v; }), num('Longitude', terraLon, -180, 180, 0.0001, (v) => { terraLon = v; }))] : []),
+        h('div', { class: 'row' }, h('span', { class: 'small' }, 'Scale '), scale, num('metres per block', terraScale, 1, 2000, 1, (v) => { terraScale = v; })),
+        h('div', { class: 'small muted' }, `One block is ${terraScale} m on the ground at your start. ${km >= 40000 ? 'The whole planet fits east to west.' : `East to west the world spans about ${km.toLocaleString()} km around your start, with the Nether and End beyond it; north to south it is open.`} Heights above about 400 blocks are gently squeezed so the tallest mountains fit. Map data downloads as you explore and is saved for next time.`),
+      );
+    };
+    const shapes = h('div', { class: 'mode-cards' });
+    const renderShapes = () => {
+      clear(shapes);
+      for (const [v, title, sub, desc] of [
+        ['classic', 'Classic', 'Blocky', 'Familiar block-game proportions: small trees, narrow rivers and biomes a few hundred blocks across.'],
+        ['terra', 'Terra', 'Real Earth', 'The real planet: coastlines, mountains, sea floors, lakes and major rivers from public map data, biomes from the real climate, and Truescale trees. Pick where to start and how big it should be.'],
+        ['truescale', 'Truescale', 'Realistic', 'One block is one metre. Trees 15 to 70 blocks tall, rivers that gather from streams into wide meandering channels, lakes and waterfalls, oceans down to the sea floor, ranges up to 470 and biomes kilometres across.'],
+      ] as [string, string, string, string][]) {
+        const on = v === 'terra' ? terra : v === 'truescale' ? realistic && !terra : !realistic && !terra;
+        shapes.appendChild(h('button', { class: `mode-card${on ? ' on' : ''}`, onclick: () => { terra = v === 'terra'; realistic = v === 'truescale'; climateBlock.style.display = terra ? 'none' : ''; renderShapes(); renderTerra(); } },
+          h('b', {}, title), h('span', { class: 'badge' }, sub), h('small', {}, desc)));
+      }
+    };
+    renderShapes();
+    modeBlock.append(h('div', { class: 'section-title' }, 'Game mode'), modes, h('div', { class: 'section-title' }, 'World shape'), shapes, terraBlock, climateBlock);
     const mpOptions = multi ? [
       slider('Maximum players', 1, MAX_PLAYERS_LIMIT, 1, maxPlayers, (v) => `${v}`, (v) => { maxPlayers = v; }),
       select('Server region', REGIONS as [string, string][], region, (v) => { region = v; }),
@@ -818,6 +864,8 @@ export class Menus {
       h('p', { class: 'small', style: 'margin:0' }, 'Every built-in texture, creature, icon, sound effect and music phrase is generated procedurally by the game itself. No third-party art or audio is bundled.'),
       h('div', { class: 'section-title' }, 'Resource packs'),
       h('p', { class: 'small', style: 'margin:0' }, 'Imported resource packs stay on your device and remain the property of their creators. Use them in line with their licences and, for official Minecraft packs, the Minecraft EULA and usage guidelines.'),
+      h('div', { class: 'section-title' }, 'Terra map data'),
+      h('p', { class: 'small', style: 'margin:0' }, 'Terra worlds are built from public map data. Elevation and sea floors: Terrain Tiles on AWS by Mapzen, made from 3DEP, SRTM and GMTED2010 courtesy of the U.S. Geological Survey; ETOPO1 by NOAA; EU-DEM produced using Copernicus data; New Zealand: LINZ, Crown copyright, CC BY 3.0 NZ; Australia: Commonwealth of Australia (Geoscience Australia), CC BY 4.0; Austria: offene Daten Österreichs, Digitales Geländemodell (DGM), CC BY 3.0 AT; Canada: contains information licensed under the Open Government Licence – Canada; Norway: Kartverket, CC BY 4.0; Mexico: INEGI, Continental relief; UK: Environment Agency copyright and/or database right, Open Government Licence; ArcticDEM: DEMs created from DigitalGlobe, Inc. imagery and funded under National Science Foundation awards. Climate: Köppen-Geiger maps 1991–2020 by Beck et al. (2023), Scientific Data 10, 724, CC BY 4.0. Rivers and lakes: Natural Earth (public domain). Map data is not for navigation.'),
       h('div', { class: 'section-title' }, 'Open-source libraries'),
       h('p', { class: 'small', style: 'margin:0' }, 'three.js (MIT licence) · fflate (MIT licence)'),
       h('div', { class: 'section-title' }, 'Notice'),

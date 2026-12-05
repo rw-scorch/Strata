@@ -1,3 +1,4 @@
+import type { EarthSpec } from '../core/earth/projection';
 import type { CrucibleView } from '../core/sim/crucible';
 import type { Blueprint } from '../core/blueprint';
 import type { BlockArray } from '../core/chunk';
@@ -71,6 +72,8 @@ export interface SessionInfo {
   name: string;
   seed: number;
   climate?: number;
+  realistic?: boolean;
+  earth?: EarthSpec;
   studio?: boolean;
   mode: GameMode;
   difficulty: Difficulty;

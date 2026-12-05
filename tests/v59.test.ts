@@ -104,3 +104,40 @@ describe('v59 ores', () => {
     expect(coal).toBeGreaterThan(40);
   });
 });
+
+import { WorldSim, WorldStore, newPlayer } from '../src/core/sim/WorldSim';
+import { SU } from '../src/core/blocks';
+
+describe('v59.1 sulfur cube spawning', () => {
+  it('spawns cubes in sulfur caves even when nearby animals fill the creature cap', () => {
+    const chunks = new Map<string, ChunkData>();
+    const get = (cx: number, cz: number) => { const k = `${cx},${cz}`; let c = chunks.get(k); if (!c) { c = new ChunkData(cx, cz); chunks.set(k, c); } return c; };
+    const store: WorldStore = { getBlock: (x, y, z) => get(x >> 4, z >> 4).get(x & 15, y, z & 15), setBlock: (x, y, z, v) => get(x >> 4, z >> 4).set(x & 15, y, z & 15, v), isLoaded: () => true, raw: (cx, cz) => get(cx, cz).blocks };
+    for (let x = -64; x <= 64; x++) for (let z = -64; z <= 64; z++) { store.setBlock(x, 0, z, B.STONE); store.setBlock(x, 1, z, makeBlock(SU.SULFUR)); }
+    let now = 1000;
+    const sim = new WorldSim({ seed: 59, store, gen: new WorldGenerator(59), difficulty: 'peaceful', emit: () => {}, validateMoves: false, authoritative: true, spawn: { x: 0, y: 2, z: 0 } });
+    const p = newPlayer('a', 'A', 'creative', { x: 0.5, y: 2, z: 0.5 });
+    sim.addPlayer(p);
+    p.x = 0.5; p.y = 2; p.z = 0.5;
+    for (let i = 0; i < 15; i++) sim.spawnMob('woolhorn', 3.5 + i % 5, 2, 3.5 + Math.floor(i / 5)).persistent = true;
+    for (let i = 0; i < 2400; i++) { now += 50; sim.setNow(now); sim.tick(); }
+    const cubes = [...sim.entities.values()].filter((e) => e.type === 'sulfur_cube');
+    expect(cubes.length).toBeGreaterThanOrEqual(2);
+    expect(cubes.length).toBeLessThanOrEqual(14);
+    expect(cubes.every((e) => Math.hypot(e.x - p.x, e.z - p.z) >= 24)).toBe(true);
+  });
+});
+
+import { ITEMS } from '../src/core/items';
+import { DEFAULT_TEXTURE_KEYS, defaultItemTexture } from '../src/resources/DefaultTextures';
+
+describe('release texture audit', () => {
+  it('gives every block face and every item a built-in texture', () => {
+    const keys = new Set(DEFAULT_TEXTURE_KEYS);
+    const blocks: string[] = [], items: string[] = [];
+    for (const b of BLOCKS) if (b && b.render !== 'none') for (const f of new Set(Object.values(b.faces) as string[])) if (!keys.has(f)) blocks.push(`${b.key}:${f}`);
+    for (const i of ITEMS) if (i && !keys.has(i.texture) && !defaultItemTexture(i.texture)) items.push(`${i.key}:${i.texture}`);
+    expect(blocks).toEqual([]);
+    expect(items).toEqual([]);
+  });
+});

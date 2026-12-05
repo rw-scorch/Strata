@@ -1,3 +1,4 @@
+import type { EarthSpec } from '../core/earth/projection';
 import { allBits, hasBit, withBit } from '../core/bits';
 import { BlueprintGhost } from './BlueprintGhost';
 import type { BlockArray } from '../core/chunk';
@@ -90,7 +91,7 @@ export class Renderer {
   refreshHand(): void { this.handItemId = -2; }
   private lodScene = new THREE.Scene();
   private lodCam = new THREE.PerspectiveCamera(70, 1, 2, 10000);
-  private lodWorld: { seed: number; arena: ArenaKind | null; climate?: number; studio?: boolean } | null = null;
+  private lodWorld: { seed: number; arena: ArenaKind | null; climate?: number; studio?: boolean; realistic?: boolean; earth?: EarthSpec | null } | null = null;
   private lodOn = false;
   caveCulling = true;
   visibleSections = 0;
@@ -237,8 +238,8 @@ export class Renderer {
     this.resize();
   }
 
-  setLodWorld(seed: number, arena: ArenaKind | null, climate?: number, studio = false): void {
-    this.lodWorld = { seed, arena, climate, studio };
+  setLodWorld(seed: number, arena: ArenaKind | null, climate?: number, studio = false, realistic = false, earth: EarthSpec | null = null): void {
+    this.lodWorld = { seed, arena, climate, studio, realistic, earth };
     this.configureLod();
   }
 
@@ -250,7 +251,7 @@ export class Renderer {
       return;
     }
     if (!this.lod) {
-      this.lod = new LodManager(this.lodWorld!.seed, this.lodWorld!.arena, this.atlas.lodColors(), this.uniforms, this.lodWorld!.climate, this.lodWorld!.studio);
+      this.lod = new LodManager(this.lodWorld!.seed, this.lodWorld!.arena, this.atlas.lodColors(), this.uniforms, this.lodWorld!.climate, this.lodWorld!.studio, this.lodWorld!.realistic, this.lodWorld!.earth ?? null);
       this.lodScene.add(this.lod.group);
     }
     this.lod.configure(Math.max(dist, (s!.renderDistance + 2)), LOD_SAMPLES[s!.lodQuality ?? 'medium'], LOD_SPLIT[s!.lodQuality ?? 'medium']);
@@ -341,7 +342,7 @@ export class Renderer {
 
   addSurface(cx: number, cz: number, blocks: BlockArray): void {
     if (this.lod) this.lod.addSurface(cx, cz, blocks);
-    else if (this.lodWorld && !this.lodWorld.arena) LodManager.record(this.lodWorld.seed, cx, cz, blocks);
+    else if (this.lodWorld && !this.lodWorld.arena) LodManager.record(LodManager.surfKey(this.lodWorld.seed, this.lodWorld.realistic, this.lodWorld.earth ?? null), cx, cz, blocks);
   }
 
   resize(): void {

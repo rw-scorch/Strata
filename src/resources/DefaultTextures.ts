@@ -1040,6 +1040,24 @@ function dragonScale(key: string): Px {
   return p;
 }
 
+{
+  const T = TEX;
+  const crack = (p: Px, key: string, c: RGBA) => { const r = rngFor(key); for (let n = 0; n < 2; n++) { let x = 2 + r.int(12), y = 0; while (y < 16) { p.set(x, y, c); y++; x = Math.max(0, Math.min(15, x + r.int(3) - 1)); } } return p; };
+  const band = (p: Px, rows: number[], c: RGBA, hi: RGBA) => { for (const y of rows) for (let x = 0; x < 16; x++) p.set(x, y, x % 5 === 2 ? hi : c); return p; };
+  const iron = hex(0x3a3a40), ironHi = hex(0x8a8a94), wood = hex(0x3e2a1c);
+  T.smithing_table_top = () => { const p = rim(noise('smt', hex(0x2e2f36), 0.08), hex(0x1c1d22)); for (let i = 2; i < 14; i++) { p.set(i, 2, hex(0x484a52)); p.set(2, i, hex(0x484a52)); } for (const [x, y] of [[3, 3], [12, 3], [3, 12], [12, 12]]) p.set(x, y, ironHi); return p; };
+  T.smithing_table_bottom = () => planks('smb', wood);
+  T.smithing_table_side = () => { const p = band(planks('sms', hex(0x4a3222)), [0, 1], iron, ironHi); for (let y = 2; y < 16; y++) { p.set(0, y, iron); p.set(15, y, iron); } return p; };
+  T.smithing_table_front = () => { const p = T.smithing_table_side(); for (let y = 5; y < 13; y++) p.set(9, y, hex(0x6b4a30)); for (let x = 6; x < 13; x++) { p.set(x, 5, ironHi); p.set(x, 6, iron); } for (let y = 6; y < 12; y++) { p.set(4, y, ironHi); p.set(5, y + 1, iron); } return p; };
+  const rings = (key: string, base: number, ring: number, dark: number) => { const p = noise(key, hex(base), 0.1); for (let y = 0; y < 16; y++) for (let x = 0; x < 16; x++) { const d = Math.hypot(x - 7.5, y - 7.5); if (Math.abs(d - 3) < 0.6 || Math.abs(d - 6) < 0.6) p.set(x, y, hex(ring)); else if (d < 1.5) p.set(x, y, hex(dark)); } return p; };
+  T.ancient_debris_top = () => rings('adt', 0x5e4a42, 0x7a6256, 0x3a2a26);
+  T.ancient_debris_side = () => { const p = speckle(noise('ads', hex(0x5a463e), 0.14), 'ads', [hex(0x3c2c28), hex(0x7a6256)], 30, 2); for (let x = 0; x < 16; x++) for (const y of [4, 9, 13]) if ((x + y) % 3) p.set(x, y, hex(0x6e584c)); return p; };
+  T.cinderite_block = () => speckle(framed(noise('cnb', hex(0x3a3236), 0.06), hex(0x4c4246), hex(0x221c1f)), 'cnb', [hex(0x7a2e1c), hex(0x9a4422)], 6);
+  T.gilded_blackstone = () => speckle(T.blackstone(), 'gbk', [hex(0xe8b830), hex(0xf8dc70), hex(0xb08418)], 22, 2);
+  T.cracked_polished_blackstone_bricks = () => crack(T.polished_blackstone_bricks(), 'cpbb', hex(0x100c12));
+  T.chiseled_polished_blackstone = () => { const p = T.polished_blackstone(); for (let i = 4; i < 12; i++) { p.set(i, 4, hex(0x1c181e)); p.set(i, 11, hex(0x4a444e)); p.set(4, i, hex(0x1c181e)); p.set(11, i, hex(0x4a444e)); } for (let i = 6; i < 10; i++) { p.set(i, 7, hex(0x5a5460)); p.set(7, i, hex(0x5a5460)); } return p; };
+}
+
 export function defaultBlockTexture(key: string): Px {
   const f = TEX[key];
   if (f) return f();
@@ -1206,6 +1224,11 @@ const ITEM_MAP: Record<string, () => Px> = {
   charcoal: () => drawSprite(SPRITES.charcoal.rows, SPRITES.charcoal.pal),
   iron_ingot: () => drawSprite(SPRITES.ingot.rows, SPRITES.ingot.pal),
   gold_ingot: () => drawSprite(SPRITES.ingot.rows, { a: 0x8a6a10, b: 0xd8b020, c: 0xfff0a0 }),
+  cinderite_scrap: () => drawSprite(['................', '................', '.....aa.........', '....abba..aa....', '...abccbaabba...', '...abcdcbbccba..', '..abccccbcdcba..', '..abcdccccccba..', '..abbccccdccba..', '...abbcccccba...', '....aabbccbba...', '......aabbaa....', '........aa......', '................', '................', '................'], { a: 0x1a1214, b: 0x3a2a2c, c: 0x5a4440, d: 0xb05a2c }),
+  cinderite_upgrade_smithing_template: () => drawSprite(['................', '..aaaaaaaaaaaa..', '..abbbbbbbbbba..', '..abccccccccba..', '..abcbbbbbbcba..', '..abcbddddbcba..', '..abcbdeedbcba..', '..abcbdeedbcba..', '..abcbddddbcba..', '..abcbbbbbbcba..', '..abccccccccba..', '..abbbbbbbbbba..', '..aaaaaaaaaaaa..', '................', '................', '................'], { a: 0x1a1618, b: 0x3c3438, c: 0x2a2428, d: 0x5a2e1c, e: 0xd8642a }),
+  saddle: () => drawSprite(['................', '................', '................', '.....aaaaaa.....', '....abbbbbba....', '...abbccccbba...', '..abbccccccbba..', '..abbbbbbbbbba..', '...aabbbbbbaa...', '....aaddddaa....', '......d..d......', '......d..d......', '.....ee..ee.....', '................', '................', '................'], { a: 0x4a2a10, b: 0x8a5226, c: 0xa86a36, d: 0x3a3a40, e: 0x8a8a94 }),
+  warped_fungus_on_a_stick: () => drawSprite(['................', '............aa..', '...........ab.s.', '..........ab..s.', '.........ab...s.', '........ab....s.', '.......ab.....s.', '......ab.....ff.', '.....ab.....ffff', '....ab......fof.', '...ab........g..', '..ab............', '.ab.............', 'ab..............', '................', '................'], { a: 0x4a3014, b: 0x7a5228, s: 0xd0d0d0, f: 0x16907e, o: 0xf08a2a, g: 0xd8c8a0 }),
+  cinderite_ingot: () => drawSprite(SPRITES.ingot.rows, { a: 0x1a1416, b: 0x3a3034, c: 0x5e4e54 }),
   aetherite: () => drawSprite(SPRITES.gem.rows, SPRITES.gem.pal),
   flint: () => drawSprite(SPRITES.flint.rows, SPRITES.flint.pal),
   feather: () => drawSprite(SPRITES.feather.rows, SPRITES.feather.pal),

@@ -102,12 +102,12 @@ class App {
   }
 
   async rebuildAtlas(ids: string[]): Promise<TextureAtlas> {
-    const key = ids.join('|');
-    if (this.atlas && key === this.atlasKey) return this.atlas;
     if (ids.length) {
       const up = await ResourcePackManager.upgrade(ids, (n) => toast(`Updating ${n} for this version...`, 'info', 2500));
-      if (up.missing.length && !(window as unknown as { __reimp?: boolean }).__reimp) (window as unknown as { __reimp?: boolean }).__reimp = true, toast(`${up.missing.join(', ')} was imported by an older version. Open Resource Packs and tap "Re-import this pack" to get textures for new blocks, villagers and screens.`, 'info', 15000);
+      if (up.missing.length && !(window as unknown as { __reimp?: boolean }).__reimp) (window as unknown as { __reimp?: boolean }).__reimp = true, toast(`${up.missing.join(', ')} was imported by an older version. Open Resource Packs and tap "Re-import this pack" once (no need to delete it) and it will update itself from then on.`, 'info', 15000);
     }
+    const key = `${ids.join('|')}#${ResourcePackManager.revision}`;
+    if (this.atlas && key === this.atlasKey) return this.atlas;
     const composed = ids.length ? await ResourcePackManager.compose(ids) : null;
     setPackNames(composed?.itemNames ?? null);
     usePackNames(getSettings().packNames !== false);

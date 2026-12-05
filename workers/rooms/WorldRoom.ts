@@ -1,3 +1,6 @@
+import { EarthData } from '../../src/core/earth/EarthData';
+import { validSpec } from '../../src/core/earth/projection';
+import { serverLoaders } from './earth';
 import { SHARD_EVERY_MS } from '../../src/core/special';
 import { Duels } from '../../src/core/labs/duels/Duels';
 import { cleanEquipped, type Equipped } from '../../src/core/shop';
@@ -120,6 +123,33 @@ export class WorldRoom extends DurableObject<Env> {
   private meta: StoredMeta | null = null;
   private sim: WorldSim | null = null;
   private gen: WorldGenerator | null = null;
+  private earthData: EarthData | null = null;
+  private earthLoading: Promise<void> | null = null;
+  private earthWaits = new Set<string>();
+
+  private async prepareEarth(): Promise<void> {
+    const m = this.loadMeta();
+    if (!m?.earth || this.earthData) return;
+    this.earthLoading ??= (async () => {
+      const e = await EarthData.load(m.earth!, serverLoaders(this.env.ASSETS), 64);
+      await e.ensureBlocks(-3000, -3000, 3000, 3000);
+      this.earthData = e;
+    })().finally(() => { this.earthLoading = null; });
+    await this.earthLoading;
+  }
+
+  private earthReady(k: string): boolean {
+    const e = this.earthData;
+    if (!e || this.cache.has(k)) return true;
+    const [cx, cz] = k.split(',').map(Number);
+    if (e.chunkReady(cx, cz)) return true;
+    const r = `${cx >> 2},${cz >> 2}`;
+    if (!this.earthWaits.has(r)) {
+      this.earthWaits.add(r);
+      void e.ensureChunks((cx >> 2) * 4, (cz >> 2) * 4, (cx >> 2) * 4 + 3, (cz >> 2) * 4 + 3).finally(() => { this.earthWaits.delete(r); this.schedulePump(); });
+    }
+    return false;
+  }
   private levels: GenRegistry | null = null;
   private cache = new Map<string, { c: ChunkData; dirty: boolean; used: number }>();
   private eco!: Economy;
@@ -206,7 +236,7 @@ export class WorldRoom extends DurableObject<Env> {
     const m = this.meta!;
     return {
       code: m.code, name: m.name, ownerId: m.ownerId, ownerName: m.ownerName, mode: m.mode, difficulty: m.difficulty,
-      maxPlayers: m.maxPlayers, seed: m.seed, createdAt: m.createdAt, version: PROTOCOL_VERSION, pack: m.pack, settings: m.settings, region: m.region, arena: m.arena ?? null, climate: m.climate,
+      maxPlayers: m.maxPlayers, seed: m.seed, createdAt: m.createdAt, version: PROTOCOL_VERSION, pack: m.pack, settings: m.settings, region: m.region, arena: m.arena ?? null, climate: m.climate, ...(m.realistic ? { realistic: true } : {}), ...(m.earth ? { earth: m.earth } : {}),
     };
   }
 
@@ -214,7 +244,7 @@ export class WorldRoom extends DurableObject<Env> {
     if (this.sim) return this.sim;
     const m = this.loadMeta()!;
     if (m.arena) { this.sql.exec('DELETE FROM chunks'); this.cache.clear(); }
-    this.gen = new WorldGenerator(m.seed, m.arena ?? null, { secret: this.oreSeed(), climate: m.climate });
+    this.gen = new WorldGenerator(m.seed, m.arena ?? null, { secret: this.oreSeed(), climate: m.climate, ...(m.realistic ? { realistic: true } : {}), ...(this.earthData ? { earth: this.earthData } : {}) });
     this.levels = this.loadLevels(m);
     const store: WorldStore = {
       getBlock: (x, y, z) => {
@@ -424,9 +454,15 @@ export class WorldRoom extends DurableObject<Env> {
     }
     const ss: Session[] = [];
     for (const s of this.sessions.values()) if (s.pid && s.chunkReq?.length) ss.push(s);
-    if (ss.length) {
+    for (let tries = 0; tries < ss.length; tries++) {
       const s = ss[this.rr++ % ss.length];
-      const k = s.chunkReq!.shift()!;
+      let idx = 0;
+      if (this.earthData) {
+        idx = -1;
+        for (let i = 0; i < Math.min(24, s.chunkReq!.length); i++) if (this.earthReady(s.chunkReq![i])) { idx = i; break; }
+        if (idx < 0) continue;
+      }
+      const k = s.chunkReq!.splice(idx, 1)[0];
       const p = this.sim!.players.get(s.pid!);
       this.cost += 0.01;
       if (p) {
@@ -513,9 +549,10 @@ export class WorldRoom extends DurableObject<Env> {
         g = { blocks: decodeRLE(new Uint16Array(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength))), entities: [] };
         this.cost += 0.15;
       } else {
+        const provisional = !!this.earthData && !this.earthData.chunkReady(cx, cz);
         g = this.gen!.generate(cx, cz, lv, mask);
         this.cost += 1;
-        if (!mask && !this.meta?.arena && (!g.entities.length || this.sim)) { const rle = encodeRLE(g.blocks); this.sql.exec(`INSERT OR REPLACE INTO gcache (k, lv, d) VALUES (?, ?, ?)`, k, lv, new Uint8Array(rle.buffer, rle.byteOffset, rle.byteLength)); }
+        if (!mask && !provisional && !this.meta?.arena && (!g.entities.length || this.sim)) { const rle = encodeRLE(g.blocks); this.sql.exec(`INSERT OR REPLACE INTO gcache (k, lv, d) VALUES (?, ?, ?)`, k, lv, new Uint8Array(rle.buffer, rle.byteOffset, rle.byteLength)); }
       }
       c = new ChunkData(cx, cz, g.blocks);
       if (g.entities.length && this.sim) {
@@ -646,6 +683,7 @@ export class WorldRoom extends DurableObject<Env> {
       return Response.json({ error: 'World is updating, please retry.', retry: true }, { status: 503, headers: { 'retry-after': '1' } });
     }
     if (url.pathname === '/init' && req.method === 'POST') return this.handleInit(req);
+    if (url.pathname !== '/delete' && !this.earthData && this.loadMeta()?.earth) { try { await this.prepareEarth(); } catch (err) { console.error('earth data', err); } }
     if (url.pathname === '/info') { try { return Response.json(this.info()); } catch (err) { console.error('info error', err); return Response.json({ error: 'World is busy, please retry.', retry: true }, { status: 503, headers: { 'retry-after': '3' } }); } }
     if (url.pathname === '/delete' && req.method === 'POST') return this.handleDelete(req);
     if (url.pathname === '/admin' && req.method === 'POST') return this.handleAdmin(req);
@@ -690,11 +728,13 @@ export class WorldRoom extends DurableObject<Env> {
     const pack = body.pack && typeof body.pack === 'object' ? body.pack as PackRef : null;
     const arena = isArenaKind(body.arena) ? body.arena : null;
     const climate = !arena && typeof body.climate === 'number' && Number.isFinite(body.climate) ? Math.max(0.5, Math.min(4, Math.round(body.climate * 100) / 100)) : undefined;
+    const earth = !arena ? validSpec(body.earth) : null;
+    const realistic = !arena && !earth && body.realistic === true;
     this.meta = {
       code, name: cleanText(body.name, 32) || 'Untitled World', ownerId, ownerName: cleanName(body.ownerName), mode, difficulty, maxPlayers, seed,
       createdAt: Date.now(), version: PROTOCOL_VERSION,
       pack: pack && typeof pack.hash === 'string' ? { name: cleanText(pack.name, 40), hash: cleanText(pack.hash, 80) } : null,
-      arena, ops: [], ...(climate === undefined ? {} : { climate }),
+      arena, ops: [], ...(climate === undefined ? {} : { climate }), ...(realistic ? { realistic: true } : {}), ...(earth ? { earth } : {}),
       pvpV6: true, genBase: GEN_LEVEL,
       settings: { ...defaultSettings(), pvp: s.pvp !== false || !!arena, guestsBuild: s.guestsBuild !== false, cheats: mode === 'creative' ? s.cheats !== false : !!s.cheats, personalPacks: s.personalPacks !== false },
       region: cleanText(body.region, 8) || 'auto',
@@ -865,7 +905,7 @@ export class WorldRoom extends DurableObject<Env> {
       genBase: m.genBase, genPts: kv('genpts'), genLv: Object.fromEntries(Object.entries(genLv).map(([k, v]) => [k, v.join(';')])),
       rules, cheats: !!m.settings.cheats, datapacks: kv('datapacks'),
     };
-    const meta = { id: 'export', name: m.name, seed: m.seed, mode: m.mode, difficulty: m.difficulty, createdAt: m.createdAt, lastPlayed: Date.now(), version: SAVE_VERSION, playTime: 0, secret: this.oreSeed(), ...(m.climate === undefined ? {} : { climate: m.climate }) };
+    const meta = { id: 'export', name: m.name, seed: m.seed, mode: m.mode, difficulty: m.difficulty, createdAt: m.createdAt, lastPlayed: Date.now(), version: SAVE_VERSION, playTime: 0, secret: this.oreSeed(), ...(m.climate === undefined ? {} : { climate: m.climate }), ...(m.realistic ? { realistic: true } : {}), ...(m.earth ? { earth: m.earth } : {}) };
     const { readable, writable } = new TransformStream<Uint8Array, Uint8Array>();
     const w = writable.getWriter();
     const enc = new TextEncoder();
@@ -1085,6 +1125,7 @@ export class WorldRoom extends DurableObject<Env> {
 
   async webSocketMessage(ws: WebSocket, raw: string | ArrayBuffer): Promise<void> {
     if (this.handingOver) return;
+    if (!this.earthData && this.loadMeta()?.earth) { try { await this.prepareEarth(); } catch (err) { console.error('earth data', err); } }
     let s = this.sessions.get(ws);
     if (!s) { s = this.newSession(ws, ws.deserializeAttachment() as Attachment | null); this.sessions.set(ws, s); }
     if (typeof raw !== 'string' || (raw.length > 65536 && !(raw.length <= 140000 && raw.startsWith('{"t":"datapacks"')))) { s.strikes++; return; }
@@ -1271,6 +1312,7 @@ export class WorldRoom extends DurableObject<Env> {
     }
     s.hash = hash;
     const pcx = Math.floor(p.x / 16), pcz = Math.floor(p.z / 16);
+    if (this.earthData) await this.earthData.ensureChunks(pcx - 1, pcz - 1, pcx + 1, pcz + 1);
     for (let dz = -1; dz <= 1; dz++) for (let dx = -1; dx <= 1; dx++) this.getChunk(pcx + dx, pcz + dz);
     sim.addPlayer(p);
     { const m = this.meta!; const n = sim.players.size; if (n > (m.peak ?? 0)) { m.peak = n; sim.peakPlayers = n; } }

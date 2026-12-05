@@ -19,7 +19,7 @@ function serviceWorker(): Plugin {
     apply: 'build',
     closeBundle() {
       const dist = 'dist';
-      const files = walk(dist).map((p) => '/' + relative(dist, p).split('\\').join('/')).filter((p) => p !== '/sw.js' && !p.endsWith('.map') && p !== '/_headers');
+      const files = walk(dist).map((p) => '/' + relative(dist, p).split('\\').join('/')).filter((p) => p !== '/sw.js' && !p.endsWith('.map') && p !== '/_headers' && !p.startsWith('/earth/'));
       const hash = createHash('sha256');
       for (const f of files) hash.update(f).update(readFileSync(join(dist, f)));
       const version = hash.digest('hex').slice(0, 12);
@@ -47,6 +47,7 @@ export default defineConfig({
   server: {
     host: true,
     proxy: {
+      '/api/earth/tile': { target: 'https://s3.amazonaws.com', changeOrigin: true, rewrite: (p: string) => p.replace(/^\/api\/earth\/tile\/(\d+)\/(\d+)\/(\d+)$/, '/elevation-tiles-prod/terrarium/$1/$2/$3.png') },
       '/api': 'http://127.0.0.1:8787',
       '/ws': { target: 'ws://127.0.0.1:8787', ws: true },
     },

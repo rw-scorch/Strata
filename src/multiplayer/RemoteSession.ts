@@ -1,3 +1,4 @@
+import type { EarthData } from '../core/earth/EarthData';
 import { cleanSign } from '../core/signs';
 import { allowLeave } from '../controls/browserGuard';
 import { Blueprint, encodeBlueprint, BP_PART, BP_MAX_PARTS } from '../core/blueprint';
@@ -155,9 +156,12 @@ export class RemoteSession implements GameSession {
     if (this.ws?.readyState === WebSocket.OPEN) { this.ws.send(JSON.stringify(m)); this.outCount++; }
   }
 
-  attach(chunks: ChunkManager, ev: SessionEvents, w: Extract<S2C, { t: 'welcome' }>): void {
+  private earth: EarthData | null = null;
+
+  attach(chunks: ChunkManager, ev: SessionEvents, w: Extract<S2C, { t: 'welcome' }>, earth: EarthData | null = null): void {
     this.chunks = chunks;
     this.ev = ev;
+    this.earth = earth;
     this.applyWelcome(w, true);
     for (const c of this.earlyChunks) this.handle(c);
     this.earlyChunks = [];
@@ -167,7 +171,7 @@ export class RemoteSession implements GameSession {
     this.room = w.room;
     if (first) {
       this.sim = new WorldSim({
-        seed: w.room.seed, store: this.chunks!, gen: new WorldGenerator(w.room.seed, w.room.arena ?? null, { secret: null, climate: w.room.climate }), difficulty: w.room.difficulty, emit: (e) => {
+        seed: w.room.seed, store: this.chunks!, gen: new WorldGenerator(w.room.seed, w.room.arena ?? null, { secret: null, climate: w.room.climate, ...(w.room.realistic ? { realistic: true } : {}), ...(this.earth ? { earth: this.earth } : {}) }), difficulty: w.room.difficulty, emit: (e) => {
           if (e.e === 'sound' && e.src && e.src === this.me?.id) this.ev?.sound(e.s, e.x, e.y, e.z, e.vol, e.pitch);
           else if (e.e === 'particles' && e.src && e.src === this.me?.id) this.ev?.fx(e.k, e.x, e.y, e.z, e.d);
         },
@@ -191,7 +195,7 @@ export class RemoteSession implements GameSession {
     this.sim.setDataPacks(cleanPackList(w.recipes ?? []));
     this.ev?.recipes?.(this.sim.dataPacks);
     this.info = {
-      kind: 'remote', name: w.room.name, seed: w.room.seed, climate: w.room.climate, mode: y.mode, difficulty: w.room.difficulty, spawn: w.worldSpawn,
+      kind: 'remote', name: w.room.name, seed: w.room.seed, climate: w.room.climate, realistic: !!w.room.realistic, ...(w.room.earth ? { earth: w.room.earth } : {}), mode: y.mode, difficulty: w.room.difficulty, spawn: w.worldSpawn,
       roomCode: w.room.code, isOwner: y.op,
     };
     this.players.clear();

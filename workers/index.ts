@@ -1,3 +1,4 @@
+import { tileURL } from '../src/core/earth/loaders';
 import { cleanKey, keyHint } from './adminKey';
 import { WorldRoom, Env } from './rooms/WorldRoom';
 import { Accounts } from './accounts/Accounts';
@@ -228,6 +229,15 @@ async function route(req: Request, env: Env): Promise<Response> {
     if (path === '/api/health') return json({ ok: true, protocol: PROTOCOL_VERSION });
 
     if (path === '/api/turn') return turnServers(env);
+
+    if (path.startsWith('/api/earth/tile/')) {
+      const [z, x, y] = path.slice(16).split('/').map(Number);
+      const src = tileURL(z, x, y);
+      if (!src || req.method !== 'GET') return json({ error: 'Not found' }, 404);
+      const up = await fetch(src, { cf: { cacheTtl: 2592000, cacheEverything: true } } as RequestInit);
+      if (!up.ok) return new Response(null, { status: up.status === 404 ? 404 : 502 });
+      return new Response(up.body, { headers: { 'content-type': 'image/png', 'cache-control': 'public, max-age=2592000, immutable' } });
+    }
 
     if (path.startsWith('/api/admin/')) return admin(req, env, path);
 

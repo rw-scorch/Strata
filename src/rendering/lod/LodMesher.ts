@@ -9,8 +9,12 @@ export interface LodTileMesh { pos: Float32Array; col: Uint8Array; idx: Uint32Ar
 const LEAF_TINT: Record<number, [number, number, number] | null> = { 0: null, 1: [128, 167, 85], 2: [97, 153, 97], 3: null, 4: null, 5: null };
 const TREE_CELL = (b: string) => (b === 'jungle' || b === 'forest' || b === 'birch_forest' || b === 'taiga' || b === 'dark_forest' || b === 'old_growth_taiga' ? 4 : b === 'savanna' || b === 'cherry_grove' ? 7 : b === 'mangrove_swamp' ? 5 : b === 'mushroom_fields' || b === 'ice_spikes' ? 9 : 6);
 
+const CANOPY: Record<string, [number, number]> = {
+  forest: [16, 0], birch_forest: [15, 1], dark_forest: [16, 9], dappled_forest: [12, 1], taiga: [26, 2], old_growth_taiga: [36, 7], jungle: [30, 6], swamp: [10, 5], mangrove_swamp: [9, 11],
+};
+
 export class LodMesher {
-  surf = new Map<string, { h: Uint8Array; id: Uint16Array }>();
+  surf = new Map<string, { h: Uint16Array; id: Uint16Array }>();
 
   constructor(private gen: WorldGenerator, private colors: Uint8Array) {}
 
@@ -26,9 +30,28 @@ export class LodMesher {
     out[0] = r; out[1] = g; out[2] = b;
   }
 
+  private canopy(cols: Column[], i: number, j: number, W: number, wx: number, wz: number): { top: number; kind: number } | null {
+    const col = cols[j * W + i];
+    const ok = (c: Column | undefined) => !!c && c.height > SEA_LEVEL && c.height <= 290 && !(c.water !== undefined && c.water > c.height) && !!CANOPY[c.biome.id];
+    if (!ok(col)) return null;
+    const c = CANOPY[col.biome.id];
+    let n = 0, m = 0;
+    for (let dj = -1; dj <= 1; dj++) for (let di = -1; di <= 1; di++) { const ii = i + di, jj = j + dj; if (ii < 0 || jj < 0 || ii >= W || jj >= W) continue; m++; if (ok(cols[jj * W + ii])) n++; }
+    const edge = n / Math.max(1, m);
+    const vary = 0.75 + ((hash2(wx >> 2, wz >> 2, this.gen.seed ^ 0xca70) & 255) / 255) * 0.4;
+    const lift = Math.round(c[0] * vary * (edge * edge));
+    return lift >= 3 ? { top: col.height + lift, kind: c[1] } : null;
+  }
+
   private tree(wx: number, wz: number, col: Column): { top: number; kind: number } | null {
     const b = col.biome.id;
-    if (col.height <= SEA_LEVEL || col.height > 125) return null;
+    if (col.height <= SEA_LEVEL || col.height > (this.gen.real ? 290 : 125)) return null;
+    if (this.gen.real) {
+      for (let gz = Math.floor((wz - 3) / 7); gz <= Math.floor((wz + 3) / 7); gz++) for (let gx = Math.floor((wx - 3) / 7); gx <= Math.floor((wx + 3) / 7); gx++) {
+        const t = this.gen.tallTree(gx, gz);
+        if (t && Math.abs(t.wx - wx) <= 3 && Math.abs(t.wz - wz) <= 3) return { top: t.col.height + t.height + 1, kind: t.kind };
+      }
+    }
     const cell = TREE_CELL(b);
     const gen = this.gen as unknown as { treeAt(x: number, z: number, c: Column): { kind: number; height: number } | null };
     for (let gz = Math.floor((wz - 2) / cell); gz <= Math.floor((wz + 2) / cell); gz++) {
@@ -97,7 +120,7 @@ export class LodMesher {
           rgb[0] = rgb[0] * w[0] / 255 * f; rgb[1] = rgb[1] * w[1] / 255 * f; rgb[2] = rgb[2] * w[2] / 255 * f;
         }
       } else {
-        const t = this.tree(wx, wz, col);
+        const t = this.gen.real ? this.canopy(cols, i, j, W, wx, wz) : this.tree(wx, wz, col);
         if (t) {
           top = t.top;
           const lid = t.kind === 1 ? B.BIRCH_LEAVES : t.kind === 2 || t.kind === 7 ? B.SPRUCE_LEAVES : t.kind === 3 || t.kind === 6 ? B.JUNGLE_LEAVES : t.kind === 8 ? sp(B.OAK_LEAVES, SPECIES.ACACIA) : t.kind === 9 ? sp(B.OAK_LEAVES, SPECIES.DARK_OAK) : t.kind === 10 ? sp(B.OAK_LEAVES, SPECIES.CHERRY) : t.kind === 11 ? sp(B.OAK_LEAVES, SPECIES.MANGROVE) : t.kind === 12 ? X(XV.RED_MUSHROOM_BLOCK) : t.kind === 13 ? B.PACKED_ICE : B.OAK_LEAVES;

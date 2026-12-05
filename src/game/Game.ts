@@ -1,3 +1,6 @@
+import { EarthData } from '../core/earth/EarthData';
+import { browserLoaders } from '../core/earth/loaders';
+import type { EarthSpec } from '../core/earth/projection';
 import type { CrucibleView } from '../core/sim/crucible';
 import { archetypeOf } from '../core/sim/sulfurCube';
 import { Contrails, type Glider } from '../rendering/Contrails';
@@ -321,12 +324,14 @@ export class Game {
     this.hurtEl = document.getElementById('hurt-flash')!;
   }
 
-  private setupCommon(seed: number, remote: boolean, arena: ArenaKind | null = null, climate?: number, studio = false, secret?: number): void {
+  private setupCommon(seed: number, remote: boolean, arena: ArenaKind | null = null, climate?: number, studio = false, secret?: number, realistic = false, earth: EarthData | null = null): void {
+    this.earth = earth;
     const s = getSettings();
     const tint = document.getElementById('tint') as HTMLDivElement;
     this.renderer = new Renderer(this.canvas, this.atlas, (x, y, z) => Math.max(this.chunks?.lightProbe(x, y, z, this.renderer.skyState.day) ?? 1, this.dynLightAt(x, y, z)), tint);
-    this.gen = new WorldGenerator(seed, arena, remote ? { secret: null, climate } : climate === undefined && !studio && secret === undefined ? undefined : { climate, studio, ...(secret === undefined ? {} : { secret }) });
-    this.renderer.setLodWorld(seed, arena, climate, studio);
+    const rf = { ...(realistic ? { realistic: true } : {}), ...(earth ? { earth } : {}) };
+    this.gen = new WorldGenerator(seed, arena, remote ? { secret: null, climate, ...rf } : climate === undefined && !studio && secret === undefined && !realistic && !earth ? undefined : { climate, studio, ...rf, ...(secret === undefined ? {} : { secret }) });
+    this.renderer.setLodWorld(seed, arena, climate, studio, realistic, earth?.spec ?? null);
     this.renderer.moving.ctx = { atlas: this.atlas.data, gen: this.gen };
     this.renderer.ghost.ctx = { atlas: this.atlas.data, gen: this.gen };
     this.renderer.ghost.show(null);
@@ -358,7 +363,7 @@ export class Game {
       }
       return null;
     };
-    this.chunks = new ChunkManager(seed, arena, this.atlas.data, { climate, studio, secret }, {
+    this.chunks = new ChunkManager(seed, arena, this.atlas.data, { climate, studio, secret, realistic, earth: earth?.spec ?? null }, {
       loadStored: (cx, cz) => this.storedKeys?.has(`${cx},${cz}`) && this.worldMeta ? WorldStorage.loadChunk(this.worldMeta.id, cx, cz) : null,
       requestRemote: (cx, cz) => this.session?.requestChunk?.(cx, cz),
       onGenerated: (cx, cz, ents) => { if (this.session instanceof LocalSession) this.session.onGenerated(cx, cz, ents); },
@@ -528,14 +533,25 @@ export class Game {
     recipes: () => { setTooltipBook(this.session.sim.book); },
   };
 
+  private earth: EarthData | null = null;
+  private earthT = 0;
+
+  static async loadEarth(spec: EarthSpec, at: { x: number; z: number } | null): Promise<EarthData> {
+    const e = await EarthData.load(spec, browserLoaders(), 64);
+    if (at) await e.ensureChunks(Math.floor(at.x / 16) - 2, Math.floor(at.z / 16) - 2, Math.floor(at.x / 16) + 2, Math.floor(at.z / 16) + 2);
+    else await e.ensureBlocks(-3000, -3000, 3000, 3000);
+    return e;
+  }
+
   async startLocal(meta: WorldMeta): Promise<void> {
     const rec = await WorldStorage.load(meta.id);
     if (!rec) throw new Error('World not found');
     this.worldMeta = rec.meta;
     this.storedKeys = await WorldStorage.chunkKeys(meta.id);
-    this.setupCommon(rec.meta.seed, false, rec.meta.arena ?? null, rec.meta.climate, !!rec.meta.studio, rec.meta.secret);
+    const earth = rec.meta.earth ? await Game.loadEarth(rec.meta.earth, rec.state?.player ?? null) : null;
+    this.setupCommon(rec.meta.seed, false, rec.meta.arena ?? null, rec.meta.climate, !!rec.meta.studio, rec.meta.secret, !!rec.meta.realistic, earth);
     const s = getSettings();
-    const local = new LocalSession(rec.meta, rec.state, this.chunks, this.ev, s.playerName || 'Wayfarer', s.appearance);
+    const local = new LocalSession(rec.meta, rec.state, this.chunks, this.ev, s.playerName || 'Wayfarer', s.appearance, earth);
     local.initLevels(rec.state, this.storedKeys ?? new Set());
     this.session = local;
     this.player.flying = local.flying;
@@ -565,9 +581,11 @@ export class Game {
     if (packIds.join('|') !== this.app.currentPackKey()) step(packIds.length ? 'Building textures from the resource pack. Big packs can take a little while...' : 'Switching to default textures...');
     this.atlas = await this.app.rebuildAtlas(packIds);
     step('Loading the world...');
-    this.setupCommon(room.seed, true, room.arena ?? null, room.climate, false);
+    if (room.earth) step('Downloading map data for this part of the world...');
+    const earth = room.earth ? await Game.loadEarth(room.earth, remote.me) : null;
+    this.setupCommon(room.seed, true, room.arena ?? null, room.climate, false, undefined, !!room.realistic, earth);
     this.session = remote;
-    remote.attach(this.chunks, this.ev, welcome);
+    remote.attach(this.chunks, this.ev, welcome, earth);
     const p = remote.me;
     this.player.setPos(p.x, p.y, p.z);
     this.player.yaw = p.yaw;
@@ -1331,6 +1349,11 @@ export class Game {
   private frame(t: number): void {
     if (!this.running) return;
     requestAnimationFrame((tt) => this.frame(tt));
+    if (this.earth && t - this.earthT > 1500) {
+      this.earthT = t;
+      const pcx = Math.floor(this.player.x / 16), pcz = Math.floor(this.player.z / 16);
+      void this.earth.ensureChunks(pcx - 3, pcz - 3, pcx + 3, pcz + 3);
+    }
     const st = getSettings();
     let lim = st.fpsLimit;
     if (st.idleFps !== false) {
@@ -1582,7 +1605,8 @@ export class Game {
       `Strata  ${this.fpsVal} fps  scale ${this.renderer.effectiveScale.toFixed(2)}`,
       ...(this.session.sim.settings.allowCoords === false && !this.session.me.op ? [`Facing ${facing}`] : [
         `${isNether(p.x) ? 'Nether ' : isEnd(p.x) ? 'End ' : ''}XYZ ${localX(p.x).toFixed(2)} ${p.y.toFixed(2)} ${p.z.toFixed(2)}`,
-        `Chunk ${Math.floor(p.x / 16)}, ${Math.floor(p.z / 16)}  facing ${facing}`]),
+        `Chunk ${Math.floor(p.x / 16)}, ${Math.floor(p.z / 16)}  facing ${facing}`,
+        ...(this.earth && dimOf(p.x) === 'overworld' ? [(() => { const [la, lo] = this.earth!.proj.latLon(p.x, p.z); return `Lat ${la.toFixed(5)}  Lon ${lo.toFixed(5)}  1:${this.earth!.spec.scale}  elevation ${Math.round(this.earth!.elevation(p.x, p.z))} m`; })()] : [])]),
       `Biome ${(dimOf(p.x) !== 'overworld' ? null : this.gen!.caveBiomeName(p.x, p.y, p.z, this.chunks.levelAt(p.x, p.z))) ?? biomeNameAt(this.gen!, p.x, p.z, this.chunks.levelAt(p.x, p.z))}`,
       `Chunks ${this.chunks.loadedCount} loaded, ${this.renderer.chunkCount} meshed, ${this.chunks.pendingJobs} jobs, mesh ${avgMesh} ms`,
       `Draw calls ${this.renderer.drawCalls}  triangles ${(this.renderer.triangles / 1000).toFixed(0)}k  sections ${this.renderer.visibleSections}${this.renderer.lod ? `  distant tiles ${this.renderer.lod.tileCount}` : ''}`,
