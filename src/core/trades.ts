@@ -1,4 +1,5 @@
-import { B, XV, terracottaId, woolId, COLORS as DYE_COLORS } from './blocks';
+import { B, NB, XV, terracottaId, woolId, concreteId, COLORS as DYE_COLORS } from './blocks';
+import type { Era } from './worldgen/era';
 import { ENCHANTS, JavaRandom, selectEnchants } from './enchants';
 import { I, toolId, armorId, dyeId } from './items';
 import type { PlayerInv, ItemStack } from './inventory';
@@ -148,16 +149,65 @@ function materialize(d: OfferDef, r: JavaRandom): TradeOffer {
   return of;
 }
 
+const BANNED: Partial<Record<Era, Set<number>>> = {
+  prehistoric: new Set([I.ENCHANTED_BOOK, I.COMPASS, I.CLOCK, B.GLASS, B.BELL, B.LANTERN, I.CROSSBOW, I.NAME_TAG, I.REDSTONE, B.GLOWSTONE, I.ENDER_PEARL, I.EXPERIENCE_BOTTLE, I.LAVA_BUCKET, I.TRIPWIRE_HOOK, I.SHEARS, I.SADDLE, I.GOLDEN_CARROT, I.GLISTERING_MELON, B.CAKE, I.COOKIE, I.PUMPKIN_PIE, B.BOOKSHELF, I.WRITABLE_BOOK, I.BOOK, I.PAPER, I.INK_SAC, I.BRICK, B.CHISELED_STONE_BRICKS, B.TERRACOTTA, 600 + XV.GLAZED_TERRACOTTA, 600 + XV.QUARTZ_PILLAR, 600 + XV.QUARTZ_BLOCK, 600 + XV.POLISHED_ANDESITE, 600 + XV.POLISHED_DIORITE, 600 + XV.POLISHED_GRANITE, I.AETHERITE, I.GLASS_BOTTLE,
+    ...[2, 3, 4].flatMap((t) => [0, 1, 2, 3, 4].map((k) => toolId(t, k))), ...[1, 2, 3].flatMap((t) => [0, 1, 2, 3].map((k) => armorId(t, k)))]),
+  ancient: new Set([I.COMPASS, I.CLOCK, I.CROSSBOW, I.TRIPWIRE_HOOK, I.ENCHANTED_BOOK, B.LANTERN]),
+};
+const EXTRA: Partial<Record<Era, Partial<Record<Profession, OfferDef[]>>>> = {
+  prehistoric: {
+    fletcher: [o(0, [s(E)], s(I.FLINT, 8), 12, 1), o(1, [s(E)], s(I.ARROW, 12), 12, 5)],
+    leatherworker: [o(0, [s(I.BONE, 10)], s(E), 16, 2), o(2, [s(E, 2)], s(armorId(0, 2)), 12, 10)],
+    butcher: [o(2, [s(E)], s(I.COOKED_PORK, 6), 16, 10)],
+    mason: [o(0, [s(E)], s(NB.PACKED_MUD, 8), 16, 1), o(1, [s(E)], s(B.HAY_BLOCK, 3), 16, 5), o(2, [s(E)], s(B.COBBLESTONE, 16), 16, 10)],
+    farmer: [o(2, [s(E)], s(I.APPLE, 6), 16, 10), o(3, [s(I.SEEDS, 24)], s(E), 16, 15)],
+    cleric: [o(2, [s(I.BONE, 16)], s(E), 16, 20), o(3, [s(E, 3)], s(I.LAPIS, 2), 12, 15)],
+  },
+  ancient: {
+    mason: [o(1, [s(E)], s(B.CUT_SANDSTONE, 6), 16, 5), o(2, [s(E)], s(NB.MUD_BRICKS, 8), 16, 10), o(3, [s(E, 2)], s(600 + XV.QUARTZ_PILLAR, 2), 12, 15)],
+    cleric: [o(1, [s(E)], s(I.GOLD_NUGGET, 6), 12, 5), o(2, [s(I.WHEAT, 20)], s(E), 16, 20)],
+    farmer: [o(1, [s(E)], s(I.BREAD, 8), 16, 5)],
+    librarian: [o(1, [s(E)], s(I.PAPER, 12), 12, 5)],
+  },
+  earlymodern: {
+    librarian: [o(1, [s(E, 3)], s(I.COMPASS), 12, 10), o(2, [s(E, 4)], s(I.CLOCK), 12, 15)],
+    cartographer: [o(1, [s(E, 3)], s(I.COMPASS), 12, 10), o(1, [s(E)], s(I.PAPER, 8), 12, 5)],
+    mason: [o(0, [s(E)], s(B.BRICKS, 4), 16, 1)],
+    farmer: [o(1, [s(I.POTATO, 20)], s(E), 16, 10)],
+  },
+  industrial: {
+    toolsmith: [o(1, [s(E, 2)], s(B.RAIL, 16), 12, 10), o(2, [s(E, 3)], s(I.MINECART), 12, 10), o(3, [s(E, 4)], s(B.POWERED_RAIL, 6), 12, 15), o(0, [s(I.IRON_INGOT, 3)], s(E), 16, 2)],
+    armorer: [o(1, [s(E)], s(I.COAL, 12), 16, 5)],
+    mason: [o(1, [s(E)], s(B.BRICKS, 8), 16, 5), o(2, [s(E)], s(NB.DEEPSLATE_TILES, 8), 16, 10)],
+    cleric: [o(1, [s(E)], s(I.REDSTONE, 6), 12, 5)],
+    cartographer: [o(1, [s(E, 2)], s(I.CLOCK), 12, 10)],
+  },
+  modern: {
+    toolsmith: [o(1, [s(E, 2)], s(B.RAIL, 16), 12, 10)],
+    librarian: [o(0, [s(E)], s(B.GLASS, 8), 12, 1)],
+    mason: [o(1, [s(E)], s(concreteId('white'), 8), 16, 5), o(1, [s(E)], s(concreteId('gray'), 8), 16, 5)],
+    farmer: [o(0, [s(E)], s(I.COOKIE, 12), 16, 1)],
+  },
+};
+
+function poolFor(prof: Profession, era?: Era): OfferDef[] {
+  if (!era || era === 'medieval') return POOLS[prof];
+  const ban = BANNED[era];
+  const base = ban ? POOLS[prof].filter((d) => !ban.has(d.give.id) && !d.cost.some((c) => ban.has(c.id))) : POOLS[prof];
+  return [...base, ...(EXTRA[era]?.[prof] ?? [])];
+}
+
 const cache = new Map<string, TradeOffer[]>();
 
-export function villagerOffers(prof: Profession, seed: number): TradeOffer[] {
-  const key = `${prof}:${seed}`;
+export function villagerOffers(prof: Profession, seed: number, era?: Era): TradeOffer[] {
+  const key = !era || era === 'medieval' ? `${prof}:${seed}` : `${prof}:${seed}:${era}`;
   const hit = cache.get(key);
   if (hit) return hit;
   const r = new JavaRandom(seed);
   const out: TradeOffer[] = [];
+  const all = poolFor(prof, era);
   for (let tier = 0; tier < 5; tier++) {
-    const pool = POOLS[prof].filter((d) => d.tier === tier);
+    const pool = all.filter((d) => d.tier === tier);
     const pick = pool.slice();
     while (pick.length > 2) pick.splice(r.nextInt(pick.length), 1);
     for (const d of pick) out.push(materialize(d, r));
@@ -176,10 +226,10 @@ export function levelFor(xp: number): number {
   return l;
 }
 
-export function unlocked(prof: Profession, xp: number, seed = 0): number[] {
+export function unlocked(prof: Profession, xp: number, seed = 0, era?: Era): number[] {
   const lvl = levelFor(xp);
   const out: number[] = [];
-  villagerOffers(prof, seed).forEach((of, i) => { if (of.tier <= lvl) out.push(i); });
+  villagerOffers(prof, seed, era).forEach((of, i) => { if (of.tier <= lvl) out.push(i); });
   return out;
 }
 

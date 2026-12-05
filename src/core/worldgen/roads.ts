@@ -1,4 +1,4 @@
-export const RT = { ASPHALT: 0, MARK: 1, PAVE: 2, CROSS: 3, ISLAND: 4, TRAIL: 5, VERGE: 6 } as const;
+export const RT = { ASPHALT: 0, MARK: 1, PAVE: 2, CROSS: 3, ISLAND: 4, TRAIL: 5, VERGE: 6, RAIL: 7 } as const;
 export const BLOCK_P = 34, ROAD_HALF = 3;
 
 export function gradeGrid(raw: number[][], ci: number, cj: number, lim = 12, skip?: boolean[][]): number[][] {

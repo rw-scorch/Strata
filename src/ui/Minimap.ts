@@ -11,6 +11,7 @@ interface MapHost {
   pos(): { x: number; y: number; z: number; yaw: number };
   getBlock(x: number, y: number, z: number): number;
   isLoaded(x: number, z: number): boolean;
+  topAt?(x: number, z: number): number;
   players(): { name: string; x: number; z: number }[];
   camera: THREE.PerspectiveCamera;
   sendChat(text: string): void;
@@ -53,10 +54,14 @@ function colorFor(v: number): number | null {
   return 0x8a8a8a;
 }
 
-function hex(c: number, shade: number): string {
+function shadeRgb(c: number, shade: number): number {
   const r = Math.min(255, ((c >> 16) & 255) * shade), g = Math.min(255, ((c >> 8) & 255) * shade), b = Math.min(255, (c & 255) * shade);
-  return `rgb(${r | 0},${g | 0},${b | 0})`;
+  return ((r | 0) << 16) | ((g | 0) << 8) | (b | 0);
 }
+const KEY_OFF = 2 ** 25;
+const colKey = (x: number, z: number) => (x + KEY_OFF) * 2 ** 26 + (z + KEY_OFF);
+interface MapCol { c: number; h: number; t: number }
+const NO_COL: MapCol = { c: -1, h: 0, t: 0 };
 
 export class Minimap {
   private host: MapHost;
@@ -66,7 +71,11 @@ export class Minimap {
   private coords: HTMLElement;
   private markers: HTMLElement;
   private markerEls = new Map<string, HTMLElement>();
-  private cols = new Map<string, { c: string | null; h: number; t: number }>();
+  private cols = new Map<number, MapCol>();
+  private layerCols = new Map<number, MapCol>();
+  private colsLayer = -1;
+  private pix: ImageData | null = null;
+  private pixCanvas: HTMLCanvasElement | null = null;
   private key: string;
   private lastDraw = 0;
   waypoints: Waypoint[] = [];
@@ -167,40 +176,40 @@ export class Minimap {
     this.root.style.pointerEvents = map ? '' : 'none';
   }
 
-  private column(x: number, z: number, now: number): { c: string | null; h: number } {
+  private column(x: number, z: number, now: number): MapCol {
     const ly = this.layerY;
-    const k = ly >= 0 ? `${x},${z},${ly}` : `${x},${z}`;
-    const hit = this.cols.get(k);
+    if (ly >= 0 && ly !== this.colsLayer) { this.layerCols.clear(); this.colsLayer = ly; }
+    const map = ly >= 0 ? this.layerCols : this.cols;
+    const k = colKey(x, z);
+    const hit = map.get(k);
     if (hit && now - hit.t < 8000) return hit;
-    if (!this.host.isLoaded(x, z)) return { c: null, h: 0 };
+    if (!this.host.isLoaded(x, z)) return NO_COL;
+    let res: MapCol;
     if (ly >= 0) {
-      let res: { c: string | null; h: number; t: number };
       const top = this.host.getBlock(x, ly + 1, z);
       const tc = colorFor(top);
-      if (blockId(top) && tc !== null && blockId(top) !== B.LAVA) res = { c: hex(tc, 0.45), h: ly + 1, t: now };
+      if (blockId(top) && tc !== null && blockId(top) !== B.LAVA) res = { c: shadeRgb(tc, 0.45), h: ly + 1, t: now };
       else {
         let y = ly + 1, c: number | null = null;
         for (; y > Math.max(0, ly - 40); y--) { const cc = colorFor(this.host.getBlock(x, y, z)); if (cc !== null) { c = cc; break; } }
-        res = { c: c === null ? '#0c0606' : hex(c, Math.max(0.5, 1 - (ly - y) * 0.03)), h: y, t: now };
+        res = { c: c === null ? 0x0c0606 : shadeRgb(c, Math.max(0.5, 1 - (ly - y) * 0.03)), h: y, t: now };
       }
-      this.cols.set(k, res);
-      if (this.cols.size > 40000) this.cols.clear();
-      return res;
+    } else {
+      let y = Math.min(WORLD_HEIGHT - 1, this.host.topAt ? this.host.topAt(x, z) - 1 : WORLD_HEIGHT - 1), c: number | null = null, water = 0;
+      for (; y > 0; y--) {
+        const v = this.host.getBlock(x, y, z);
+        if (!blockId(v)) continue;
+        if (blockId(v) === B.WATER) { water++; if (water === 1) c = PALETTE[B.WATER]; continue; }
+        const cc = colorFor(v);
+        if (cc === null) continue;
+        if (!water) c = cc;
+        break;
+      }
+      const shade = water ? Math.max(0.55, 1 - water * 0.06) : 1;
+      res = { c: c === null ? -1 : shadeRgb(c, shade), h: water ? y + water : y, t: now };
     }
-    let y = WORLD_HEIGHT - 1, c: number | null = null, water = 0;
-    for (; y > 0; y--) {
-      const v = this.host.getBlock(x, y, z);
-      if (!blockId(v)) continue;
-      if (blockId(v) === B.WATER) { water++; if (water === 1) c = PALETTE[B.WATER]; continue; }
-      const cc = colorFor(v);
-      if (cc === null) continue;
-      if (!water) c = cc;
-      break;
-    }
-    const shade = water ? Math.max(0.55, 1 - water * 0.06) : 1;
-    const res = { c: c === null ? null : hex(c, shade), h: water ? y + water : y, t: now };
-    this.cols.set(k, res);
-    if (this.cols.size > 40000) this.cols.clear();
+    map.set(k, res);
+    if (map.size > 40000) map.clear();
     return res;
   }
 
@@ -222,19 +231,36 @@ export class Minimap {
 
   private draw(g: CanvasRenderingContext2D, size: number, R: number, p: { x: number; z: number; yaw: number }, now: number): void {
     const cx = Math.floor(p.x), cz = Math.floor(p.z);
-    const px = size / (R * 2);
-    g.fillStyle = '#000000';
-    g.fillRect(0, 0, size, size);
-    for (let dz = -R; dz < R; dz++) {
-      for (let dx = -R; dx < R; dx++) {
-        const col = this.column(cx + dx, cz + dz, now);
-        if (!col.c) continue;
-        const north = this.column(cx + dx, cz + dz - 1, now);
-        g.fillStyle = col.c;
-        g.fillRect((dx + R) * px, (dz + R) * px, px + 0.6, px + 0.6);
-        if (north.c && north.h !== col.h) { g.fillStyle = north.h < col.h ? 'rgba(255,255,255,0.16)' : 'rgba(0,0,0,0.2)'; g.fillRect((dx + R) * px, (dz + R) * px, px + 0.6, px + 0.6); }
-      }
+    const px = size / (R * 2), N = R * 2;
+    if (!this.pix || this.pix.width !== N) {
+      this.pixCanvas = document.createElement('canvas');
+      this.pixCanvas.width = this.pixCanvas.height = N;
+      this.pix = new ImageData(N, N);
     }
+    const d = new Uint32Array(this.pix.data.buffer);
+    let prev: MapCol[] = [];
+    for (let dz = -R; dz < R; dz++) {
+      const row: MapCol[] = new Array(N);
+      for (let dx = -R; dx < R; dx++) row[dx + R] = this.column(cx + dx, cz + dz, now);
+      if (dz === -R) for (let dx = -R; dx < R; dx++) prev[dx + R] = this.column(cx + dx, cz + dz - 1, now);
+      const o = (dz + R) * N;
+      for (let i = 0; i < N; i++) {
+        const col = row[i];
+        let c = col.c;
+        if (c < 0) { d[o + i] = 0xff000000; continue; }
+        const north = prev[i];
+        let r = (c >> 16) & 255, gg = (c >> 8) & 255, b = c & 255;
+        if (north.c >= 0 && north.h !== col.h) {
+          if (north.h < col.h) { r += (255 - r) * 0.16; gg += (255 - gg) * 0.16; b += (255 - b) * 0.16; }
+          else { r *= 0.8; gg *= 0.8; b *= 0.8; }
+        }
+        d[o + i] = 0xff000000 | ((b | 0) << 16) | ((gg | 0) << 8) | (r | 0);
+      }
+      prev = row;
+    }
+    this.pixCanvas!.getContext('2d')!.putImageData(this.pix, 0, 0);
+    g.imageSmoothingEnabled = false;
+    g.drawImage(this.pixCanvas!, 0, 0, N, N, 0, 0, N * px, N * px);
     const toMap = (x: number, z: number): [number, number, boolean] => {
       let mx = (x - p.x) * px + size / 2, mz = (z - p.z) * px + size / 2;
       const inside = mx >= 4 && mx <= size - 4 && mz >= 4 && mz <= size - 4;

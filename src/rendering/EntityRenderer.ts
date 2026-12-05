@@ -2,7 +2,7 @@ import { dragonParts, rayPart } from '../core/sim/dragon';
 import * as THREE from 'three';
 import { MOB_BY_CODE, MobType, MOBS } from '../core/sim/mobs';
 import { PROFESSIONS } from '../core/trades';
-import { I, getItem, toolId, armorId } from '../core/items';
+import { I, getItem, toolId, armorId, spearIndex } from '../core/items';
 import { BLOCKS, B, SB, customBoxes, CUSTOM_BOX, makeBlock } from '../core/blocks';
 import type { Appearance } from '../core/sim/WorldSim';
 import { COS_BY_ID, cleanEquipped, type CapeLook, type Equipped, type TitleLook, type TrailLook } from '../core/shop';
@@ -360,6 +360,8 @@ export type LightProbe = (x: number, y: number, z: number) => number;
 
 const GLIDE_Q = new THREE.Quaternion(), GLIDE_Q2 = new THREE.Quaternion(), AXIS_X = new THREE.Vector3(1, 0, 0), AXIS_Y = new THREE.Vector3(0, 1, 0);
 
+export function trailHidden(flags: number): boolean { return (flags & 2) !== 0 || (flags & (1 << 14)) !== 0; }
+
 export class EntityRenderer {
   readonly group = new THREE.Group();
   readonly views = new Map<string, EntityView>();
@@ -665,7 +667,7 @@ export class EntityRenderer {
     if (it?.kind === 'block' && it.blockIcon) return 'block';
     if (itemId === I.FUNGUS_STICK) return 'rod';
     if (itemId === I.CROSSBOW || itemId === I.CROSSBOW_PULL0 || itemId === I.CROSSBOW_PULL1 || itemId === I.CROSSBOW_PULL2 || itemId === I.CROSSBOW_LOADED) return 'crossbow';
-    if (it?.kind === 'tool' || itemId === I.BOW || itemId === I.BOW_PULL0 || itemId === I.BOW_PULL1 || itemId === I.BOW_PULL2 || itemId === I.STICK || itemId === I.BLAZE_ROD || itemId === I.BONE || itemId === I.MACE || itemId === I.SPEAR) return 'handheld';
+    if (it?.kind === 'tool' || itemId === I.BOW || itemId === I.BOW_PULL0 || itemId === I.BOW_PULL1 || itemId === I.BOW_PULL2 || itemId === I.STICK || itemId === I.BLAZE_ROD || itemId === I.BONE || itemId === I.MACE || spearIndex(itemId) >= 0) return 'handheld';
     return 'item';
   }
 
@@ -790,6 +792,8 @@ export class EntityRenderer {
   particles: Particles | null = null;
   private capeTex = new Map<string, THREE.Texture>();
 
+  equipOf(id: string): number[] | undefined { return this.equip.get(id); }
+
   setEquipment(id: string, e: number[] | null): void {
     const prev = this.equip.get(id);
     if ((prev ? prev.join(',') : '') === (e ? e.join(',') : '')) return;
@@ -802,7 +806,7 @@ export class EntityRenderer {
     if (v.kind !== 'player') return {};
     const e = this.equip.get(v.id);
     if (!e) return {};
-    return { holdR: !!e[0], holdL: !!e[1], xbow: e[0] === I.CROSSBOW_LOADED || (!e[0] && e[1] === I.CROSSBOW_LOADED), lance: !!(v.flags & 32768) && e[0] >= I.SPEAR && e[0] < I.SPEAR + 6 };
+    return { holdR: !!e[0], holdL: !!e[1], xbow: e[0] === I.CROSSBOW_LOADED || (!e[0] && e[1] === I.CROSSBOW_LOADED), lance: !!(v.flags & 32768) && spearIndex(e[0]) >= 0 };
   }
 
   private applyEquip(v: EntityView): void {
@@ -1049,6 +1053,25 @@ export class EntityRenderer {
     s.scale.set(w / 80, 0.5, 1);
     s.position.y = 2.15;
     return s;
+  }
+
+  private selfTrail = { trailT: 0, age: 0 };
+
+  trailTick(st: { trailT?: number; age: number }, x: number, y: number, z: number, speed: number, flags: number, cos: Equipped | undefined, dt: number): void {
+    const trail = cos?.trail ? COS_BY_ID.get(cos.trail)?.look as TrailLook | undefined : undefined;
+    if (!trail || !this.particles || trailHidden(flags)) { st.trailT = 0; return; }
+    st.trailT = (st.trailT ?? 0) + dt * trail.rate * (speed > 0.6 ? 1 : 0.25);
+    while (st.trailT >= 1) {
+      st.trailT -= 1;
+      const col = trail.cycle ? trail.colors[Math.floor(st.age * 4) % trail.colors.length] : trail.colors[Math.floor(Math.random() * trail.colors.length)];
+      const n = parseInt(col.slice(1), 16);
+      this.particles.puff(x + (Math.random() - 0.5) * 0.5, y + 0.1 + Math.random() * 0.4, z + (Math.random() - 0.5) * 0.5, ((n >> 16) & 255) / 255, ((n >> 8) & 255) / 255, (n & 255) / 255, 1, 0.25, -trail.rise, trail.size, 1.1);
+    }
+  }
+
+  firstPersonTrail(x: number, y: number, z: number, speed: number, flags: number, cos: Equipped | undefined, dt: number): void {
+    this.selfTrail.age += dt * 20;
+    this.trailTick(this.selfTrail, x, y, z, speed, flags, cos, dt);
   }
 
   upsert(id: string, kind: EntityView['kind'], type: number, x: number, y: number, z: number, yaw: number, pitch: number, flags: number, extra: number, now: number, opts?: { name?: string; appearance?: Appearance; skin?: { png: string; slim: boolean } | null; sup?: string; cos?: Equipped; staff?: string }): EntityView {
@@ -1465,16 +1488,7 @@ export class EntityRenderer {
             v.capeT = (v.capeT ?? 0) + (sway - (v.capeT ?? 0)) * Math.min(1, dt * 6);
             v.cape.rotation.x = (v.rig ? 1 : -1) * (0.1 + v.capeT);
           }
-          const trail = v.cos?.trail ? COS_BY_ID.get(v.cos.trail)?.look as TrailLook | undefined : undefined;
-          if (trail && this.particles && !(v.flags & (1 << 14))) {
-            v.trailT = (v.trailT ?? 0) + dt * trail.rate * (speed > 0.6 ? 1 : 0.25);
-            while (v.trailT >= 1) {
-              v.trailT -= 1;
-              const col = trail.cycle ? trail.colors[Math.floor(v.age * 4) % trail.colors.length] : trail.colors[Math.floor(Math.random() * trail.colors.length)];
-              const n = parseInt(col.slice(1), 16);
-              this.particles.puff(v.x + (Math.random() - 0.5) * 0.5, v.y + 0.1 + Math.random() * 0.4, v.z + (Math.random() - 0.5) * 0.5, ((n >> 16) & 255) / 255, ((n >> 8) & 255) / 255, (n & 255) / 255, 1, 0.25, -trail.rise, trail.size, 1.1);
-            }
-          }
+          this.trailTick(v, v.x, v.y, v.z, speed, v.flags, v.cos, dt);
           if (!v.rig) {
             const body = v.parts.get('body'), head = v.parts.get('head');
             if (body) body.rotation.x = crouch ? -0.35 : 0;

@@ -1,4 +1,5 @@
 import { COS_BY_ID } from '../core/shop';
+import { CHARTERS, CHARTER_INFO, validCharter, type Charter } from '../core/charter';
 export const STAFF_TAG: Record<string, [string, string]> = { owner: ['Owner', '#c0392b'], admin: ['Admin', '#d68910'], mod: ['Mod', '#2471a3'] };
 import { findCoords } from './waypointData';
 import { getSettings, updateSettings } from '../storage/Settings';
@@ -239,6 +240,8 @@ export function showPlayers(players: PublicPlayer[], meId: string, isOwner: bool
 
 export function showRoomSettings(room: RoomMeta, onSave: (patch: { name?: string; difficulty?: Difficulty; maxPlayers?: number; settings?: Partial<RoomMeta['settings']>; pack?: RoomMeta['pack'] }) => void, activePack: { name: string; hash: string } | null, rules: RuleSet = {}, onRules?: (cmds: string[]) => void): void {
   const s = { ...room.settings };
+  const charter0 = validCharter(rules.charter);
+  let charter = charter0;
   const r = { map: rules.allowMinimap !== false, coords: rules.allowCoords !== false, homes: rules.maxHomes ?? 2, tpa: rules.tpa !== false, bp: rules.allowBlueprints !== false, day: rules.dayLength ?? DEFAULT_DAY_LENGTH, night: rules.nightLength ?? DEFAULT_NIGHT_LENGTH };
   let name = room.name, diff = room.difficulty, max = room.maxPlayers;
   let cdT = '', cdL = '';
@@ -257,6 +260,9 @@ export function showRoomSettings(room: RoomMeta, onSave: (patch: { name?: string
     toggle('Allow personal resource packs', s.personalPacks, (v) => { s.personalPacks = v; }, 'When off, everyone sees the shared pack or default textures.'),
     toggle('Proximity voice chat', s.voice !== false, (v) => { s.voice = v; }, 'Players can talk to others within 48 blocks if they turn voice on in Options.'),
     toggle('Economy', s.economy !== false, (v) => { s.economy = v; }, 'Money, /sell, /shop, the Auction House (/ah), buy orders (/order), /pay and the sidebar. Operators set prices with /eco or the admin console.'),
+    h('div', { class: 'section-title' }, 'Charter'),
+    segmented(CHARTERS.map((c) => [c, CHARTER_INFO[c].name] as [Charter, string]), charter, (c) => { charter = c; }),
+    h('div', { class: 'small muted' }, 'Frontier: standard rules. Haven: no PvP, land claims, protected containers. Breach: anarchy with the hacked client and script console for everyone.'),
     h('div', { class: 'section-title' }, 'Server rules'),
     toggle('Minimap allowed', r.map, (v) => { r.map = v; }, 'When off, nobody except admins sees the minimap or waypoint markers.'),
     toggle('Coordinates allowed', r.coords, (v) => { r.coords = v; }, 'When off, coordinates are hidden from the HUD and debug screen, to stop screen-peeking.'),
@@ -298,6 +304,7 @@ export function showRoomSettings(room: RoomMeta, onSave: (patch: { name?: string
       if (r.bp !== (rules.allowBlueprints !== false)) cmds.push(`/gamerule allowBlueprints ${r.bp}`);
       if (r.day !== (rules.dayLength ?? DEFAULT_DAY_LENGTH)) cmds.push(`/gamerule dayLength ${r.day}`);
       if (r.night !== (rules.nightLength ?? DEFAULT_NIGHT_LENGTH)) cmds.push(`/gamerule nightLength ${r.night}`);
+      if (charter !== charter0) cmds.push(`/charter ${charter}`);
       if (cmds.length) onRules?.(cmds);
     } },
   ]);

@@ -4,6 +4,9 @@ import { WORLD_HEIGHT } from '../core/constants';
 import { BLOCKS, B, OPAQUE, LIGHT_FILTER, LIGHT_EMIT, DOOR_OPEN, DOOR_UPPER, doorFacing, edgeBox, FACING_DIRS, isWaterPlant, SHAPE_MATS, shapeBoxes, customBoxes, fenceBoxes, shapeMatIndex, connMask, connVisual, wallPost, gateVisual, isWall, isStainedPane, STAINED_PANE_BASE, COLORS, CROPS, tix, trapdoorBox, TD_SPECIES_MIN, bid, isBaseId, ID_LIMIT, CB, DL_TILT_SHIFT, SMALL_UPPER, DRIP_DOWN, DRIP_THICK, SENSOR_ACTIVE, FRAME_EYE, CHORUS_DEAD, emitOf, CAMPFIRE_LIT, LANTERN_HANGING, isLogLike, makeBlock, PB, SHELF_GROWN } from '../core/blocks';
 import { wireShape } from '../core/sim/redstone';
 import { fluidHeight } from '../core/sim/fluids';
+import { bake, MODELS, facingRot, type BakedFace, type ModelElement, type Dir } from './blockModel';
+
+const DIR_INDEX: Record<Dir, number> = { east: 0, west: 1, up: 2, down: 3, south: 4, north: 5 };
 import type { WorldGenerator } from '../core/worldgen/WorldGenerator';
 import type { AtlasData } from '../resources/TextureAtlas';
 import { hash2 } from '../core/rng';
@@ -125,46 +128,101 @@ for (let d = 0; d < 6; d++) {
   FLIPWIND[d] = cx * n[0] + cy * n[1] + cz * n[2] < 0;
 }
 
-export interface MesherContext { atlas: AtlasData; gen: WorldGenerator; opts?: { glass: boolean; grass: 'off' | 'fast' | 'fancy' }; lv?: number }
+export interface MesherContext { atlas: AtlasData; gen: WorldGenerator; opts?: { glass: boolean; grass: 'off' | 'fast' | 'fancy'; leaves?: boolean }; lv?: number }
 
 function ridx(x: number, y: number, z: number): number { return (y * R + z) * R + x; }
 
+let regionDirty = H, blkDirty = H;
+
 function buildRegion(chunks: (BlockArray | null)[]): number {
-  let maxY = 0;
+  let maxY = 0, newTop = 0;
+  for (const c of chunks) if (c) newTop = Math.max(newTop, Math.min(H, c.length >> 8));
+  const clearTo = Math.max(newTop, regionDirty);
   for (let cz = 0; cz < 3; cz++) for (let cx = 0; cx < 3; cx++) {
     const c = chunks[cz * 3 + cx];
     const ox = cx * 16, oz = cz * 16;
     const top = c ? Math.min(H, c.length >> 8) : 0;
-    for (let y = 0; y < H; y++) for (let z = 0; z < 16; z++) {
+    for (let y = 0; y < clearTo; y++) for (let z = 0; z < 16; z++) {
       const ro = (y * R + oz + z) * R + ox;
-      const co = (y * 16 + z) * 16;
       if (y >= top) { region.fill(0, ro, ro + 16); continue; }
-      for (let x = 0; x < 16; x++) {
-        const v = c![co + x];
-        region[ro + x] = v;
-        if (v !== 0 && y > maxY) maxY = y;
-      }
+      const co = (y * 16 + z) * 16;
+      let any = 0;
+      for (let x = 0; x < 16; x++) { const v = c![co + x]; region[ro + x] = v; any |= v; }
+      if (any !== 0 && y > maxY) maxY = y;
     }
   }
+  regionDirty = newTop;
   return Math.min(H - 1, maxY + 1);
 }
 
+function spreadLight(arr: Uint8Array, qt: number): void {
+  let qh = 0;
+  while (qh < qt) {
+    const i = queue[qh++];
+    const L = arr[i];
+    if (L <= 1) continue;
+    const y = (i / RA) | 0, rem = i - y * RA, z = (rem / R) | 0, x = rem - z * R;
+    for (let k = 0; k < 6; k++) {
+      let n: number;
+      if (k === 0) { if (x <= 0) continue; n = i - 1; }
+      else if (k === 1) { if (x >= R - 1) continue; n = i + 1; }
+      else if (k === 2) { if (z <= 0) continue; n = i - R; }
+      else if (k === 3) { if (z >= R - 1) continue; n = i + R; }
+      else if (k === 4) { if (y <= 0) continue; n = i - RA; }
+      else { if (y >= H - 1) continue; n = i + RA; }
+      const id = bid(region[n]);
+      if (OPAQUE[id]) continue;
+      const nl = L - Math.max(1, LIGHT_FILTER[id]);
+      if (nl > arr[n]) { arr[n] = nl; if (qt < VOL) queue[qt++] = n; }
+    }
+  }
+}
+
+const EMITTER = new Uint8Array(ID_LIMIT);
+for (let id = 0; id < ID_LIMIT; id++) if (LIGHT_EMIT[id] > 0 || id === CB.RESPAWN_ANCHOR) EMITTER[id] = 1;
+const colLo = new Int16Array(RA), colTop = new Int16Array(RA), colHi = new Int16Array(RA);
+let emitters = new Int32Array(4096);
+
 function computeLight(maxY: number): void {
-  sky.fill(0); blk.fill(0);
+  const above = ridx(0, maxY + 1, 0);
+  if (above < VOL) sky.fill(15, above);
+  const blkTop = Math.min(VOL, ridx(0, Math.min(H, maxY + 17), 0));
+  blk.fill(0, 0, Math.max(blkTop, blkDirty));
+  blkDirty = blkTop;
+  let ne = 0;
   for (let z = 0; z < R; z++) for (let x = 0; x < R; x++) {
-    let level = 15;
-    for (let y = H - 1; y >= 0; y--) {
-      const i = ridx(x, y, z);
+    let level = 15, top = 0, lo = 0, seenTop = false, seenLo = false;
+    const c = z * R + x;
+    for (let y = maxY, i = (maxY * R + z) * R + x; y >= 0; y--, i -= RA) {
+      const id = bid(region[i]);
       if (level > 0) {
-        const f = LIGHT_FILTER[bid(region[i])];
+        const f = LIGHT_FILTER[id];
         if (f >= 15) level = 0; else if (f > 0) level = Math.max(0, level - f);
       }
       sky[i] = level;
+      if (!seenTop && level < 15) { seenTop = true; top = y + 1; }
+      if (!seenLo && level <= 1) { seenLo = true; lo = y + 1; }
+      if (EMITTER[id]) { if (ne === emitters.length) { const g = new Int32Array(ne * 2); g.set(emitters); emitters = g; } emitters[ne++] = i; }
     }
+    colTop[c] = top; colLo[c] = lo;
   }
-  let qh = 0, qt = 0;
-  for (let y = 0; y <= maxY; y++) for (let z = 0; z < R; z++) for (let x = 0; x < R; x++) {
-    const i = ridx(x, y, z);
+  let yA = H, yB = -1;
+  for (let z = 0; z < R; z++) for (let x = 0; x < R; x++) {
+    const c = z * R + x;
+    let hi = colTop[c];
+    if (x > 0 && colTop[c - 1] > hi) hi = colTop[c - 1];
+    if (x < R - 1 && colTop[c + 1] > hi) hi = colTop[c + 1];
+    if (z > 0 && colTop[c - R] > hi) hi = colTop[c - R];
+    if (z < R - 1 && colTop[c + R] > hi) hi = colTop[c + R];
+    colHi[c] = Math.min(maxY, hi);
+    if (colLo[c] < yA) yA = colLo[c];
+    if (colHi[c] > yB) yB = colHi[c];
+  }
+  let qt = 0;
+  for (let y = yA; y <= yB; y++) for (let z = 0; z < R; z++) for (let x = 0; x < R; x++) {
+    const c = z * R + x;
+    if (y < colLo[c] || y > colHi[c]) continue;
+    const i = y * RA + c;
     const L = sky[i];
     if (L <= 1) continue;
     const need = L - 1;
@@ -172,34 +230,15 @@ function computeLight(maxY: number): void {
       || (z > 0 && sky[i - R] < need && !OPAQUE[bid(region[i - R])]) || (z < R - 1 && sky[i + R] < need && !OPAQUE[bid(region[i + R])])
       || (y > 0 && sky[i - RA] < need && !OPAQUE[bid(region[i - RA])])) queue[qt++] = i;
   }
-  const spread = (arr: Uint8Array) => {
-    while (qh < qt) {
-      const i = queue[qh++];
-      const L = arr[i];
-      if (L <= 1) continue;
-      const y = (i / RA) | 0, rem = i - y * RA, z = (rem / R) | 0, x = rem - z * R;
-      const tryN = (n: number) => {
-        const id = bid(region[n]);
-        if (OPAQUE[id]) return;
-        const nl = L - Math.max(1, LIGHT_FILTER[id]);
-        if (nl > arr[n]) { arr[n] = nl; if (qt < VOL) queue[qt++] = n; }
-      };
-      if (x > 0) tryN(i - 1);
-      if (x < R - 1) tryN(i + 1);
-      if (z > 0) tryN(i - R);
-      if (z < R - 1) tryN(i + R);
-      if (y > 0) tryN(i - RA);
-      if (y < H - 1) tryN(i + RA);
-    }
-  };
-  spread(sky);
-  qh = 0; qt = 0;
-  for (let y = 0; y <= maxY; y++) for (let z = 0; z < R; z++) for (let x = 0; x < R; x++) {
-    const i = ridx(x, y, z);
+  spreadLight(sky, qt);
+  qt = 0;
+  const em = emitters.subarray(0, ne).sort();
+  for (let k = 0; k < ne; k++) {
+    const i = em[k];
     const e = emitOf(region[i]);
     if (e) { blk[i] = e; queue[qt++] = i; }
   }
-  spread(blk);
+  spreadLight(blk, qt);
 }
 
 function cellOpaque(x: number, y: number, z: number): number {
@@ -321,7 +360,26 @@ function currentLerp(ctx: MesherContext, lx: number, lz: number): boolean {
   return true;
 }
 const D4 = [[1, 0], [-1, 0], [0, 1], [0, -1]];
+const CURVE_N = 4;
 const flowF = new Float32Array(18), flowT = new Int8Array(9), flowTmp = [0, 0], cornerFv = new Uint8Array(8);
+
+const rowSolid = new Uint8Array(H + 1), buried = new Uint8Array(H + 1);
+
+function markBuried(top: number): void {
+  for (let y = 0; y < top; y++) {
+    let ok = 1;
+    const b = y * RA;
+    for (let z = 15; z <= 32 && ok; z++) for (let x = 15; x <= 32; x++) {
+      const inner = x >= 16 && x <= 31 && z >= 16 && z <= 31;
+      if (!inner && (x === 15 || x === 32) && (z === 15 || z === 32)) continue;
+      if (OCC[bid(region[b + z * R + x])] !== 1) { ok = 0; break; }
+    }
+    rowSolid[y] = ok;
+  }
+  rowSolid[top] = 0;
+  for (let y = 0; y < top; y++) buried[y] = rowSolid[y] && (y === 0 || rowSolid[y - 1]) && rowSolid[y + 1] ? 1 : 0;
+  buried[top] = 0;
+}
 
 export function meshChunk(ctx: MesherContext, cx: number, cz: number, chunks: (BlockArray | null)[], smooth: boolean): MeshResult {
   curCX = cx; curCZ = cz; curReady = false;
@@ -334,29 +392,37 @@ export function meshChunk(ctx: MesherContext, cx: number, cz: number, chunks: (B
   const top = Math.min(H, maxY + 1);
   const grassMode = ctx.opts?.grass ?? 'fancy';
   const glassOn = ctx.opts?.glass !== false;
+  markBuried(top);
+  const bushy = !!ctx.opts?.leaves && fringeReady(ctx.atlas);
 
+  const STRIDE = [1, RA, R];
   for (let d = 0; d < 6; d++) {
     const n = NORMALS[d];
     const [ua, va] = TANG[d];
     const axis = n[0] ? 0 : n[1] ? 1 : 2;
     const dimU = ua === 1 ? top : 16, dimV = va === 1 ? top : 16;
     const slices = axis === 1 ? top : 16;
+    const sA = STRIDE[axis], sU = STRIDE[ua], sV = STRIDE[va], nOff = n[0] + n[1] * RA + n[2] * R, ndy = n[1];
+    const base0 = 16 + 16 * R;
     for (let s = 0; s < slices; s++) {
+      if (axis === 1 && buried[s]) continue;
       let any = false;
-      for (let v = 0; v < dimV; v++) for (let u = 0; u < dimU; u++) {
-        const x = axis === 0 ? s : ua === 0 ? u : v;
-        const y = axis === 1 ? s : ua === 1 ? u : v;
-        const z = axis === 2 ? s : ua === 2 ? u : v;
-        const mi = v * dimU + u;
-        maskTex[mi] = 0;
-        const rx = x + 16, rz = z + 16;
-        const bv = region[ridx(rx, y, rz)];
+      maskTex.fill(0, 0, dimU * dimV);
+      for (let v = 0; v < dimV; v++) {
+        if (va === 1 && buried[v]) continue;
+        for (let u = 0, ri = base0 + s * sA + v * sV, mi = v * dimU; u < dimU; u++, ri += sU, mi++) {
+        if (ua === 1 && buried[u]) continue;
+        const bv = region[ri];
         const id = bid(bv);
         const code = RENDER[id];
         if (code < 1 || code > 4) continue;
-        const ny = y + n[1];
-        const nv = ny >= 0 && ny < H ? region[ridx(rx + n[0], ny, rz + n[2])] : 0;
+        const y = axis === 1 ? s : ua === 1 ? u : v;
+        const ny = y + ndy;
+        const nv = ny >= 0 && ny < H ? region[ri + nOff] : 0;
         if (!faceVisible(id, code, nv, ny)) continue;
+        const x = axis === 0 ? s : ua === 0 ? u : v;
+        const z = axis === 2 ? s : ua === 2 ? u : v;
+        const rx = x + 16, rz = z + 16;
         const ti = tix(bv);
         let tile = tiles[ti * FS + d];
         if (LOGAX[id]) {
@@ -372,7 +438,7 @@ export function meshChunk(ctx: MesherContext, cx: number, cz: number, chunks: (B
         const tcode = tintT[ti * 2];
         let tintBase = tcode && (!tintT[ti * 2 + 1] || d === 2) ? 1 : 0;
         if (d !== 2 && d !== 3 && (id === B.GRASS || id === B.SNOWY_GRASS) && grassMode !== 'off' && y > 0) {
-          const below = bid(region[ridx(rx + n[0], y - 1, rz + n[2])]);
+          const below = bid(region[ri + nOff - RA]);
           if (grassMode === 'fast' || below === id) { tile = tiles[id * FS + 2]; ovTile = -1; tintBase = tcode ? 1 : 0; }
         }
         if (code === 3 && glassOn) {
@@ -407,6 +473,7 @@ export function meshChunk(ctx: MesherContext, cx: number, cz: number, chunks: (B
         maskAo[mi] = ak;
         maskTint[mi] = tk;
         any = true;
+        }
       }
       if (!any) continue;
       for (let v = 0; v < dimV; v++) {
@@ -442,18 +509,19 @@ export function meshChunk(ctx: MesherContext, cx: number, cz: number, chunks: (B
   }
 
   const chests: number[] = [], cages: number[] = [], signs: number[] = [];
-  for (let y = 0; y < top; y++) for (let z = 0; z < 16; z++) for (let x = 0; x < 16; x++) {
+  for (let y = 0; y < top; y++) if (!buried[y]) for (let z = 0; z < 16; z++) for (let x = 0; x < 16; x++) {
     const rx = x + 16, rz = z + 16;
     const v = region[ridx(rx, y, rz)];
     const id = bid(v);
     if (id === B.SPAWNER && (v >>> 8) & 0xff) cages.push(x, y, z, ((v >>> 8) & 0xff) - 1);
     const code = RENDER[id];
+    if (code === 2 && bushy) { bushyLeaf(ctx, v, x, y, z, rx, rz); continue; }
     if (code < 5) continue;
     if (code === 12) { chests.push(x, y, z, (v >>> 8) & 3); continue; }
     if (code === 24) { signs.push(x, y, z, v); continue; }
     special(ctx, code, id, v, x, y, z, rx, rz, smooth);
   }
-  return { opaque: builders[0].finish(), cutout: builders[1].finish(), trans: builders[2].finish(), chests: chests.length ? new Int32Array(chests) : null, signs: signs.length ? new Int32Array(signs) : null, cages: cages.length ? new Int32Array(cages) : null, vis: visGraph() };
+  return { opaque: builders[0].finish(), cutout: builders[1].finish(), trans: builders[2].finish(), chests: chests.length ? new Int32Array(chests) : null, signs: signs.length ? new Int32Array(signs) : null, cages: cages.length ? new Int32Array(cages) : null, vis: visGraph(maxY) };
 }
 
 const visSeen = new Uint8Array(4096);
@@ -466,10 +534,11 @@ export function facePair(a: number, b: number): number {
   return [0, 0, 1, 2, 3, 4, 0, 0, 5, 6, 7, 8, 0, 0, 0, 9, 10, 11, 0, 0, 0, 0, 12, 13, 0, 0, 0, 0, 0, 14][a * 6 + b] ?? 0;
 }
 
-function visGraph(): Uint16Array {
+function visGraph(maxY: number): Uint16Array {
   const out = new Uint16Array(SECTIONS);
   for (let sc = 0; sc < SECTIONS; sc++) {
     const y0 = sc * 16;
+    if (y0 > maxY && y0 + 15 < H) { out[sc] = 0x7fff; continue; }
     let open = 0;
     for (let i = 0; i < 4096; i++) {
       const x = i & 15, z = (i >> 4) & 15, y = y0 + (i >> 8);
@@ -521,6 +590,58 @@ function emitQuad(bd: Builder, d: number, axis: number, s: number, ua: number, u
     bd.vert(p[0], p[1], p[2], tu, tv, tile, ov + 1, skyL, blkL, aos[k] * 85, shade, r, g, b, tb);
   }
   bd.quad(FLIPWIND[d], aos[0] + aos[2] < aos[1] + aos[3]);
+}
+
+let fringeAtlas: AtlasData | null = null;
+const FRINGE = new Int32Array(ID_LIMIT * 4).fill(-1);
+function fringeReady(atlas: AtlasData): boolean {
+  if (fringeAtlas !== atlas) {
+    fringeAtlas = atlas;
+    FRINGE.fill(-1);
+    for (const [k, t] of Object.entries(atlas.special)) {
+      if (!k.startsWith('lf')) continue;
+      const m = /^lf(\d+)_(\d)$/.exec(k);
+      if (m) FRINGE[Number(m[1]) * 4 + Number(m[2])] = t;
+    }
+  }
+  return FRINGE.some((t) => t >= 0);
+}
+
+const LEAF_UV = [[0, 1], [1, 1], [1, 0], [0, 0]];
+const lp = [[0, 0, 0], [0, 0, 0], [0, 0, 0], [0, 0, 0]];
+
+function bushyLeaf(ctx: MesherContext, v: number, x: number, y: number, z: number, rx: number, rz: number): void {
+  const tid = tix(v);
+  if (FRINGE[tid * 4] < 0) return;
+  let sk = 0, bl = 0, open = false;
+  for (const [dx, dy, dz] of NORMALS) {
+    const ny = y + dy;
+    if (ny < 0 || ny >= H) { open = true; sk = 255; continue; }
+    const i = ridx(rx + dx, ny, rz + dz), nid = bid(region[i]);
+    if (OPAQUE[nid] || RENDER[nid] === 2) continue;
+    open = true;
+    sk = Math.max(sk, sky[i] * 17); bl = Math.max(bl, blk[i] * 17);
+  }
+  if (!open) return;
+  const tcode = ctx.atlas.tintTable[tid * 2];
+  let r = 255, g = 255, b = 255;
+  if (tcode) { tintAt(x, z, tcode); r = tintOut[0]; g = tintOut[1]; b = tintOut[2]; }
+  const flags = (tcode ? F_TINT : 0) | F_LEAF;
+  const h = hash2(x + curCX * 16, z + curCZ * 16, y * 131 + 7);
+  const base = (h & 7) * (Math.PI / 8), ox = ((h >>> 3) & 7) / 7 * 0.16 - 0.08, oz = ((h >>> 6) & 7) / 7 * 0.16 - 0.08;
+  const cx = x + 0.5 + ox, cy = y + 0.5, cz = z + 0.5 + oz, R = 0.98, top = 0.92, bot = -0.82;
+  const cut = builders[1];
+  for (let p = 0; p < 2; p++) {
+    const a = base + p * (Math.PI / 2), dx = Math.cos(a) * R, dz = Math.sin(a) * R;
+    for (let q = 0; q < 4; q++) {
+      const u0 = q & 1 ? 0 : -1, u1 = u0 + 1, hi = q >> 1 ? 0 : 1, y0 = cy + (hi ? 0 : bot), y1 = cy + (hi ? top : 0);
+      lp[0][0] = cx + dx * u0; lp[0][1] = y0; lp[0][2] = cz + dz * u0;
+      lp[1][0] = cx + dx * u1; lp[1][1] = y0; lp[1][2] = cz + dz * u1;
+      lp[2][0] = cx + dx * u1; lp[2][1] = y1; lp[2][2] = cz + dz * u1;
+      lp[3][0] = cx + dx * u0; lp[3][1] = y1; lp[3][2] = cz + dz * u0;
+      quadRaw(cut, lp, LEAF_UV, FRINGE[tid * 4 + q], sk, bl, 245, r, g, b, flags, true);
+    }
+  }
 }
 
 function quadRaw(bd: Builder, pts: number[][], uvs: number[][], tile: number, sk: number, bl: number, shade: number, r: number, g: number, b: number, flags: number, both: boolean): void {
@@ -699,7 +820,6 @@ function special(ctx: MesherContext, code: number, id: number, v: number, x: num
           cornerFv[k * 2] = Math.round((ax * 0.5 + 0.5) * 255); cornerFv[k * 2 + 1] = Math.round((az * 0.5 + 0.5) * 255);
         }
       }
-      const fvOf = (px: number, pz: number) => ((pz > z ? 2 : 0) + (px > x ? 1 : 0)) * 2;
       let wdep = 0;
       if (water) { for (let k = 1; k <= 12 && y - k >= 0; k++) { if (wmap(bid(region[ridx(rx, y - k, rz)])) !== id) break; wdep = k; } }
       let splash = 0;
@@ -711,6 +831,12 @@ function special(ctx: MesherContext, code: number, id: number, v: number, x: num
       }
       const ovw = water ? -(100 + Math.min(15, wdep) + splash * 16) : 0;
       const hOf = (px: number, pz: number) => (px > x ? (pz > z ? h11 : h10) : (pz > z ? h01 : h00));
+      const curve = water && ht < 1 && Math.max(h00, h10, h01, h11) - Math.min(h00, h10, h01, h11) > 0.2;
+      const ease = (t: number) => t * t * (3 - 2 * t);
+      const hAt = (px: number, pz: number) => {
+        const u = ease(px - x), w = ease(pz - z);
+        return (h00 * (1 - u) + h10 * u) * (1 - w) + (h01 * (1 - u) + h11 * u) * w;
+      };
       for (let d = 0; d < 6; d++) {
         const nn = NORMALS[d];
         const nid = neigh(nn[0], nn[1], nn[2]);
@@ -729,26 +855,47 @@ function special(ctx: MesherContext, code: number, id: number, v: number, x: num
           [[x + 1, y, z], [x, y, z], [x, y1, z], [x + 1, y1, z]],
         ];
         const [uAx, uS, vAx, vS] = UVMAP[d];
-        const pts = P[d].map((p) => (p[1] === -1 ? [p[0], y + hOf(p[0], p[2]), p[2]] : p));
-        let uvs = pts.map((p) => [p[uAx] * uS, p[vAx] * vS]);
-        let ft = tile;
-        if (d === 2 && flowing) {
-          ft = flowTile;
-          const ux = fx / fl, uz = fz / fl, k = 1 / (Math.abs(ux) + Math.abs(uz));
-          uvs = pts.map((p) => { const ax = p[0] - x - 0.5, az = p[2] - z - 0.5; return [0.5 + (ax * uz - az * ux) * k, 0.5 - (ax * ux + az * uz) * k]; });
-        } else if (d !== 2 && d !== 3) {
-          ft = flowTile;
-          uvs = pts.map((p) => [d < 2 ? p[2] - z : p[0] - x, y + 1 - p[1]]);
-        }
         const wave = water && ht < 1 && !flowing ? F_WAVE : 0;
         const flags = (d === 2 ? wave : 0) | (water ? F_TINT | F_WATER : F_EMIT);
-        if (d === 2 && smoothFlow) {
-          for (let k = 0; k < 4; k++) { const fi = fvOf(pts[k][0], pts[k][2]); bd.vert(pts[k][0], pts[k][1], pts[k][2], uvs[k][0], uvs[k][1], ft, ovw, nsk, nbl, cornerFv[fi], cornerFv[fi + 1], r, g, b, flags | F_FLOWV); }
-        } else for (let k = 0; k < 4; k++) bd.vert(pts[k][0], pts[k][1], pts[k][2], uvs[k][0], uvs[k][1], ft, ovw, nsk, nbl, 255, SHADE[d], r, g, b, flags);
-        bd.quad(false);
-        if (water && d === 2) {
-          for (let k = 3; k >= 0; k--) bd.vert(pts[k][0], pts[k][1], pts[k][2], uvs[k][0], uvs[k][1], ft, ovw, nsk, nbl, 255, 128, r, g, b, F_TINT | F_WATER | wave);
+        const steps = curve && d !== 3 ? (d === 2 ? CURVE_N * CURVE_N : CURVE_N) : 1;
+        for (let st = 0; st < steps; st++) {
+          let src = P[d];
+          if (steps > 1) {
+            const a0 = (d === 2 ? st % CURVE_N : st) / CURVE_N, a1 = a0 + 1 / CURVE_N;
+            const b0 = d === 2 ? Math.floor(st / CURVE_N) / CURVE_N : 0, b1 = d === 2 ? b0 + 1 / CURVE_N : 1;
+            const ax = d === 2 || d >= 4 ? 0 : 2;
+            src = P[d].map((p) => {
+              const q = p.slice();
+              const c = ax === 0 ? x : z;
+              q[ax] = c + (q[ax] - c > 0.5 ? a1 : a0);
+              if (d === 2) q[2] = z + (q[2] - z > 0.5 ? b1 : b0);
+              return q;
+            });
+          }
+          const pts = src.map((p) => (p[1] === -1 ? [p[0], y + (curve ? hAt(p[0], p[2]) : hOf(p[0], p[2])), p[2]] : p));
+          let uvs = pts.map((p) => [p[uAx] * uS, p[vAx] * vS]);
+          let ft = tile;
+          if (d === 2 && flowing) {
+            ft = flowTile;
+            const ux = fx / fl, uz = fz / fl, k = 1 / (Math.abs(ux) + Math.abs(uz));
+            uvs = pts.map((p) => { const ax = p[0] - x - 0.5, az = p[2] - z - 0.5; return [0.5 + (ax * uz - az * ux) * k, 0.5 - (ax * ux + az * uz) * k]; });
+          } else if (d !== 2 && d !== 3) {
+            ft = flowTile;
+            uvs = pts.map((p) => [d < 2 ? p[2] - z : p[0] - x, y + 1 - p[1]]);
+          }
+          if (d === 2 && smoothFlow) {
+            for (let k = 0; k < 4; k++) {
+              const u = pts[k][0] - x, w = pts[k][2] - z;
+              const fa = (cornerFv[0] * (1 - u) + cornerFv[2] * u) * (1 - w) + (cornerFv[4] * (1 - u) + cornerFv[6] * u) * w;
+              const fb = (cornerFv[1] * (1 - u) + cornerFv[3] * u) * (1 - w) + (cornerFv[5] * (1 - u) + cornerFv[7] * u) * w;
+              bd.vert(pts[k][0], pts[k][1], pts[k][2], uvs[k][0], uvs[k][1], ft, ovw, nsk, nbl, Math.round(fa), Math.round(fb), r, g, b, flags | F_FLOWV);
+            }
+          } else for (let k = 0; k < 4; k++) bd.vert(pts[k][0], pts[k][1], pts[k][2], uvs[k][0], uvs[k][1], ft, ovw, nsk, nbl, 255, SHADE[d], r, g, b, flags);
           bd.quad(false);
+          if (water && d === 2) {
+            for (let k = 3; k >= 0; k--) bd.vert(pts[k][0], pts[k][1], pts[k][2], uvs[k][0], uvs[k][1], ft, ovw, nsk, nbl, 255, 128, r, g, b, F_TINT | F_WATER | wave);
+            bd.quad(false);
+          }
         }
       }
       return;
@@ -1104,6 +1251,23 @@ function orientPt(f: number, x: number, y: number, z: number): number[] {
 
 function cross(a: number[], b: number[]): number[] { return [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]]; }
 
+const bakedCache = new Map<string, BakedFace[]>();
+
+function modelMesh(key: string, model: () => ModelElement[], rot: { x: number; y: number }, tex: Record<string, number>, x: number, y: number, z: number, sk0: number, bl0: number, f: number): void {
+  const ck = `${key}:${f}`;
+  let faces = bakedCache.get(ck);
+  if (!faces) bakedCache.set(ck, (faces = bake({ model: model(), x: rot.x, y: rot.y })));
+  const rx = x + 16, rz = z + 16;
+  for (const fc of faces) {
+    const d = DIR_INDEX[fc.dir], n = NORMALS[d];
+    const edge = fc.pts.every((p) => (n[0] > 0 ? p[0] === 1 : n[0] < 0 ? p[0] === 0 : n[1] > 0 ? p[1] === 1 : n[1] < 0 ? p[1] === 0 : n[2] > 0 ? p[2] === 1 : p[2] === 0));
+    const ny = y + n[1];
+    if (fc.cull && edge && ny >= 0 && ny < H && OPAQUE[bid(region[ridx(rx + n[0], ny, rz + n[2])])]) continue;
+    const sk = edge ? cellSky(rx + n[0], ny, rz + n[2]) * 17 : sk0, bl = edge ? (ny < 0 || ny >= H ? 0 : blk[ridx(rx + n[0], ny, rz + n[2])]) * 17 : bl0;
+    quadRaw(builders[1], fc.pts.map((p) => [x + p[0], y + p[1], z + p[2]]), fc.uvs, tex[fc.tex] ?? tex.side, sk, bl, SHADE[d], 255, 255, 255, 0, false);
+  }
+}
+
 function rs6Mesh(ctx: MesherContext, id: number, meta: number, x: number, y: number, z: number, sk0: number, bl0: number): void {
   const sp = ctx.atlas.special;
   const cut = builders[1];
@@ -1155,34 +1319,21 @@ function rs6Mesh(ctx: MesherContext, id: number, meta: number, x: number, y: num
     }
   };
   if (id === B.OBSERVER) {
-    const back = meta & 8 ? sp.observer_back_on : sp.observer_back;
-    const vert = f === 2 || f === 3;
-    obox([0, 0, 0, 1, 1, 1], (d, al) => {
-      if (al > 0) return sp.observer_front;
-      if (al < 0) return back;
-      const n = NORMALS[d];
-      return vert ? (n[0] !== 0 ? sp.observer_top : sp.observer_side) : n[1] !== 0 ? sp.observer_top : sp.observer_side;
-    }, undefined, 0, true);
+    const on = !!(meta & 8);
+    modelMesh(on ? 'observer_on' : 'observer', () => MODELS.observer('back'), facingRot(f, false), { front: sp.observer_front, back: on ? sp.observer_back_on : sp.observer_back, top: sp.observer_top, side: sp.observer_side }, x, y, z, sk0, bl0, f);
     return;
   }
   if (id === B.DROPPER || id === B.DISPENSER) {
-    const vert = f === 2 || f === 3;
-    const front = id === B.DROPPER ? (vert ? sp.dropper_front_vertical : sp.dropper_front) : vert ? sp.dispenser_front_vertical : sp.dispenser_front;
-    obox([0, 0, 0, 1, 1, 1], (d, al) => {
-      if (al > 0) return front;
-      if (vert || NORMALS[d][1] !== 0 || al < 0) return sp.furnace_top;
-      return sp.furnace_side;
-    }, undefined, 0, true);
+    const vert = f === 2 || f === 3, dr = id === B.DROPPER;
+    const front = dr ? (vert ? sp.dropper_front_vertical : sp.dropper_front) : vert ? sp.dispenser_front_vertical : sp.dispenser_front;
+    modelMesh(vert ? 'orientable_vertical' : 'orientable', () => (vert ? MODELS.orientableVertical : MODELS.orientable), facingRot(f, true), vert ? { front, side: sp.furnace_top } : { front, side: sp.furnace_side, top: sp.furnace_top }, x, y, z, sk0, bl0, f);
     return;
   }
   const sticky = id === B.STICKY_PISTON || (id === B.PISTON_HEAD && !!(meta & 8));
   const top = sticky ? sp.piston_top_sticky : sp.piston_top;
   if (id === B.PISTON || id === B.STICKY_PISTON) {
-    if (!(meta & 8)) {
-      obox([0, 0, 0, 1, 1, 1], (_d, al) => (al > 0 ? top : al < 0 ? sp.piston_bottom : sp.piston_side), undefined, 0, true);
-      return;
-    }
-    obox([0, 0, 0, 1, 12 / 16, 1], (_d, al) => (al > 0 ? sp.piston_inner : al < 0 ? sp.piston_bottom : sp.piston_side), undefined, 0, true);
+    const ext = !!(meta & 8);
+    modelMesh(ext ? 'piston_base' : 'piston', () => (ext ? MODELS.pistonBase : MODELS.piston), facingRot(f, false), { platform: top, side: sp.piston_side, bottom: sp.piston_bottom, inside: sp.piston_inner }, x, y, z, sk0, bl0, f);
     return;
   }
   if (id === B.PISTON_HEAD) {

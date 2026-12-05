@@ -7,7 +7,7 @@ export type Cell =
   | { r: Role }
   | { b: number; meta?: number; face?: 'front' | 'back' | 'wall'; door?: 'lo' | 'hi'; loot?: LootKind; crop?: boolean }
   | null;
-export type LootKind = 'house' | 'shop' | 'school' | 'smith';
+export type LootKind = 'house' | 'shop' | 'school' | 'smith' | 'hut' | 'temple' | 'granary' | 'factory';
 
 export interface Template {
   id: string;

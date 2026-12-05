@@ -36,9 +36,9 @@ export class LodManager {
   readonly mask: THREE.DataTexture;
   private maskData = new Uint8Array(1);
 
-  constructor(seed: number, arena: ArenaKind | null, colors: Uint8Array, uniforms: { uDay: { value: number }; uFogColor: { value: THREE.Color }; uSkyColor: { value: THREE.Color } } & AtmoUniforms, climate?: number, studio = false, realistic = false, earth: EarthSpec | null = null) {
-    this.surfaces = LodManager.pending(LodManager.surfKey(seed, realistic, earth));
-    this.seed = LodManager.surfKey(seed, realistic, earth);
+  constructor(seed: number, arena: ArenaKind | null, colors: Uint8Array, uniforms: { uDay: { value: number }; uFogColor: { value: THREE.Color }; uSkyColor: { value: THREE.Color } } & AtmoUniforms, climate?: number, studio = false, realistic = false, earth: EarthSpec | null = null, continuum = false) {
+    this.surfaces = LodManager.pending(LodManager.surfKey(seed, realistic, earth, continuum));
+    this.seed = LodManager.surfKey(seed, realistic, earth, continuum);
     this.mask = new THREE.DataTexture(this.maskData, 1, 1, THREE.RedFormat, THREE.UnsignedByteType);
     this.mask.magFilter = THREE.NearestFilter;
     this.mask.minFilter = THREE.NearestFilter;
@@ -87,7 +87,7 @@ export class LodManager {
       const w = new Worker(new URL('../../workers/LodWorker.ts', import.meta.url), { type: 'module' });
       w.onmessage = (e) => this.onWorker(i, e.data);
       w.onerror = (e) => console.error('lod worker error', e.message);
-      w.postMessage({ t: 'init', seed, arena, colors, climate, studio, realistic, earth });
+      w.postMessage({ t: 'init', seed, arena, colors, climate, studio, realistic, earth, continuum });
       for (const [k, s] of this.surfaces) { const [cx, cz] = k.split(',').map(Number); w.postMessage({ t: 'surf', cx, cz, h: s.h, id: s.id }); }
       this.workers.push(w);
       this.busy.push(false);
@@ -129,6 +129,10 @@ export class LodManager {
     this.mask.dispose();
   }
 
+  private maskSize = 0;
+  private maskOX = 0;
+  private maskOZ = 0;
+
   setMask(data: Uint8Array, size: number, ox: number, oz: number): void {
     if (this.maskData.length !== data.length) {
       this.maskData = data.slice();
@@ -137,11 +141,25 @@ export class LodManager {
     this.mask.needsUpdate = true;
     this.material.uniforms.uMaskOrigin.value.set(ox, oz);
     this.material.uniforms.uMaskSize.value = size;
+    this.maskSize = size; this.maskOX = ox; this.maskOZ = oz;
+    for (const t of this.tiles.values()) if (t.mesh) t.mesh.visible = !this.covered(t);
+  }
+
+  private covered(t: Tile): boolean {
+    const S = this.maskSize;
+    if (!S) return false;
+    const a0 = (t.x0 >> 4) - 1 - this.maskOX, a1 = ((t.x0 + t.size) >> 4) - this.maskOX;
+    const b0 = (t.z0 >> 4) - 1 - this.maskOZ, b1 = ((t.z0 + t.size) >> 4) - this.maskOZ;
+    if (a0 < 0 || b0 < 0 || a1 >= S || b1 >= S) return false;
+    const d = this.maskData;
+    for (let b = b0; b <= b1; b++) for (let a = a0; a <= a1; a++) if (d[b * S + a] < 128) return false;
+    return true;
   }
 
   private surfaces: Map<string, { h: Uint16Array; id: Uint16Array }>;
 
-  static surfKey(seed: number, realistic = false, earth: EarthSpec | null = null): number {
+  static surfKey(seed: number, realistic = false, earth: EarthSpec | null = null, continuum = false): number {
+    if (continuum && !earth && !realistic) return (seed ^ 0xc0471a) >>> 0;
     if (earth) { let h = (seed ^ 0x3a47) >>> 0; for (const v of [earth.scale, earth.lat, earth.lon]) h = Math.imul(h ^ Math.round(v * 1e4), 16777619) >>> 0; return h; }
     return realistic ? (seed ^ 0x7e5ca1e) >>> 0 : seed;
   }
@@ -272,8 +290,8 @@ export class LodManager {
       g.setAttribute('position', new THREE.BufferAttribute(m.mesh.pos, 3));
       g.setAttribute('aColor', new THREE.BufferAttribute(m.mesh.col, 4, true));
       g.setIndex(new THREE.BufferAttribute(m.mesh.idx, 1));
-      g.boundingBox = new THREE.Box3(new THREE.Vector3(0, 0, 0), new THREE.Vector3(t.size, 256, t.size));
-      g.boundingSphere = new THREE.Sphere(new THREE.Vector3(t.size / 2, 96, t.size / 2), Math.hypot(t.size / 2, t.size / 2, 128));
+      g.computeBoundingBox();
+      g.computeBoundingSphere();
       this.dropMesh(t);
       const mesh = new THREE.Mesh(g, this.material);
       mesh.position.set(t.x0, 0, t.z0);
@@ -281,6 +299,7 @@ export class LodManager {
       mesh.updateMatrix();
       t.mesh = mesh;
       t.pending = false;
+      mesh.visible = !this.covered(t);
       this.group.add(mesh);
       this.prune();
     } else if (t && this.tiles.get(t.key) === t && !this.wanted.has(t.key)) this.tiles.delete(t.key);

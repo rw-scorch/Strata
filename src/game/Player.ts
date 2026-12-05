@@ -10,6 +10,14 @@ const TICK = 0.05;
 const STEP_HEIGHT = 0.6;
 const GRAVITY = 0.08;
 
+export interface PlayerHooks {
+  preTick(input: InputState): InputState;
+  move?(dx: number, dy: number, dz: number): [number, number, number] | null;
+  jump?(motion: number): number | null;
+  knock?(x: number, y: number, z: number): [number, number, number] | null;
+  postTick?(): void;
+}
+
 
 export class LocalPlayer {
   body: Body = { x: 0, y: 80, z: 0, vx: 0, vy: 0, vz: 0, hw: HW, h: 1.8, onGround: false, hitH: false, hitCeil: false };
@@ -62,6 +70,13 @@ export class LocalPlayer {
   flow: ((x: number, y: number, z: number) => [number, number] | null) | null = null;
   border = 0;
   borderHit = false;
+  hooks: PlayerHooks | null = null;
+  mayFly = false;
+  flySpeed = 0.05;
+  stepOverride: number | null = null;
+  safeWalk = false;
+  airTop = 0;
+  get fallDistance(): number { return this.body.onGround ? 0 : Math.max(0, this.airTop - this.body.y); }
 
   get x(): number { return this.prev.x + (this.body.x - this.prev.x) * this.alpha; }
   get y(): number { return this.prev.y + (this.body.y - this.prev.y) * this.alpha; }
@@ -139,7 +154,7 @@ export class LocalPlayer {
     if (!world.isLoaded(Math.floor(this.body.x), Math.floor(this.body.z))) { this.frozen = true; this.alpha = 1; return; }
     this.frozen = false;
     if (input.flyToggle && mode === 'creative') { this.flying = !this.flying; this.body.vy = 0; }
-    if (mode !== 'creative') this.flying = false;
+    if (mode !== 'creative' && !this.mayFly) this.flying = false;
     this.acc += Math.min(dt, 0.25);
     let n = 0;
     while (this.acc >= TICK && n < 5) {
@@ -164,6 +179,7 @@ export class LocalPlayer {
   }
 
   private tick(input: InputState, world: BlockReader, mode: GameMode): void {
+    if (this.hooks) input = this.hooks.preTick(input);
     const b = this.body;
     const wasWater = this.medium.water;
     const m = sampleMedium(world, b.x, b.y, b.z, HW, b.h, this.eyeHeight);
@@ -243,10 +259,13 @@ export class LocalPlayer {
       if (inFluid) b.vy += 0.04;
       else if (b.onGround && this.noJumpDelay === 0) {
         const jb = blockId(world.getBlock(Math.floor(b.x), Math.floor(b.y - 0.5000001), Math.floor(b.z)));
-        b.vy = jb === B.HONEY_BLOCK ? 0.21 : 0.42;
-        if (this.sprinting) { b.vx += -sin * 0.2; b.vz += -cos * 0.2; }
-        this.noJumpDelay = 10;
-        this.jumpedFlag = true;
+        const base = jb === B.HONEY_BLOCK ? 0.21 : 0.42, hooked = this.hooks?.jump ? this.hooks.jump(base) : base;
+        if (hooked !== null) {
+          b.vy = hooked;
+          if (this.sprinting) { b.vx += -sin * 0.2; b.vz += -cos * 0.2; }
+          this.noJumpDelay = 10;
+          this.jumpedFlag = true;
+        }
       }
     } else this.noJumpDelay = 0;
 
@@ -255,7 +274,7 @@ export class LocalPlayer {
     if (this.gliding) {
       if (b.onGround) this.gliding = false;
     } else if (this.flying) {
-      moveRelative(this.sprinting ? 0.1 : 0.05);
+      moveRelative(this.flySpeed * (this.sprinting ? 2 : 1));
       this.move(world, b.vx, b.vy, b.vz);
       b.vx *= 0.91; b.vz *= 0.91; b.vy *= 0.6;
       if (b.onGround && input.crouch) this.flying = false;
@@ -322,6 +341,8 @@ export class LocalPlayer {
       b.vx *= f; b.vz *= f;
     }
     if (b.onGround && !wasGround && vyBefore < -0.4) this.landed = true;
+    if (b.onGround || this.flying || m.water || m.ladder) this.airTop = b.y; else this.airTop = Math.max(this.airTop, b.y);
+    this.hooks?.postTick?.();
 
     if (b.onGround || m.water) {
       const moved = Math.hypot(b.x - this.prev.x, b.z - this.prev.z);
@@ -340,7 +361,8 @@ export class LocalPlayer {
 
   private move(world: BlockReader, dx: number, dy: number, dz: number): void {
     const b = this.body;
-    if (this.crouching && b.onGround && !this.flying) {
+    if (this.hooks?.move) { const r = this.hooks.move(dx, dy, dz); if (!r) return; [dx, dy, dz] = r; }
+    if ((this.crouching || this.safeWalk) && b.onGround && !this.flying) {
       const off = (x: number, z: number) => !boxCollides(world, b.x - HW + x + 0.001, b.y - STEP_HEIGHT, b.z - HW + z + 0.001, b.x + HW + x - 0.001, b.y - 0.001, b.z + HW + z - 0.001);
       while (dx !== 0 && off(dx, 0)) dx = Math.abs(dx) < 0.05 ? 0 : dx - Math.sign(dx) * 0.05;
       while (dz !== 0 && off(0, dz)) dz = Math.abs(dz) < 0.05 ? 0 : dz - Math.sign(dz) * 0.05;
@@ -354,7 +376,8 @@ export class LocalPlayer {
     if (this.medium.web && !this.flying) { dx *= 0.25; dy *= 0.05; dz *= 0.25; b.vx = 0; b.vy = 0; b.vz = 0; }
     const box = this.border > 0 ? borderBox(b.x, this.border) : null;
     const wasIn = !!box && b.x >= box.x0 && b.x <= box.x1 && b.z >= box.z0 && b.z <= box.z1;
-    moveStep(b, dx, dy, dz, world, this.flying || this.medium.water ? STEP_HEIGHT : b.onGround ? STEP_HEIGHT : 0);
+    const step = this.stepOverride ?? STEP_HEIGHT;
+    moveStep(b, dx, dy, dz, world, this.flying || this.medium.water ? STEP_HEIGHT : b.onGround ? step : 0);
     if (box && wasIn) {
       const lo = (v: number, m: number) => v < m + HW;
       const hi = (v: number, m: number) => v > m - HW;
@@ -384,9 +407,17 @@ export class LocalPlayer {
     const d = Math.hypot(dx, dz);
     if (d < 1e-4) { dx = Math.random() - 0.5; dz = Math.random() - 0.5; }
     const l = Math.hypot(dx, dz) || 1;
-    b.vx = b.vx / 2 - (dx / l) * strength;
-    b.vz = b.vz / 2 - (dz / l) * strength;
-    if (b.onGround) b.vy = Math.min(0.4, b.vy / 2 + strength);
+    let kx = b.vx / 2 - (dx / l) * strength - b.vx, kz = b.vz / 2 - (dz / l) * strength - b.vz, ky = b.onGround ? Math.min(0.4, b.vy / 2 + strength) - b.vy : 0;
+    if (this.hooks?.knock) { const r = this.hooks.knock(kx, ky, kz); if (!r) return; [kx, ky, kz] = r; }
+    b.vx += kx; b.vz += kz; b.vy += ky;
     this.sprinting = false;
+  }
+
+  push(x: number, y: number, z: number, set: boolean): void {
+    const b = this.body;
+    let ky = set ? y - b.vy : Math.max(b.vy, y) - b.vy;
+    let kx = x, kz = z;
+    if (this.hooks?.knock) { const r = this.hooks.knock(kx, ky, kz); if (!r) return; [kx, ky, kz] = r; }
+    b.vx += kx; b.vy += ky; b.vz += kz;
   }
 }

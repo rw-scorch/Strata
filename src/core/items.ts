@@ -37,7 +37,7 @@ export const I = {
   RAW_MUTTON: 272, COOKED_MUTTON: 273, RAW_POULTRY: 274, COOKED_POULTRY: 275, SEEDS: 276, WHEAT: 277,
   BREAD: 278, CLAY_BALL: 279, DOOR: 280, BRICK: 281, BUCKET: 282, WATER_BUCKET: 283, LAVA_BUCKET: 284,
   ROTTEN_FLESH: 285, PAPER: 286, BOOK: 287, RED_DYE: 288, YELLOW_DYE: 289, ARROW: 290, GOLDEN_APPLE: 291, BOWL: 292, MUSHROOM_STEW: 293, BOW: 294, EMERALD: 295, BOW_PULL0: 296, BOW_PULL1: 297, BOW_PULL2: 298, BONE_MEAL: 299,
-  COPPER_INGOT: 364, TRIAL_KEY: 365, INK_SAC: 366, COCOA_BEANS: 367, SHEARS: 368, COOKIE: 369, DRIED_KELP: 370, REDSTONE: 371, GUNPOWDER: 372, FLINT_AND_STEEL: 373, MINECART: 374, TNT_MINECART: 375, CROSSBOW: 376, CROSSBOW_PULL0: 377, CROSSBOW_PULL1: 378, CROSSBOW_PULL2: 379, CROSSBOW_LOADED: 380, MACE: 381, SPEAR: 382, ENCHANTED_BOOK: 388, LAPIS: 389, GOLD_NUGGET: 390, QUARTZ: 391, IRON_NUGGET: 392, TRIPWIRE_HOOK: 393, GHAST_TEAR: 394, MAGMA_CREAM: 395, BLAZE_ROD: 396, BLAZE_POWDER: 397, NETHER_WART: 398, WITHER_SKULL: 399, CINDERITE_SCRAP: 421, CINDERITE_INGOT: 422, UPGRADE_TEMPLATE: 423, SADDLE: 424, FUNGUS_STICK: 425,
+  CINDERITE_SPEAR: 1000, COPPER_INGOT: 364, TRIAL_KEY: 365, INK_SAC: 366, COCOA_BEANS: 367, SHEARS: 368, COOKIE: 369, DRIED_KELP: 370, REDSTONE: 371, GUNPOWDER: 372, FLINT_AND_STEEL: 373, MINECART: 374, TNT_MINECART: 375, CROSSBOW: 376, CROSSBOW_PULL0: 377, CROSSBOW_PULL1: 378, CROSSBOW_PULL2: 379, CROSSBOW_LOADED: 380, MACE: 381, SPEAR: 382, ENCHANTED_BOOK: 388, LAPIS: 389, GOLD_NUGGET: 390, QUARTZ: 391, IRON_NUGGET: 392, TRIPWIRE_HOOK: 393, GHAST_TEAR: 394, MAGMA_CREAM: 395, BLAZE_ROD: 396, BLAZE_POWDER: 397, NETHER_WART: 398, WITHER_SKULL: 399, CINDERITE_SCRAP: 421, CINDERITE_INGOT: 422, UPGRADE_TEMPLATE: 423, SADDLE: 424, FUNGUS_STICK: 425,
   POTATO: 426, BAKED_POTATO: 427, CARROT: 428, BEETROOT: 429, BEETROOT_SEEDS: 430, BEETROOT_SOUP: 431, PUMPKIN_PIE: 432, MELON_SLICE: 433, GOLDEN_CARROT: 434, GLISTERING_MELON: 435, COMPASS: 436, CLOCK: 437, NAME_TAG: 438, GLASS_BOTTLE: 439, WRITABLE_BOOK: 461,
 } as const;
 
@@ -79,9 +79,10 @@ for (let id = 0; id < items.length; id++) if (items[id] && isShulker(id)) items[
 export const SPEAR_MATS = [
   { key: 'wooden', name: 'Wooden', dmg: 2, dur: 59 }, { key: 'stone', name: 'Stone', dmg: 3, dur: 131 }, { key: 'iron', name: 'Iron', dmg: 4, dur: 250 },
   { key: 'golden', name: 'Golden', dmg: 2, dur: 32 }, { key: 'aetherite', name: 'Diamond', dmg: 5, dur: 1561 },
-  { key: 'copper', name: 'Copper', dmg: 2, dur: 190 },
+  { key: 'copper', name: 'Copper', dmg: 2, dur: 190 }, { key: 'cinderite', name: 'Netherite', dmg: 5, dur: 2031 },
 ];
-export function spearIndex(id: number): number { return id >= I.SPEAR && id < I.SPEAR + SPEAR_MATS.length ? id - I.SPEAR : -1; }
+export function spearId(i: number): number { return i < 6 ? I.SPEAR + i : I.CINDERITE_SPEAR; }
+export function spearIndex(id: number): number { return id >= I.SPEAR && id < I.SPEAR + 6 ? id - I.SPEAR : id === I.CINDERITE_SPEAR ? 6 : -1; }
 
 SHAPE_MATS.forEach((m, i) => {
   add({ id: slabItem(i), key: `${m.key}_slab`, name: `${m.name} Slab`, desc: 'Half a block. Place two of the same together for a full block.', kind: 'block', places: i < 32 ? B.SLAB : SLAB2, placeMeta: i & 31, texture: BLOCKS[m.id]?.faces.py ?? 'stone', tab: 'building' });
@@ -106,7 +107,7 @@ add({ id: I.CROSSBOW, key: 'crossbow', name: 'Crossbow', desc: 'Hold to load an 
 for (let i = 0; i < 3; i++) add({ id: I.CROSSBOW_PULL0 + i, key: `crossbow_pulling_${i}`, name: 'Crossbow', desc: '', kind: 'material', texture: `crossbow_pulling_${i}`, maxStack: 1, tab: 'combat' });
 add({ id: I.CROSSBOW_LOADED, key: 'crossbow_arrow', name: 'Crossbow', desc: '', kind: 'material', texture: 'crossbow_arrow', maxStack: 1, tab: 'combat' });
 add({ id: I.MACE, key: 'mace', name: 'Mace', desc: 'Strike while falling: every block you drop adds damage, and the impact throws back everyone nearby. Landing a smash cancels your fall damage.', kind: 'material', texture: 'mace', maxStack: 1, durability: 500, tab: 'combat' });
-SPEAR_MATS.forEach((m, i) => add({ id: I.SPEAR + i, key: `${m.key}_spear`, name: `${m.name} Spear`, desc: 'Jab from 2 to 4.5 blocks away. Hold use to lower it for a charge: anything you run into takes damage that grows with your closing speed.', kind: 'material', texture: `${m.key}_spear`, maxStack: 1, durability: m.dur, tab: 'combat' }));
+SPEAR_MATS.forEach((m, i) => add({ id: spearId(i), key: `${m.key}_spear`, name: `${m.name} Spear`, desc: 'Jab from 2 to 4.5 blocks away. Hold use to lower it for a charge: anything you run into takes damage that grows with your closing speed.', kind: 'material', texture: `${m.key}_spear`, maxStack: 1, durability: m.dur, tab: 'combat' }));
 add({ id: I.SHIELD, key: 'shield', name: 'Shield', desc: 'Hold use to raise it. Blocks attacks and arrows from the front. Works from your off hand too. An axe blow knocks it down for a moment.', kind: 'material', texture: 'shield', maxStack: 1, durability: 336, tab: 'combat' });
 add({ id: I.ENDER_PEARL, key: 'ender_pearl', name: 'Ender Pearl', desc: 'Throw it to teleport where it lands. The landing stings a little.', kind: 'material', texture: 'ender_pearl', maxStack: 16, tab: 'materials' });
 add({ id: I.EYE_OF_ENDER, key: 'ender_eye', name: 'Eye of Ender', desc: 'Throw it and it flies toward the nearest stronghold. Set twelve in the portal frames to open the End.', kind: 'material', texture: 'ender_eye', tab: 'materials' });

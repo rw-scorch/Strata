@@ -1,6 +1,6 @@
 import { SEA_LEVEL } from '../constants';
-import { GH, DETAIL_LEVEL } from './genLevel';
-import { B, makeBlock, doorMeta, FACING_DIRS, NB, FENCE_BASE } from '../blocks';
+import { GH, DETAIL_LEVEL, ERA_LEVEL } from './genLevel';
+import { B, makeBlock, doorMeta, FACING_DIRS, NB, FENCE_BASE, X, XV, DIRT_PATH, sp, CB } from '../blocks';
 import { I, toolId } from '../items';
 import { Rng, hash2 } from '../rng';
 import type { ItemStack } from '../inventory';
@@ -9,6 +9,7 @@ import type { Column, GenBlockEntity } from './WorldGenerator';
 import type { Era } from './era';
 import { MODERN_TEMPLATES, modernPalette, stampTemplate, templateHeight, type Template, type LootKind } from './templates';
 import { Plot, home, buildTower, buildMidrise, buildTerrace, buildHouse, buildFarmhouse, buildBarn, buildField, buildPasture, furnishTemplate, type TownPal } from './townBuild';
+import { eraLook, eraLamp, roundhouse, longhouse, firepit, field, domus, casa, insula, temple, granary, aqueduct, timber, brickhouse, brickterrace, market, church, windmill, forge, factory, warehouse, station, type EraLook } from './eraBuild';
 import { RT, BLOCK_P, ROAD_HALF, gradeGrid, gradeProfile, segY, segTile, nodeTile } from './roads';
 
 export const VILLAGE_REGION = 384;
@@ -16,13 +17,15 @@ export const TOWN_REACH = 256;
 const VILLAGE_BIOMES = new Set(['plains', 'desert', 'snowy_tundra', 'taiga']);
 
 type Style = 'plains' | 'desert' | 'snowy' | 'taiga';
-type Kind = 'well' | 'house' | 'bighouse' | 'farm' | 'smithy' | 'library' | 'lamp' | 'park' | 'tower' | 'midrise' | 'terrace' | 'farmhouse' | 'barn' | 'field' | 'pasture';
+type Kind = 'well' | 'house' | 'bighouse' | 'farm' | 'smithy' | 'library' | 'lamp' | 'park' | 'tower' | 'midrise' | 'terrace' | 'farmhouse' | 'barn' | 'field' | 'pasture'
+  | 'roundhouse' | 'longhouse' | 'firepit' | 'palisade' | 'stones' | 'domus' | 'insula' | 'casa' | 'temple' | 'granary' | 'aqueduct'
+  | 'timber' | 'brickhouse' | 'market' | 'church' | 'windmill' | 'forge' | 'factory' | 'warehouse' | 'station' | 'brickterrace';
 
 interface Rect { x0: number; z0: number; x1: number; z1: number; }
 interface Building extends Rect {
   kind: Kind; y: number;
   ox: number; oz: number; ux: number; uz: number; vx: number; vz: number; w: number; d: number;
-  seed: number; tall?: boolean; h?: number;
+  seed: number; tall?: boolean; h?: number; era?: Era;
 }
 export interface VillageHome { x: number; z: number; prof: Profession; ix?: number; iz?: number; }
 export interface RoadTile { x: number; z: number; y?: number; k?: number }
@@ -39,14 +42,30 @@ const PALETTES: Record<Style, Palette> = {
   taiga: { wall: B.SPRUCE_PLANKS, corner: B.SPRUCE_LOG, floor: B.COBBLESTONE, roof: B.SPRUCE_PLANKS, base: B.MOSSY_COBBLESTONE, path: B.GRAVEL },
 };
 
-const SIZE: Record<Kind, [number, number]> = { well: [5, 5], house: [5, 5], bighouse: [7, 7], farm: [7, 9], smithy: [7, 6], library: [7, 7], lamp: [1, 1], park: [1, 1], tower: [11, 12], midrise: [11, 12], terrace: [20, 10], farmhouse: [9, 7], barn: [9, 13], field: [18, 20], pasture: [14, 12] };
+const SIZE: Record<Kind, [number, number]> = { well: [5, 5], house: [5, 5], bighouse: [7, 7], farm: [7, 9], smithy: [7, 6], library: [7, 7], lamp: [1, 1], park: [1, 1], tower: [11, 12], midrise: [11, 12], terrace: [20, 10], farmhouse: [9, 7], barn: [9, 13], field: [18, 20], pasture: [14, 12],
+  roundhouse: [9, 9], longhouse: [15, 7], firepit: [5, 5], palisade: [1, 1], stones: [11, 11], domus: [11, 11], insula: [11, 11], casa: [9, 9], temple: [17, 22], granary: [9, 7], aqueduct: [31, 3],
+  timber: [7, 8], brickhouse: [7, 8], market: [13, 9], church: [11, 15], windmill: [9, 9], forge: [9, 7], factory: [23, 12], warehouse: [15, 11], station: [15, 7], brickterrace: [20, 10] };
 const TOWN_SIZE: Record<Kind, [number, number]> = { ...SIZE, house: [11, 8], bighouse: [9, 9], farm: [7, 9], smithy: [11, 7], library: [11, 9] };
 
 const PROF_FOR: Partial<Record<Kind, Profession[]>> = {
   farmhouse: ['farmer'], barn: ['farmer', 'butcher'], midrise: ['cleric', 'mason', 'librarian'], terrace: ['fletcher', 'butcher', 'mason'],
   farm: ['farmer'], smithy: ['toolsmith', 'armorer'], library: ['librarian'],
   house: ['butcher', 'fletcher', 'farmer', 'mason'], bighouse: ['cleric', 'mason', 'fletcher', 'butcher'],
+  roundhouse: ['farmer', 'shepherd', 'fletcher', 'leatherworker', 'butcher'], longhouse: ['butcher', 'leatherworker'],
+  domus: ['cleric', 'librarian', 'farmer', 'mason'], insula: ['mason', 'butcher', 'fletcher'], casa: ['farmer', 'shepherd', 'mason'], temple: ['cleric'], granary: ['farmer'],
+  timber: ['shepherd', 'librarian', 'fletcher', 'butcher', 'cartographer'], brickhouse: ['mason', 'cartographer', 'librarian'], market: ['farmer', 'butcher'], church: ['cleric'],
+  windmill: ['farmer'], forge: ['toolsmith', 'armorer', 'weaponsmith'], factory: ['toolsmith', 'armorer'], warehouse: ['mason', 'cartographer'], station: ['cartographer'],
+  brickterrace: ['fletcher', 'butcher', 'mason', 'leatherworker'],
 };
+
+const GRID_ERAS = new Set<Era>(['ancient', 'earlymodern', 'industrial', 'modern']);
+export function isGridEra(e?: Era): boolean { return !!e && GRID_ERAS.has(e); }
+export function heritageEra(era: Era, dist: number, on: boolean): Era {
+  if (!on) return era;
+  if (era === 'modern') return dist <= 0.5 ? 'earlymodern' : dist <= 1.5 ? 'industrial' : 'modern';
+  if (era === 'industrial') return dist <= 0.5 ? 'earlymodern' : 'industrial';
+  return era;
+}
 
 const overlap = (a: Rect, b: Rect) => a.x0 <= b.x1 && b.x0 <= a.x1 && a.z0 <= b.z1 && b.z0 <= a.z1;
 
@@ -67,11 +86,12 @@ export function villageSite(seed: number, rx: number, rz: number, column: (x: nu
   return { x, z, style: b === 'desert' ? 'desert' : b === 'snowy_tundra' ? 'snowy' : b === 'taiga' ? 'taiga' : 'plains' };
 }
 
-export function planVillage(seed: number, rx: number, rz: number, column: (x: number, z: number) => Column, era?: Era, maxH?: number): VillagePlan | null {
-  if (era === 'modern' && (rx | rz) & 1) return null;
+export function planVillage(seed: number, rx: number, rz: number, column: (x: number, z: number) => Column, era?: Era, maxH?: number, heritage = false): VillagePlan | null {
+  if (isGridEra(era) && (rx | rz) & 1) return null;
   const site = villageSite(seed, rx, rz, column, maxH);
   if (!site) return null;
-  if (era === 'modern') return planTown(seed, rx, rz, site, column);
+  if (isGridEra(era)) return planTown(seed, rx, rz, site, column, era!, heritage);
+  if (era === 'prehistoric') return planHamlet(seed, rx, rz, site, column);
   const vs = hash2(site.x, site.z, seed ^ 0x5eed);
   const rng = new Rng(vs);
   const cy = column(site.x, site.z).height;
@@ -137,11 +157,12 @@ export function planVillage(seed: number, rx: number, rz: number, column: (x: nu
   return { id: `${rx},${rz}`, x: site.x, z: site.z, y: cy, style: site.style, seed: vs, roads, buildings, homes, bounds };
 }
 
-function planTown(seed: number, rx: number, rz: number, site: { x: number; z: number; style: Style }, column: (x: number, z: number) => Column): VillagePlan | null {
+function planTown(seed: number, rx: number, rz: number, site: { x: number; z: number; style: Style }, column: (x: number, z: number) => Column, era: Era = 'modern', heritage = false): VillagePlan | null {
   const vs = hash2(site.x, site.z, seed ^ 0x5eed);
   const rng = new Rng(vs ^ 0x70e7);
   const P = BLOCK_P, H = ROAD_HALF;
-  const kx = 2 + rng.int(3), kz = 2 + rng.int(3);
+  const cap = era === 'modern' || era === 'industrial' ? 4 : 3;
+  const kx = Math.min(cap, 2 + rng.int(3)), kz = Math.min(cap, 2 + rng.int(3));
   const cy = column(site.x, site.z).height;
   const nx = (i: number) => site.x + i * P, nz = (j: number) => site.z + j * P;
   const raw: number[][] = [], ground: number[][] = [];
@@ -213,6 +234,8 @@ function planTown(seed: number, rx: number, rz: number, site: { x: number; z: nu
   const bdist = (bi: number, bj: number) => Math.max(Math.abs(bi + 0.5), Math.abs(bj + 0.5));
   const density = (bi: number, bj: number) => 1 - (bdist(bi, bj) - 0.5) / K;
   const cbd = (bi: number, bj: number) => city && bdist(bi, bj) <= (K >= 4 ? 1.5 : 0.5);
+  const townEra = era;
+  const eraAt = (bi: number, bj: number): Era => heritageEra(era, bdist(bi, bj), heritage);
   const ring = blocks.filter(([bi, bj]) => !cbd(bi, bj) && density(bi, bj) > 0.15);
   const pick = () => ring.length ? ring.splice(rng.int(ring.length), 1)[0] : [99, 99];
   const school = pick(), park = pick();
@@ -232,6 +255,38 @@ function planTown(seed: number, rx: number, rz: number, site: { x: number; z: nu
     if (profs) homes.push({ x: ox - vx, z: oz - vz, prof: profs[hash2(ox, oz, vs ^ 9) % profs.length], ix: ox + vx * Math.floor(d / 2), iz: oz + vz * Math.floor(d / 2) });
     return true;
   };
+  type Put = (kind: Kind, t: number, extra?: Partial<Building>, size?: [number, number], setback?: number, slack?: number) => boolean;
+  const eraSide = (zone: string, D: number, civic: boolean, si: number, put0: Put, era: Era) => {
+    const put: Put = era === townEra ? put0 : (kind, t, extra = {}, size, setback, slack) => put0(kind, t, { ...extra, era }, size, setback, slack);
+    const row = (kind: Kind, size: [number, number], extra: () => Partial<Building> = () => ({})) => { for (const t of size[0] <= 7 ? [8, 16, 24] : [11, 23]) put(kind, t, extra(), size); };
+    if (era === 'ancient') {
+      if (civic) { if (si === 0) put('temple', 17, {}, [17, 22], H + 2, 10); return; }
+      if (zone === 'cbd') return row('insula', [11, 11], () => ({ h: 3 + (rng.chance(0.4) ? 1 : 0) }));
+      if (zone === 'inner') return row(rng.chance(0.7) ? 'domus' : 'insula', [11, 11], () => ({ h: 2 }));
+      if (zone === 'rural') { if (si === 0) { put('domus', 11, {}, [11, 11]); put('farm', 23, {}, [11, 10]); } else row('farm', [11, 10]); return; }
+      for (const t of [11, 23]) put(rng.chance(0.15) ? 'granary' : 'casa', t, {}, rng.chance(0.15) ? [9, 7] : [9, 9]);
+      return;
+    }
+    if (era === 'earlymodern') {
+      if (civic) { if (si === 0) put('market', 17, {}, [13, 9]); else put('church', 17, {}, [11, 15], H + 2, 10); return; }
+      if (zone === 'cbd') return row('brickhouse', [7, 8], () => ({ h: 2 + (rng.chance(0.5) ? 1 : 0) }));
+      if (zone === 'inner') return row(rng.chance(0.25) ? 'brickhouse' : 'timber', [7, 8], () => ({ h: 2 }));
+      if (zone === 'rural') { if (si === 0) { put('farmhouse', 11, {}, [9, 7]); put('windmill', 23, {}, [9, 9], H + 2, 10); } else row('farm', [11, 10]); return; }
+      for (const t of [11, 23]) put(rng.chance(0.1) ? 'forge' : 'timber', t, {}, rng.chance(0.1) ? [9, 7] : [9, 8]);
+      return;
+    }
+    if (civic) { if (si === 0) put('library', 17, { h: 2 }, [11, 9]); else put('warehouse', 17, {}, [15, 11], H + 2, 10); return; }
+    if (zone === 'cbd') {
+      const q = rng.next();
+      if (q < 0.45) { put('factory', 17, {}, [23, 12], H + 2, 10); return; }
+      if (q < 0.75) { put('warehouse', 17, {}, [15, 11], H + 2, 10); return; }
+      return row('brickhouse', [7, 8], () => ({ h: 3 }));
+    }
+    if (zone === 'inner') { if (rng.chance(0.7)) put('brickterrace', 17, {}, [20, 10]); else row('brickhouse', [7, 8], () => ({ h: 2 + (rng.chance(0.4) ? 1 : 0) })); return; }
+    if (zone === 'rural') { if (si === 0) { put('farmhouse', 11, {}, [9, 7]); put('farm', 23, {}, [11, 10]); } else row('farm', [11, 10]); return; }
+    if (rng.chance(0.45)) { put('brickterrace', 17, {}, [20, 10]); return; }
+    for (const t of [11, 23]) put(rng.chance(0.08) ? 'forge' : 'brickhouse', t, { h: 2 }, rng.chance(0.08) ? [9, 7] : [9, 8]);
+  };
   for (const [bi, bj] of blocks) {
     const X = nx(bi), Z = nz(bj);
     if (bi === park[0] && bj === park[1] && (seg(bi, bj, 1, 0) || seg(bi, bj + 1, 1, 0))) {
@@ -250,6 +305,9 @@ function planTown(seed: number, rx: number, rz: number, site: { x: number; z: nu
     ];
     sides.forEach(([ox, oz, ux, uz, vx, vz, ya, yb], si) => {
       if (!seg(bi, bj + si, 1, 0)) return;
+      const be = eraAt(bi, bj);
+      const old = be !== townEra, z2 = old && zone === 'cbd' ? 'inner' : zone, civic = old ? be === 'earlymodern' && bi === 0 && bj === 0 : bi === school[0] && bj === school[1];
+      if (be !== 'modern') { eraSide(z2, D, civic, si, (kind, t, extra = {}, size, setback, slack) => place(kind, ox, oz, ux, uz, vx, vz, t, ya, yb, extra, size, setback, slack), be); return; }
       if (bi === school[0] && bj === school[1] && si === 0) { place('library', ox, oz, ux, uz, vx, vz, 17, ya, yb); return; }
       if (zone === 'cbd') {
         const tall = (lo: number) => Math.max(6, Math.min(36, Math.round((lo + 24 * D * D * (K / 4)) * (0.7 + rng.next() * 0.6))));
@@ -281,23 +339,36 @@ function planTown(seed: number, rx: number, rz: number, site: { x: number; z: nu
     let end = len;
     for (let t = H + 1; t <= len; t++) { const g = column(x + dx * t, z + dz * t).height; if (g - prof[t] > 6 || prof[t] - g > 24 || (g <= SEA_LEVEL && t >= len - 8)) { end = t - 1; break; } }
     if (end < 24) continue;
+    const railway = era === 'industrial' && rural.length === 0;
     rural.push({ x, z, dx, dz, len: end, prof });
-    for (let t = H + 1; t <= end; t++) for (let w = -1; w <= 1; w++) put(x + dx * t - dz * w, z + dz * t + dx * w, prof[t], w === 0 ? RT.TRAIL : RT.VERGE);
+    for (let t = H + 1; t <= end; t++) for (let w = -1; w <= 1; w++) put(x + dx * t - dz * w, z + dz * t + dx * w, prof[t], w !== 0 ? RT.VERGE : railway ? RT.RAIL + railShape(dx, dz, prof[t], prof[t + 1], prof[t - 1]) : RT.TRAIL);
     occupied.push({ x0: Math.min(x + dx * (H + 1), x + dx * end) - Math.abs(dz), x1: Math.max(x + dx * (H + 1), x + dx * end) + Math.abs(dz), z0: Math.min(z + dz * (H + 1), z + dz * end) - Math.abs(dx), z1: Math.max(z + dz * (H + 1), z + dz * end) + Math.abs(dx) });
   }
   for (const r of rural) {
     let farmstead = false;
+    if (era !== 'modern' && r === rural[0]) {
+      if (era === 'industrial' && r.len > 30) { const at = H + 14; place('station', r.x, r.z, r.dx, r.dz, -r.dz, r.dx, at, r.prof[at], r.prof[at], {}, [15, 7], 3, 6); }
+      if (era === 'ancient' && r.len > 30) {
+        const L = 5 * Math.floor((Math.min(r.len - 10, 61) - 1) / 5) + 1, at = H + 3 + (L >> 1);
+        place('aqueduct', r.x, r.z, r.dx, r.dz, -r.dz, r.dx, at, r.prof[at], r.prof[at], {}, [L, 3], 3, 40);
+      }
+    }
     for (const side of [1, -1]) {
       const vx = -r.dz * side, vz = r.dx * side;
       for (let t = 12; t <= r.len - 8;) {
         const q = rng.next();
-        const kind: Kind = !farmstead && t > 20 && q < 0.35 ? 'farmhouse' : q < 0.75 ? 'field' : 'pasture';
-        const size: [number, number] = kind === 'field' ? [14 + rng.int(10), 14 + rng.int(12)] : kind === 'pasture' ? [10 + rng.int(6), 9 + rng.int(6)] : [9, 7];
+        const kind: Kind = !farmstead && t > 20 && q < 0.35 ? (era === 'ancient' ? 'domus' : 'farmhouse') : q < 0.75 ? 'field' : 'pasture';
+        const size: [number, number] = kind === 'field' ? [14 + rng.int(10), 14 + rng.int(12)] : kind === 'pasture' ? [10 + rng.int(6), 9 + rng.int(6)] : kind === 'domus' ? [11, 11] : [9, 7];
         const at = t + (size[0] >> 1);
         if (at > r.len - 4) break;
         const y = r.prof[at];
-        const ok = place(kind, r.x, r.z, r.dx, r.dz, vx, vz, at, y, y, {}, size, kind === 'farmhouse' ? 4 : 3, kind === 'farmhouse' ? 6 : 3);
-        if (ok && kind === 'farmhouse') { farmstead = true; place('barn', r.x, r.z, r.dx, r.dz, vx, vz, at, y, y, {}, [9, 13], 4 + 7 + 2, 6); }
+        const house = kind === 'farmhouse' || kind === 'domus';
+        const ok = place(kind, r.x, r.z, r.dx, r.dz, vx, vz, at, y, y, {}, size, house ? 4 : 3, house ? 6 : 3);
+        if (ok && house) {
+          farmstead = true;
+          const [bk, bs]: [Kind, [number, number]] = era === 'ancient' ? ['granary', [9, 7]] : era === 'earlymodern' ? ['windmill', [9, 9]] : ['barn', [9, 13]];
+          place(bk, r.x, r.z, r.dx, r.dz, vx, vz, at, y, y, {}, bs, 4 + size[1] + 2, 6);
+        }
         t += size[0] + 2;
       }
     }
@@ -319,7 +390,84 @@ function planTown(seed: number, rx: number, rz: number, site: { x: number; z: nu
   if (homes.length < 2) homes.push({ x: site.x + 5, z: site.z, prof: 'farmer' }, { x: site.x - 5, z: site.z, prof: 'librarian' });
   const bounds: Rect = { x0: site.x, z0: site.z, x1: site.x, z1: site.z };
   for (const r of occupied) { bounds.x0 = Math.min(bounds.x0, r.x0); bounds.z0 = Math.min(bounds.z0, r.z0); bounds.x1 = Math.max(bounds.x1, r.x1); bounds.z1 = Math.max(bounds.z1, r.z1); }
-  return { id: `${rx},${rz}`, x: site.x, z: site.z, y: cy, style: site.style, seed: vs, era: 'modern', roads: [...tiles.values()], buildings, homes, bounds };
+  return { id: `${rx},${rz}`, x: site.x, z: site.z, y: cy, style: site.style, seed: vs, era, roads: [...tiles.values()], buildings, homes, bounds };
+}
+
+function railShape(dx: number, dz: number, y: number, next: number | undefined, prev: number | undefined): number {
+  if (next !== undefined && next === y + 1) return dx > 0 ? 2 : dx < 0 ? 3 : dz > 0 ? 5 : 4;
+  if (prev !== undefined && prev === y + 1) return dx > 0 ? 3 : dx < 0 ? 2 : dz > 0 ? 4 : 5;
+  return dx !== 0 ? 1 : 0;
+}
+
+function planHamlet(seed: number, rx: number, rz: number, site: { x: number; z: number; style: Style }, column: (x: number, z: number) => Column): VillagePlan | null {
+  const vs = hash2(site.x, site.z, seed ^ 0x5eed);
+  const rng = new Rng(vs ^ 0x4a11);
+  const cy = column(site.x, site.z).height;
+  const occupied: Rect[] = [], buildings: Building[] = [], homes: VillageHome[] = [];
+  const tiles = new Map<string, RoadTile>();
+  const track = (x: number, z: number) => { const k = `${x},${z}`; if (!tiles.has(k)) tiles.set(k, { x, z }); };
+  const add = (kind: Kind, cx: number, cz: number, fx: number, fz: number, size: [number, number], slack = 5): Building | null => {
+    const [w, d] = size, vx = -fx, vz = -fz, ux = -vz, uz = vx;
+    const ox = cx - vx * (d >> 1), oz = cz - vz * (d >> 1), u0 = -Math.floor(w / 2);
+    const cs = [[u0, 0], [u0 + w - 1, 0], [u0, d - 1], [u0 + w - 1, d - 1]].map(([u, v]) => [ox + ux * u + vx * v, oz + uz * u + vz * v]);
+    const r: Rect = { x0: Math.min(...cs.map((c) => c[0])), x1: Math.max(...cs.map((c) => c[0])), z0: Math.min(...cs.map((c) => c[1])), z1: Math.max(...cs.map((c) => c[1])) };
+    if (occupied.some((q) => overlap(q, { x0: r.x0 - 1, z0: r.z0 - 1, x1: r.x1 + 1, z1: r.z1 + 1 }))) return null;
+    const c = column(cx, cz);
+    if (c.height <= SEA_LEVEL || Math.abs(c.height - cy) > slack) return null;
+    for (const [x, z] of cs) if (column(x, z).height <= SEA_LEVEL) return null;
+    const b: Building = { ...r, kind, y: c.height, ox, oz, ux, uz, vx, vz, w, d, seed: hash2(ox, oz, vs) };
+    buildings.push(b); occupied.push(r);
+    const profs = PROF_FOR[kind];
+    if (profs) homes.push({ x: ox - vx, z: oz - vz, prof: profs[hash2(ox, oz, vs ^ 9) % profs.length], ix: ox + vx * Math.floor(d / 2), iz: oz + vz * Math.floor(d / 2) });
+    return b;
+  };
+  const face = (x: number, z: number): [number, number] => { const dx = site.x - x, dz = site.z - z; return Math.abs(dx) >= Math.abs(dz) ? [Math.sign(dx) || 1, 0] : [0, Math.sign(dz) || 1]; };
+  const line = (x0: number, z0: number, x1: number, z1: number) => {
+    const n = Math.max(Math.abs(x1 - x0), Math.abs(z1 - z0));
+    for (let t = 0; t <= n; t++) {
+      const x = Math.round(x0 + ((x1 - x0) * t) / Math.max(1, n)), z = Math.round(z0 + ((z1 - z0) * t) / Math.max(1, n));
+      if (!occupied.some((q) => x >= q.x0 && x <= q.x1 && z >= q.z0 && z <= q.z1)) track(x, z);
+    }
+  };
+  if (!add('firepit', site.x, site.z, 0, -1, [5, 5], 0)) return null;
+  const N = 5 + rng.int(4), R = 13 + rng.int(4), spin = rng.next() * Math.PI * 2;
+  const doors: [number, number][] = [];
+  for (let k = 0; k < N; k++) {
+    const a = spin + (Math.PI * 2 * k) / N + (rng.next() - 0.5) * 0.3;
+    const hx = site.x + Math.round(Math.cos(a) * R), hz = site.z + Math.round(Math.sin(a) * R);
+    const [fx, fz] = face(hx, hz);
+    const b = add('roundhouse', hx, hz, fx, fz, k === 0 ? [11, 11] : [9, 9]);
+    if (b) doors.push([b.ox - b.vx, b.oz - b.vz]);
+  }
+  for (let n = 0; n < 4; n++) {
+    const a = spin + (Math.PI * 2 * (n + 0.5)) / N;
+    const lx = site.x + Math.round(Math.cos(a) * (R + 4)), lz = site.z + Math.round(Math.sin(a) * (R + 4));
+    const [fx, fz] = face(lx, lz);
+    const b = add('longhouse', lx, lz, fx, fz, [15, 7]);
+    if (b) { doors.push([b.ox - b.vx, b.oz - b.vz]); break; }
+  }
+  if (buildings.length < 4) return null;
+  const Rp = R + 12;
+  for (const [x, z] of doors) line(x, z, site.x, site.z);
+  for (const [dx, dz] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) for (let t = 3; t <= Rp + 16; t++) {
+    const x = site.x + dx * t, z = site.z + dz * t;
+    if (!occupied.some((q) => x >= q.x0 && x <= q.x1 && z >= q.z0 && z <= q.z1)) track(x, z);
+  }
+  const ring: Building = { kind: 'palisade', x0: site.x - Rp, z0: site.z - Rp, x1: site.x + Rp, z1: site.z + Rp, y: cy, ox: site.x, oz: site.z, ux: 1, uz: 0, vx: 0, vz: 1, w: 2 * Rp + 1, d: 2 * Rp + 1, seed: vs };
+  buildings.push(ring);
+  const diag = (k: number, dist: number): [number, number] => { const a = Math.PI / 4 + (Math.PI / 2) * k + (rng.next() - 0.5) * 0.4; return [site.x + Math.round(Math.cos(a) * dist), site.z + Math.round(Math.sin(a) * dist)]; };
+  const order = [0, 1, 2, 3].sort(() => rng.next() - 0.5);
+  const [sx, sz] = diag(order[0], Rp + 13);
+  add('stones', sx, sz, 0, -1, [11, 11], 8);
+  for (const k of order.slice(1)) {
+    const [fxp, fzp] = diag(k, Rp + 12);
+    const [fx, fz] = face(fxp, fzp);
+    add(rng.chance(0.3) ? 'pasture' : 'field', fxp, fzp, fx, fz, rng.chance(0.3) ? [10, 9] : [9, 9], 6);
+  }
+  if (homes.length < 2) homes.push({ x: site.x + 4, z: site.z, prof: 'farmer' }, { x: site.x - 4, z: site.z, prof: 'shepherd' });
+  const bounds: Rect = { x0: ring.x0, z0: ring.z0, x1: ring.x1, z1: ring.z1 };
+  for (const r of [...occupied, ...[...tiles.values()].map((t) => ({ x0: t.x, z0: t.z, x1: t.x, z1: t.z }))]) { bounds.x0 = Math.min(bounds.x0, r.x0); bounds.z0 = Math.min(bounds.z0, r.z0); bounds.x1 = Math.max(bounds.x1, r.x1); bounds.z1 = Math.max(bounds.z1, r.z1); }
+  return { id: `${rx},${rz}`, x: site.x, z: site.z, y: cy, style: site.style, seed: vs, era: 'prehistoric', roads: [...tiles.values()], buildings, homes, bounds };
 }
 
 function mkBuilding(kind: Kind, x: number, z: number, ux: number, uz: number, vx: number, vz: number, y: number, seed: number): Building {
@@ -344,9 +492,11 @@ export function stampVillage(plan: VillagePlan, bx: number, bz: number, size: nu
   for (let x = Math.max(bx, bb.x0 - 3); x <= Math.min(bx + size - 1, bb.x1 + 3); x++) {
     for (let z = Math.max(bz, bb.z0 - 3); z <= Math.min(bz + size - 1, bb.z1 + 3); z++) {
       const h = column(x, z).height;
-      for (let y = h + 1; y <= Math.min(GH.top - 1, h + (M ? 72 : 24)); y++) { const c = G(x, y, z); if (c !== 0 && SOFT.has(c)) S(x, y, z, 0); }
+      for (let y = h + 1; y <= Math.min(GH.top - 1, h + (M ? 72 : plan.era ? 48 : 24)); y++) { const c = G(x, y, z); if (c !== 0 && SOFT.has(c)) S(x, y, z, 0); }
     }
   }
+  if (plan.era && plan.era !== 'modern') { stampEra(plan, bx, bz, S, G, inChunk, column, entities, level); return; }
+  const heritageB = plan.buildings.filter((b) => b.era && b.era !== 'modern');
 
   for (const r of plan.roads) {
     if (!inChunk(r.x, r.z)) continue;
@@ -359,8 +509,10 @@ export function stampVillage(plan: VillagePlan, bx: number, bz: number, size: nu
     for (let y = h + 1; y <= h + 6; y++) if (SOFT.has(G(r.x, y, r.z))) S(r.x, y, r.z, 0);
   }
 
+  if (heritageB.length) stampEraBuildings(plan, heritageB, bx, bz, S, G, inChunk, column, entities);
   for (const b of plan.buildings) {
     if (b.x1 < bx || b.x0 >= bx + size || b.z1 < bz || b.z0 >= bz + size) continue;
+    if (b.era && b.era !== 'modern') continue;
     const rr = new Rng(b.seed);
     const at = (u: number, v: number): [number, number] => [b.ox + b.ux * u + b.vx * v, b.oz + b.uz * u + b.vz * v];
     const u0 = -Math.floor(b.w / 2), u1 = u0 + b.w - 1;
@@ -517,7 +669,7 @@ export function stampVillage(plan: VillagePlan, bx: number, bz: number, size: nu
         chest: (x: number, yy: number, z: number, loot: LootKind) => entities.push({ x: x - bx, y: yy, z: z - bz, type: 'chest', items: lootFor(loot, rr) }),
         mob: () => {}, crop: () => B.WHEAT,
       };
-      home(new Plot({ ox: b.ox, oz: b.oz, ux: b.ux, uz: b.uz, vx: b.vx, vz: b.vz, y, w: b.w, d: b.d }, ctx), { i0: 1, v0: 1, i1: b.w - 2, v1: b.d - 2, k: 0, h: H - 1 }, new Rng(b.seed ^ 0x40e), big ? 'ground' : 'flat');
+      home(new Plot({ ox: b.ox, oz: b.oz, ux: b.ux, uz: b.uz, vx: b.vx, vz: b.vz, y, w: b.w, d: b.d }, ctx), { i0: 1, v0: 1, i1: b.w - 2, v1: b.d - 2, k: 0, h: H - 1 }, new Rng(b.seed ^ 0x40e), big ? 'ground' : 'flat', level >= ERA_LEVEL ? 'classic' : 'modern');
     } else {
       const [wx, wz] = at(u1 - 1, back); S(wx, y + 1, wz, B.WORKBENCH);
       const [bx2, bz2] = at(u0 + 1, back); S(bx2, y + 1, bz2, B.RED_WOOL);
@@ -544,6 +696,209 @@ export function stampVillage(plan: VillagePlan, bx: number, bz: number, size: nu
       const h = column(plan.x + 1, plan.z + 1).height;
       if (G(plan.x + 1, h + 1, plan.z + 1) === 0) S(plan.x + 1, h + 1, plan.z + 1, B.BELL);
     }
+  }
+}
+
+interface RoadLook { road: number[]; pave: number; trail: number; base: number; deck: number; rail: number }
+function roadLook(L: EraLook): RoadLook {
+  const m = makeBlock;
+  if (L.era === 'ancient') return L.dry
+    ? { road: [m(B.CUT_SANDSTONE), m(B.SANDSTONE), m(B.SMOOTH_SANDSTONE)], pave: m(B.SMOOTH_SANDSTONE), trail: m(B.SANDSTONE), base: B.SANDSTONE, deck: m(B.CUT_SANDSTONE), rail: m(B.CUT_SANDSTONE) }
+    : { road: [m(B.STONE_BRICKS), m(B.CRACKED_STONE_BRICKS), X(XV.ANDESITE), m(B.STONE_BRICKS)], pave: m(B.SMOOTH_STONE), trail: m(B.GRAVEL), base: B.STONE_BRICKS, deck: m(B.STONE_BRICKS), rail: m(B.STONE_BRICKS) };
+  if (L.era === 'earlymodern') return L.dry
+    ? { road: [m(B.SANDSTONE), m(B.CUT_SANDSTONE)], pave: m(B.SMOOTH_SANDSTONE), trail: sp(B.DIRT, 1), base: B.SANDSTONE, deck: m(B.SPRUCE_PLANKS), rail: m(FENCE_BASE) }
+    : { road: L.cold ? [m(B.COBBLESTONE), X(XV.ANDESITE)] : [m(B.COBBLESTONE), m(B.COBBLESTONE), m(B.MOSSY_COBBLESTONE), m(B.COBBLESTONE)], pave: m(B.STONE_BRICKS), trail: m(DIRT_PATH), base: B.COBBLESTONE, deck: m(B.SPRUCE_PLANKS), rail: m(FENCE_BASE) };
+  return L.dry
+    ? { road: [m(B.SMOOTH_SANDSTONE), m(B.CUT_SANDSTONE)], pave: m(B.SMOOTH_STONE), trail: m(B.GRAVEL), base: B.SANDSTONE, deck: m(B.SPRUCE_PLANKS), rail: m(B.IRON_BARS) }
+    : { road: [X(XV.POLISHED_ANDESITE), X(XV.ANDESITE), X(XV.POLISHED_ANDESITE), m(B.STONE)], pave: m(B.SMOOTH_STONE), trail: m(B.GRAVEL), base: B.STONE_BRICKS, deck: m(B.SPRUCE_PLANKS), rail: m(B.IRON_BARS) };
+}
+
+function stampEraRoad(r: RoadTile, y: number, look: RoadLook, S: Setter, G: Getter, h: number): void {
+  const k = r.k ?? RT.TRAIL, rail = k >= RT.RAIL, rural = k === RT.TRAIL || k === RT.VERGE || rail;
+  const gap = gapBelow(r.x, y, r.z, G), bridge = gap >= 4;
+  const top = k === RT.ISLAND || (k === RT.VERGE && !bridge) ? B.GRASS : bridge ? look.deck : rail ? makeBlock(B.GRAVEL) : rural ? look.trail : k === RT.PAVE ? look.pave : look.road[(hash2(r.x, r.z, 0x5e77) >>> 3) % look.road.length];
+  S(r.x, y, r.z, top);
+  const fence = bridge && (k === RT.PAVE || k === RT.VERGE);
+  if (bridge) {
+    if (fence) S(r.x, y + 1, r.z, rural ? makeBlock(FENCE_BASE) : look.rail);
+    S(r.x, y - 1, r.z, makeBlock(look.base));
+    if ((r.x & 7) === 0 && (r.z & 7) === 0) for (let yy = y - 2; yy > y - 2 - gap && yy > 0; yy--) S(r.x, yy, r.z, makeBlock(look.base));
+  } else settle(r.x, y, r.z, S, G, look.base, 13);
+  for (let yy = y + (fence ? 2 : 1); yy <= Math.max(y + 6, Math.min(h + 2, y + 40)); yy++) S(r.x, yy, r.z, 0);
+  if (rail) S(r.x, y + 1, r.z, makeBlock(B.RAIL, k - RT.RAIL));
+  if (k === RT.ISLAND && (r.x + r.z) & 1) S(r.x, y + 1, r.z, B.POPPY);
+}
+
+const CROPS: Record<string, number[]> = { prehistoric: [B.WHEAT], ancient: [B.WHEAT, B.WHEAT, B.BEETROOTS], earlymodern: [B.WHEAT, B.WHEAT, B.POTATOES, B.CARROTS], industrial: [B.WHEAT, B.CARROTS, B.POTATOES, B.BEETROOTS] };
+
+function eraClear(b: Building): number {
+  switch (b.kind) {
+    case 'temple': return 22;
+    case 'factory': return 36;
+    case 'church': return 26;
+    case 'windmill': return 18;
+    case 'insula': return (b.h ?? 3) * 4 + 8;
+    case 'brickhouse': case 'library': return (b.h ?? 2) * 4 + 10;
+    case 'field': case 'pasture': case 'farm': return 5;
+    default: return 16;
+  }
+}
+
+function stampEraBuildings(plan: VillagePlan, list: Building[], bx: number, bz: number, S: Setter, G: Getter, inChunk: (x: number, z: number) => boolean, column: (x: number, z: number) => Column, entities: GenBlockEntity[]): void {
+  const looks = new Map<Era, { L: EraLook; look: RoadLook | null; base: number }>();
+  for (const b of list) {
+    if (b.x1 < bx || b.x0 >= bx + 16 || b.z1 < bz || b.z0 >= bz + 16) continue;
+    const era = b.era ?? plan.era!;
+    let lk = looks.get(era);
+    if (!lk) { const L0 = eraLook(era, plan.style, plan.seed), rl = era === 'prehistoric' ? null : roadLook(L0); lk = { L: L0, look: rl, base: era === 'prehistoric' ? B.DIRT : rl!.base }; looks.set(era, lk); }
+    const { L, look, base } = lk;
+    const rr = new Rng(b.seed);
+    const y = b.y;
+    const ctx = {
+      S, G, inChunk,
+      chest: (x: number, yy: number, z: number, loot: LootKind) => entities.push({ x: x - bx, y: yy, z: z - bz, type: 'chest', items: lootFor(loot, rr, era) }),
+      mob: (x: number, yy: number, z: number, type: string) => entities.push({ x: x - bx, y: yy, z: z - bz, type: 'mob', items: [], mob: type }),
+      crop: () => B.WHEAT,
+    };
+    const lot = { ox: b.ox, oz: b.oz, ux: b.ux, uz: b.uz, vx: b.vx, vz: b.vz, y, w: b.w, d: b.d };
+    const plot = new Plot(lot, ctx), br = new Rng(b.seed ^ 0xb11d);
+    if (b.kind === 'palisade') { stampPalisade(b, L, S, G, inChunk, column); continue; }
+    if (b.kind === 'stones') { stampStones(b, S, inChunk, column); continue; }
+    if (b.kind === 'park') {
+      if (era === 'ancient') stampForum(b, L, S, G);
+      else stampPark(b, { ...modernPalette(plan.style, plan.seed), base: look!.base, path: era === 'earlymodern' ? B.COBBLESTONE : B.GRAVEL }, S, G);
+      continue;
+    }
+    if (b.kind === 'lamp') { settle(b.x0, y, b.z0, S, G, base, 9); S(b.x0, y, b.z0, look ? look.pave : makeBlock(B.COBBLESTONE)); eraLamp(plot, L); continue; }
+    if (b.kind === 'aqueduct') {
+      aqueduct(plot, br, L, (i, v, k) => { const g = plot.get(i, v, k); return g !== 0 && g !== -1 && g !== B.WATER && !SOFT.has(g); });
+      continue;
+    }
+    const u0 = -Math.floor(b.w / 2), u1 = u0 + b.w - 1;
+    const yard = b.kind !== 'field' && b.kind !== 'pasture' && b.kind !== 'farm' && b.kind !== 'station' && b.kind !== 'firepit';
+    const Hc = eraClear(b);
+    for (let v = yard ? -1 : 0; v < b.d; v++) for (let u = u0; u <= u1; u++) {
+      const x = b.ox + b.ux * u + b.vx * v, z = b.oz + b.uz * u + b.vz * v;
+      if (!inChunk(x, z)) continue;
+      settle(x, y, z, S, G, base);
+      if (v < 0) {
+        S(x, y, z, u === 0 ? (look ? look.pave : makeBlock(DIRT_PATH)) : L.dry ? makeBlock(B.SAND) : B.GRASS);
+        for (let yy = y + 1; yy <= y + 6; yy++) S(x, yy, z, 0);
+        continue;
+      }
+      S(x, y, z, L.dry ? makeBlock(B.SAND) : B.GRASS);
+      for (let yy = y + 1; yy <= y + Hc + 3; yy++) S(x, yy, z, 0);
+    }
+    switch (b.kind) {
+      case 'roundhouse': roundhouse(plot, br, L); break;
+      case 'longhouse': longhouse(plot, br, L); break;
+      case 'firepit': firepit(plot); break;
+      case 'domus': domus(plot, br, L); break;
+      case 'insula': insula(plot, br, L, b.h ?? 3); break;
+      case 'temple': temple(plot, br, L); break;
+      case 'granary': granary(plot, br, L); break;
+      case 'timber': timber(plot, br, L, b.w >= 9); break;
+      case 'brickhouse': brickhouse(plot, br, L, b.h ?? 2, era === 'industrial', 'home'); break;
+      case 'library': brickhouse(plot, br, L, b.h ?? 2, true, 'school'); break;
+      case 'brickterrace': brickterrace(plot, br, L); break;
+      case 'market': market(plot, br, L); break;
+      case 'church': church(plot, br, L); break;
+      case 'windmill': windmill(plot, br, L); break;
+      case 'forge': case 'smithy': forge(plot, br, L); break;
+      case 'factory': factory(plot, br, L); break;
+      case 'warehouse': warehouse(plot, br, L); break;
+      case 'station': station(plot, br, L); break;
+      case 'farmhouse': buildFarmhouse(plot, br, 'classic'); break;
+      case 'barn': buildBarn(plot, br); break;
+      case 'field': case 'farm': field(plot, br, CROPS[era] ?? [B.WHEAT], era === 'prehistoric'); break;
+      case 'pasture': buildPasture(plot, br); break;
+      default: casa(plot, br, L);
+    }
+  }
+}
+
+function stampEra(plan: VillagePlan, bx: number, bz: number, S: Setter, G: Getter, inChunk: (x: number, z: number) => boolean, column: (x: number, z: number) => Column, entities: GenBlockEntity[], level: number): void {
+  const era = plan.era!;
+  const L = eraLook(era, plan.style, plan.seed);
+  const look = era === 'prehistoric' ? null : roadLook(L);
+  for (const r of plan.roads) {
+    if (!inChunk(r.x, r.z)) continue;
+    if (look && r.y !== undefined) { stampEraRoad(r, r.y, look, S, G, column(r.x, r.z).height); continue; }
+    const h = column(r.x, r.z).height;
+    if (h <= SEA_LEVEL || G(r.x, h, r.z) === B.WATER) continue;
+    S(r.x, h, r.z, makeBlock(DIRT_PATH));
+    for (let y = h + 1; y <= h + 4; y++) if (SOFT.has(G(r.x, y, r.z))) S(r.x, y, r.z, 0);
+  }
+  stampEraBuildings(plan, plan.buildings, bx, bz, S, G, inChunk, column, entities);
+  if (level >= 8) {
+    for (const hm of plan.homes) {
+      if (hm.ix === undefined || hm.iz === undefined) continue;
+      const b = plan.buildings.find((q) => q.kind !== 'palisade' && hm.ix! >= q.x0 && hm.ix! <= q.x1 && hm.iz! >= q.z0 && hm.iz! <= q.z1);
+      if (!b) continue;
+      const jx = hm.ix + b.ux, jz = hm.iz + b.uz;
+      const ky = b.kind === 'granary' || b.kind === 'temple' ? b.y + 3 : b.kind === 'station' ? b.y + 2 : b.y + 1;
+      if (!inChunk(jx, jz) || G(jx, ky, jz) !== 0) continue;
+      S(jx, ky, jz, JOB_BLOCK[PROFESSIONS.indexOf(hm.prof)] ?? B.COMPOSTER);
+    }
+    if (era !== 'prehistoric' && inChunk(plan.x, plan.z)) S(plan.x, plan.y + 1, plan.z, B.BELL);
+  }
+}
+
+function stampPalisade(b: Building, L: EraLook, S: Setter, G: Getter, inChunk: (x: number, z: number) => boolean, column: (x: number, z: number) => Column): void {
+  const cx = b.ox, cz = b.oz, R = (b.x1 - b.x0) / 2;
+  const log = L.wood.log >= 4096 ? L.wood.log : makeBlock(L.wood.log);
+  for (let x = b.x0; x <= b.x1; x++) for (let z = b.z0; z <= b.z1; z++) {
+    if (!inChunk(x, z)) continue;
+    const d = Math.hypot(x - cx, z - cz);
+    if (d < R - 0.5 || d > R + 0.5) continue;
+    const ax = Math.abs(x - cx), az = Math.abs(z - cz);
+    if (ax <= 1 || az <= 1) continue;
+    const h = column(x, z).height;
+    if (h <= SEA_LEVEL || G(x, h, z) === B.WATER) continue;
+    settle(x, h + 1, z, S, G);
+    const gate = ax === 2 || az === 2;
+    const top = gate ? 5 : 4;
+    for (let k = 1; k <= top; k++) S(x, h + k, z, log);
+    if (gate) S(x, h + top + 1, z, makeBlock(B.TORCH));
+    else if ((x + z) & 1) S(x, h + top + 1, z, makeBlock(FENCE_BASE));
+  }
+}
+
+function stampStones(b: Building, S: Setter, inChunk: (x: number, z: number) => boolean, column: (x: number, z: number) => Column): void {
+  const cx = (b.x0 + b.x1) >> 1, cz = (b.z0 + b.z1) >> 1;
+  const mats = [makeBlock(B.STONE), makeBlock(B.MOSSY_COBBLESTONE), X(XV.ANDESITE), makeBlock(B.COBBLESTONE)];
+  for (let k = 0; k < 9; k++) {
+    const a = (Math.PI * 2 * k) / 9;
+    const x = cx + Math.round(Math.cos(a) * 5), z = cz + Math.round(Math.sin(a) * 5);
+    if (!inChunk(x, z)) continue;
+    const h = column(x, z).height;
+    if (h <= SEA_LEVEL) continue;
+    const hs = hash2(x, z, b.seed);
+    for (let yy = 1; yy <= 2 + (hs & 1); yy++) S(x, h + yy, z, mats[(hs >>> (yy + 2)) % mats.length]);
+  }
+  if (inChunk(cx, cz)) { const h = column(cx, cz).height; if (h > SEA_LEVEL) { S(cx, h + 1, cz, makeBlock(B.SMOOTH_STONE)); S(cx, h + 2, cz, makeBlock(CB.CAMPFIRE)); } }
+}
+
+function stampForum(b: Building, L: EraLook, S: Setter, G: Getter): void {
+  const y = b.y, cxm = (b.x0 + b.x1) >> 1, czm = (b.z0 + b.z1) >> 1;
+  const a = makeBlock(L.dry ? B.SMOOTH_SANDSTONE : B.SMOOTH_STONE), c = L.dry ? makeBlock(B.CUT_SANDSTONE) : X(XV.POLISHED_ANDESITE);
+  const col = L.dry ? makeBlock(B.SANDSTONE) : X(XV.QUARTZ_PILLAR), cap = makeBlock(L.dry ? B.CHISELED_SANDSTONE : NB.CHISELED_QUARTZ);
+  const roof = makeBlock(L.dry ? B.CUT_SANDSTONE : B.SMOOTH_STONE);
+  for (let x = b.x0; x <= b.x1; x++) for (let z = b.z0; z <= b.z1; z++) {
+    if (G(x, y, z) < 0) continue;
+    settle(x, y, z, S, G, L.dry ? B.SANDSTONE : B.STONE_BRICKS);
+    for (let yy = y + 1; yy <= y + 10; yy++) S(x, yy, z, 0);
+    const du = Math.abs(x - cxm), dv = Math.abs(z - czm), m = Math.max(du, dv);
+    S(x, y, z, (x + z) & 1 ? a : c);
+    if (m <= 1) { S(x, y, z, B.WATER); S(x, y - 1, z, makeBlock(B.STONE_BRICKS)); continue; }
+    if (m === 2) { S(x, y + 1, z, makeBlock(B.CHISELED_STONE_BRICKS)); continue; }
+    if (du === 5 && dv === 5) { S(x, y + 1, z, makeBlock(B.CHISELED_STONE_BRICKS)); S(x, y + 2, z, makeBlock(CB.CAMPFIRE, 4)); continue; }
+    const ox = x - b.x0, oz = z - b.z0, ex = b.x1 - x, ez = b.z1 - z;
+    const stoa = Math.min(ox, oz, ex, ez);
+    if (stoa > 2) continue;
+    if (stoa === 2 && (ox === 2 || ex === 2 ? oz % 3 === 2 : ox % 3 === 2)) for (let k = 1; k <= 4; k++) S(x, y + k, z, k === 4 ? cap : col);
+    S(x, y + 5, z, roof);
+    if (stoa === 0) S(x, y + 6, z, makeBlock(B.SMOOTH_STONE));
   }
 }
 
@@ -626,7 +981,17 @@ function stampRoad(r: RoadTile, y: number, M: ReturnType<typeof modernPalette>, 
   if (r.k === RT.ISLAND && (r.x + r.z) & 1) S(r.x, y + 1, r.z, B.POPPY);
 }
 
-function lootFor(k: LootKind, r: Rng): (ItemStack | null)[] {
+function lootFor(k: LootKind, r: Rng, era?: Era): (ItemStack | null)[] {
+  if (k === 'hut') return fill(r, [[I.WHEAT, 2, 6, 0.6], [I.SEEDS, 2, 6, 0.5], [I.FLINT, 1, 4, 0.6], [I.BONE, 1, 4, 0.5], [I.LEATHER, 1, 3, 0.4], [I.STICK, 2, 8, 0.5], [I.RAW_PORK, 1, 3, 0.3], [I.STRING, 1, 3, 0.3], [I.APPLE, 1, 3, 0.3]]);
+  if (k === 'temple') return fill(r, [[I.GOLD_NUGGET, 2, 9, 0.6], [I.GOLD_INGOT, 1, 3, 0.3], [I.EMERALD, 1, 4, 0.5], [I.LAPIS, 2, 8, 0.4], [I.BOOK, 1, 2, 0.3], [I.GLASS_BOTTLE, 1, 3, 0.3], [I.BREAD, 1, 3, 0.4], [I.QUARTZ, 2, 6, 0.3], [I.ENCHANTED_BOOK, 1, 1, 0.05]]);
+  if (k === 'granary') return fill(r, [[I.WHEAT, 4, 16, 0.9], [I.SEEDS, 4, 12, 0.6], [I.BREAD, 2, 6, 0.5], [I.POTATO, 2, 6, 0.3], [B.HAY_BLOCK, 1, 3, 0.4], [I.APPLE, 1, 4, 0.4]]);
+  if (k === 'factory') return fill(r, [[I.IRON_INGOT, 2, 8, 0.7], [I.COAL, 4, 16, 0.8], [B.RAIL, 4, 16, 0.5], [I.REDSTONE, 2, 8, 0.4], [I.IRON_NUGGET, 3, 9, 0.5], [I.MINECART, 1, 1, 0.15], [I.BRICK, 4, 12, 0.4], [I.COPPER_INGOT, 2, 6, 0.3], [B.POWERED_RAIL, 1, 4, 0.15]]);
+  if (era === 'ancient' && k === 'house') return fill(r, [[I.BREAD, 1, 4, 0.6], [I.WHEAT, 2, 6, 0.4], [I.APPLE, 1, 3, 0.5], [I.EMERALD, 1, 2, 0.3], [I.PAPER, 1, 3, 0.3], [I.GOLD_NUGGET, 1, 4, 0.3], [I.LEATHER, 1, 3, 0.3]]);
+  if (era === 'ancient' && k === 'shop') return fill(r, [[I.BREAD, 2, 6, 0.6], [I.EMERALD, 1, 4, 0.45], [I.GOLD_NUGGET, 2, 6, 0.4], [B.TERRACOTTA, 2, 6, 0.3], [I.APPLE, 1, 4, 0.4], [I.WHEAT, 2, 8, 0.4], [I.LEATHER, 1, 4, 0.3]]);
+  if (era === 'earlymodern' && k === 'house') return fill(r, [[I.BREAD, 1, 4, 0.6], [I.APPLE, 1, 3, 0.5], [I.WHEAT, 2, 7, 0.4], [I.POTATO, 1, 4, 0.4], [I.EMERALD, 1, 2, 0.3], [B.TORCH, 2, 6, 0.4], [I.PAPER, 1, 4, 0.3], [I.BOOK, 1, 1, 0.2], [I.COMPASS, 1, 1, 0.05]]);
+  if (era === 'earlymodern' && k === 'shop') return fill(r, [[I.BREAD, 2, 6, 0.6], [I.EMERALD, 1, 4, 0.45], [I.PAPER, 2, 8, 0.4], [I.BOOK, 1, 3, 0.3], [I.WHEAT, 2, 8, 0.3], [I.LEATHER, 1, 4, 0.3], [B.WHITE_WOOL, 2, 6, 0.3], [I.COMPASS, 1, 1, 0.08]]);
+  if (era === 'industrial' && k === 'house') return fill(r, [[I.BREAD, 1, 4, 0.6], [I.COAL, 2, 8, 0.5], [I.PAPER, 1, 4, 0.3], [I.CLOCK, 1, 1, 0.08], [I.IRON_NUGGET, 2, 6, 0.4], [I.EMERALD, 1, 2, 0.3], [I.COOKIE, 2, 6, 0.4], [I.POTATO, 2, 5, 0.4]]);
+  if (era === 'industrial' && k === 'shop') return fill(r, [[I.BREAD, 2, 6, 0.6], [I.COOKIE, 2, 8, 0.4], [I.EMERALD, 1, 4, 0.45], [I.IRON_INGOT, 1, 4, 0.35], [I.CLOCK, 1, 1, 0.12], [I.COMPASS, 1, 1, 0.12], [B.GLASS, 4, 12, 0.3], [I.COAL, 2, 8, 0.4], [B.RAIL, 2, 8, 0.2]]);
   if (k === 'shop') return fill(r, [[I.BREAD, 2, 6, 0.6], [I.COOKIE, 2, 8, 0.4], [I.BAKED_POTATO, 1, 4, 0.4], [I.EMERALD, 1, 4, 0.45], [I.IRON_INGOT, 1, 4, 0.35], [B.GLASS, 4, 12, 0.3], [I.CLOCK, 1, 1, 0.1], [I.COMPASS, 1, 1, 0.1]]);
   if (k === 'school') return fill(r, [[I.PAPER, 2, 9, 0.7], [I.BOOK, 1, 4, 0.5], [I.WRITABLE_BOOK, 1, 1, 0.25], [I.INK_SAC, 1, 3, 0.3], [I.FEATHER, 1, 4, 0.3], [I.APPLE, 1, 3, 0.4], [I.COMPASS, 1, 1, 0.1]]);
   if (k === 'smith') return smithLoot(r);

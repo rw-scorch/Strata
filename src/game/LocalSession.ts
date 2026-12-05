@@ -35,7 +35,7 @@ export class LocalSession implements GameSession {
     this.meta = meta;
     this.ev = ev;
     this.chunks = chunks;
-    const gen = new WorldGenerator(meta.seed, meta.arena ?? null, meta.climate === undefined && !meta.studio && meta.secret === undefined && !meta.realistic && !earth && !meta.era ? undefined : { climate: meta.climate, studio: meta.studio, ...(meta.realistic ? { realistic: true } : {}), ...(earth ? { earth } : {}), ...(meta.era ? { era: meta.era } : {}), ...(meta.secret === undefined ? {} : { secret: meta.secret }) });
+    const gen = new WorldGenerator(meta.seed, meta.arena ?? null, meta.climate === undefined && !meta.studio && meta.secret === undefined && !meta.realistic && !earth && !meta.era && !meta.continuum ? undefined : { climate: meta.climate, studio: meta.studio, ...(meta.realistic ? { realistic: true } : {}), ...(meta.continuum ? { continuum: true } : {}), ...(meta.heritage ? { heritage: true } : {}), ...(earth ? { earth } : {}), ...(meta.era ? { era: meta.era } : {}), ...(meta.secret === undefined ? {} : { secret: meta.secret }) });
     this.sim = new WorldSim({
       seed: meta.seed, store: chunks, gen, difficulty: meta.difficulty, emit: (e) => this.onEvent(e),
       validateMoves: false, authoritative: true, spawn: state?.spawn ?? undefined,
@@ -45,6 +45,8 @@ export class LocalSession implements GameSession {
     this.sim.settings.dayCycle = state?.dayCycle ?? true;
     Object.assign(this.sim.settings, state?.rules ?? {});
     if (this.sim.settings.border === undefined && meta.border !== undefined) this.sim.settings.border = meta.border;
+    if (this.sim.settings.charter === undefined && meta.charter) this.sim.settings.charter = meta.charter;
+    if (state?.claims) this.sim.claims.load(state.claims);
     this.sim.setDataPacks(cleanPackList(state?.datapacks));
     if (meta.studio) {
       this.sim.settings.mobSpawning = false;
@@ -274,10 +276,11 @@ export class LocalSession implements GameSession {
     this.meta.playTime += now - this.playStart;
     this.playStart = now;
     this.meta.mode = this.me.mode;
+    if (this.sim.charter !== 'frontier') this.meta.charter = this.sim.charter; else delete this.meta.charter;
     await WorldStorage.saveState(this.meta, {
       player: { x: p.x, y: p.y, z: p.z, yaw: p.yaw, pitch: p.pitch, mode: p.mode, flying: this.flying, inv: p.inv, health: p.health, food: p.food, sat: p.sat, air: p.air, xp: p.xp, dead: p.dead, spawn: p.spawn, anchor: p.anchor, homes: p.homes, back: p.back },
       time: this.sim.time, weather: this.sim.weather, weatherTimer: this.sim.weatherTimer, spawn: this.sim.spawn, end: this.sim.endState,
-      blockEntities: [...this.sim.blockEntities.entries()].filter(([k]) => !k.includes(',-64,')), beChunks: [...this.beChunks], mobs, fixtures: this.sim.fixtures(),
+      blockEntities: [...this.sim.blockEntities.entries()].filter(([k]) => !k.includes(',-64,')), beChunks: [...this.beChunks], mobs, fixtures: this.sim.fixtures(), claims: this.sim.claims.size ? this.sim.claims.save() : undefined,
       dayCycle: this.sim.settings.dayCycle, cheats: this.sim.settings.cheats,
       populated: [...this.sim.populated],
       genBase: this.levels.base, genPts: this.levels.points.length ? this.levels.points : undefined, genLv: this.levels.encode(),

@@ -12,10 +12,10 @@ let gen: WorldGenerator | null = null;
 let atlas: AtlasData | null = null;
 
 type InMsg =
-  | { t: 'init'; seed: number; arena?: ArenaKind | null; atlas: AtlasData; client?: boolean; climate?: number; studio?: boolean; secret?: number; realistic?: boolean; earth?: EarthSpec | null; era?: Era }
+  | { t: 'init'; seed: number; arena?: ArenaKind | null; atlas: AtlasData; client?: boolean; climate?: number; studio?: boolean; secret?: number; realistic?: boolean; earth?: EarthSpec | null; era?: Era; continuum?: boolean; heritage?: boolean }
   | { t: 'atlas'; atlas: AtlasData }
   | { t: 'gen'; id: number; cx: number; cz: number; level?: number; old?: Uint8Array | null }
-  | { t: 'mesh'; id: number; cx: number; cz: number; chunks: (BlockArray | null)[]; smooth: boolean; opts?: { glass: boolean; grass: 'off' | 'fast' | 'fancy' }; lv?: number };
+  | { t: 'mesh'; id: number; cx: number; cz: number; chunks: (BlockArray | null)[]; smooth: boolean; opts?: { glass: boolean; grass: 'off' | 'fast' | 'fancy'; leaves?: boolean }; lv?: number };
 
 const scope = self as unknown as { postMessage(m: unknown, transfer?: Transferable[]): void; onmessage: ((e: MessageEvent<InMsg>) => void) | null };
 
@@ -32,10 +32,10 @@ scope.onmessage = (e) => {
   if (m.t === 'init') {
     atlas = m.atlas;
     booting = (async () => {
-      const rf = m.realistic ? { realistic: true } : {};
+      const rf = { ...(m.realistic ? { realistic: true } : {}), ...(m.continuum ? { continuum: true } : {}) };
       earth = m.earth ? await EarthData.load(m.earth, browserLoaders(), 40) : null;
-      const ef = { ...(earth ? { earth } : {}), ...(m.era ? { era: m.era } : {}) };
-      gen = new WorldGenerator(m.seed, m.arena ?? null, m.client ? { secret: null, climate: m.climate, ...rf, ...ef } : m.climate === undefined && !m.studio && m.secret === undefined && !m.realistic && !earth && !m.era ? undefined : { climate: m.climate, studio: m.studio, ...rf, ...ef, ...(m.secret === undefined ? {} : { secret: m.secret }) });
+      const ef = { ...(earth ? { earth } : {}), ...(m.era ? { era: m.era } : {}), ...(m.heritage ? { heritage: true } : {}) };
+      gen = new WorldGenerator(m.seed, m.arena ?? null, m.client ? { secret: null, climate: m.climate, ...rf, ...ef } : m.climate === undefined && !m.studio && m.secret === undefined && !m.realistic && !earth && !m.era && !m.continuum ? undefined : { climate: m.climate, studio: m.studio, ...rf, ...ef, ...(m.secret === undefined ? {} : { secret: m.secret }) });
     })();
     booting.catch((err) => scope.postMessage({ t: 'error', id: -1, message: String((err as Error)?.message ?? err) }));
     return;

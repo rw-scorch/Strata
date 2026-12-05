@@ -1,4 +1,4 @@
-import { I, isSpecial } from './items';
+import { I, isSpecial, spearIndex } from './items';
 import type { ItemStack } from './inventory';
 
 export type Cat = 'sword' | 'axe' | 'pick' | 'shovel' | 'hoe' | 'head' | 'chest' | 'legs' | 'feet' | 'bow' | 'crossbow' | 'mace' | 'spear' | 'shears' | 'flint' | 'book';
@@ -71,7 +71,7 @@ export function catOf(id: number): Cat | null {
   if (id === I.BOW) return 'bow';
   if (id === I.CROSSBOW) return 'crossbow';
   if (id === I.MACE) return 'mace';
-  if (id >= I.SPEAR && id < I.SPEAR + 6) return 'spear';
+  if (spearIndex(id) >= 0) return 'spear';
   if (id === I.SHEARS) return 'shears';
   if (id === I.FLINT_AND_STEEL) return 'flint';
   if (id === I.BOOK || id === I.ENCHANTED_BOOK) return 'book';
@@ -80,12 +80,12 @@ export function catOf(id: number): Cat | null {
 
 const TOOL_ENCH = [15, 5, 14, 22, 10];
 const ARMOR_ENCH = [15, 9, 25, 10];
-const SPEAR_ENCH = [15, 5, 14, 22, 10, 13];
+const SPEAR_ENCH = [15, 5, 14, 22, 10, 13, 15];
 
 export function enchantability(id: number): number {
   if (id >= 300 && id < 330) return TOOL_ENCH[Math.floor((id - 300) / 5)];
   if (id >= 330 && id < 350) return ARMOR_ENCH[Math.floor((id - 330) / 4)];
-  if (id >= I.SPEAR && id < I.SPEAR + 6) return SPEAR_ENCH[id - I.SPEAR];
+  if (spearIndex(id) >= 0) return SPEAR_ENCH[spearIndex(id)];
   if (id === I.MACE) return 15;
   if (id === I.BOW || id === I.CROSSBOW || id === I.BOOK) return 1;
   return 0;
@@ -207,7 +207,7 @@ export interface AnvilResult { stack: ItemStack | null; cost: number; tooExpensi
 export function repairMaterial(id: number): number | null {
   if (id >= 300 && id < 330) return [-1, 4, I.IRON_INGOT, I.GOLD_INGOT, I.AETHERITE, I.CINDERITE_INGOT][Math.floor((id - 300) / 5)];
   if (id >= 330 && id < 350) return [I.LEATHER, I.IRON_INGOT, I.GOLD_INGOT, I.AETHERITE, I.CINDERITE_INGOT][Math.floor((id - 330) / 4)];
-  if (id >= I.SPEAR && id < I.SPEAR + 6) return [-1, 4, I.IRON_INGOT, I.GOLD_INGOT, I.AETHERITE, I.COPPER_INGOT][id - I.SPEAR];
+  if (spearIndex(id) >= 0) return [-1, 4, I.IRON_INGOT, I.GOLD_INGOT, I.AETHERITE, I.COPPER_INGOT, I.CINDERITE_INGOT][spearIndex(id)];
   if (id === I.MACE) return I.IRON_INGOT;
   return null;
 }

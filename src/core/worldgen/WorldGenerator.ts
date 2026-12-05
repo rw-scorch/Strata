@@ -1,5 +1,5 @@
 import { CHUNK_SIZE, SEA_LEVEL, CHUNK_VOLUME, WORLD_HEIGHT } from '../constants';
-import type { Era } from './era';
+import { validEra, type Era } from './era';
 import { Simplex, smoothstep, lerp } from '../noise';
 import { Rng, hash2, hash3, hashFloat2, mix32 } from '../rng';
 import { B, CB, makeBlock, X, XV, sp, SPECIES, terracottaId, bid, VINE_BODY, DL_TILT_SHIFT, SMALL_UPPER, DRIP_DOWN, SHRIEK_SUMMON, FACING_DIRS, deepslateOreOf, PB, POPLAR_LEAVES, AXIS_X, AXIS_Z, SU, EMERALD_ORE, DIRT_PATH, FENCE_BASE } from '../blocks';
@@ -7,13 +7,13 @@ import { I, toolId } from '../items';
 import { BIOMES, Biome, BiomeId, biome } from './biomes';
 import type { ItemStack } from '../inventory';
 import { ArenaKind, arenaLayout, generateArenaChunk } from '../labs/minigames/arena';
-import { VillagePlan, VILLAGE_REGION, TOWN_REACH, planVillage, stampVillage } from './village';
-import { GEN_LEVEL, DETAIL_LEVEL, CLIMATE_LEVEL, LANDFORM_LEVEL, RIVER_LEVEL, BIOME_LEVEL, BIOME2_LEVEL, CAVE_LEVEL, STRUCT_LEVEL, DEEP_LEVEL, DEEPSLATE_TOP, DEEPSLATE_SOLID, DAPPLED_LEVEL, SULFUR_LEVEL, TALL_LEVEL, STRUCT3_LEVEL, ORDER_LEVEL, ORE_LEVEL, GH, topFor } from './genLevel';
+import { VillagePlan, VILLAGE_REGION, TOWN_REACH, planVillage, stampVillage, isGridEra } from './village';
+import { GEN_LEVEL, DETAIL_LEVEL, CLIMATE_LEVEL, LANDFORM_LEVEL, RIVER_LEVEL, BIOME_LEVEL, BIOME2_LEVEL, CAVE_LEVEL, STRUCT_LEVEL, DEEP_LEVEL, DEEPSLATE_TOP, DEEPSLATE_SOLID, DAPPLED_LEVEL, SULFUR_LEVEL, TALL_LEVEL, STRUCT3_LEVEL, ORDER_LEVEL, ORE_LEVEL, WATERSHED_LEVEL, BRIDGE2_LEVEL, GH, topFor } from './genLevel';
 import { NetherGen, type NetherBiome } from './nether';
 import { isNether, isEnd, END_X } from '../dimension';
 import { EndGen } from './end';
 import { PortalPlan, PORTAL_GRID, planRuinedPortal, stampRuinedPortal } from './ruinedPortal';
-import { StreamNet } from './streams';
+import { StreamNet, type NetScale } from './streams';
 import type { EarthData } from '../earth/EarthData';
 import { vertScale } from '../earth/projection';
 import { riverWidthM } from '../earth/water';
@@ -22,6 +22,8 @@ import { TreeSet, megaJungle, megaSpruce, jungleVines, hangingVines, acacia, dar
 import { StructurePlan, STRONGHOLD_REGION, TRIAL_REGION, planStronghold, planTrial, stampStructure } from './structures';
 import { LandmarkKind, LandmarkPlan, LANDMARKS, LANDMARK_KINDS, SURFACE_LANDMARKS, planLandmark, stampLandmark, landmarkTouches } from './landmarks';
 import { naturalDetails } from './nature';
+import { BridgePlan, BRIDGE_REGION, bridgeMaterials, pickStyle, deckClearance, bridgeHalfWidth, stampBridge } from './bridges';
+import { Continuum, pickBiome, JAG_FALL, JAG_AMP, JAG_REACH, type Climate } from './continuum';
 
 export interface Column {
   height: number;
@@ -32,11 +34,14 @@ export interface Column {
   river: number;
   water?: number;
   wlv?: number;
+  hf?: number;
+  jag?: number;
+  lake?: boolean;
 }
 
 export interface GenBlockEntity { x: number; y: number; z: number; type: 'chest' | 'spawner' | 'trial' | 'vault' | 'mob' | 'frame'; items: (ItemStack | null)[]; mob?: string; face?: number; }
 export interface GeneratedChunk { blocks: Uint32Array; entities: GenBlockEntity[]; special?: boolean; }
-export interface GenOptions { secret?: number | null; climate?: number; studio?: boolean; realistic?: boolean; earth?: EarthData | null; era?: Era; }
+export interface GenOptions { secret?: number | null; climate?: number; studio?: boolean; realistic?: boolean; earth?: EarthData | null; era?: Era; continuum?: boolean; heritage?: boolean; }
 export const STUDIO_FLOOR = 6, STUDIO_PLOT = 64;
 
 const S = CHUNK_SIZE;
@@ -44,6 +49,7 @@ const M = 5;
 const RG = 16;
 const REAL_BIOME = 8;
 const W = S + M * 2;
+const CONT_NET: NetScale = { minAcc: 4, node: 40, widthK: 0.34, maxWidth: 18, maxDepth: 6, valley: 3, deltaAcc: 40 };
 
 export class WorldGenerator {
   readonly seed: number;
@@ -66,14 +72,14 @@ export class WorldGenerator {
       if (this.villageCache.size > 256) this.villageCache.clear();
       if (this.earth && !this.earth.regionReady(rx, rz)) return null;
       const col = this.earth ? (x: number, z: number) => this.column(x, z) : (x: number, z: number) => this.columnV1(x, z);
-      this.villageCache.set(k, planVillage(this.seed, rx, rz, col, this.era === 'medieval' ? undefined : this.era, this.earth ? WORLD_HEIGHT - 48 : undefined));
+      this.villageCache.set(k, planVillage(this.seed, rx, rz, col, this.era === 'medieval' ? undefined : this.era, this.earth ? WORLD_HEIGHT - 48 : undefined, this.heritage));
     }
     return this.villageCache.get(k)!;
   }
 
   villagesNear(x: number, z: number, r: number): VillagePlan[] {
     const out: VillagePlan[] = [];
-    const R = VILLAGE_REGION, m = this.era === 'modern' ? TOWN_REACH : 80;
+    const R = VILLAGE_REGION, m = isGridEra(this.era) ? TOWN_REACH : 80;
     for (let rz = Math.floor((z - r - m) / R); rz <= Math.floor((z + r + m) / R); rz++) {
       for (let rx = Math.floor((x - r - m) / R); rx <= Math.floor((x + r + m) / R); rx++) {
         const v = this.village(rx, rz);
@@ -203,6 +209,143 @@ export class WorldGenerator {
     return p;
   }
 
+  private bridgeCache = new Map<number, BridgePlan | null>();
+
+  private planLv = GEN_LEVEL;
+
+  private planCol(x: number, z: number): Column {
+    const lv = this.lv, bl = this.blend, st = this.sites;
+    this.lv = this.planLv; this.blend = null; this.sites = null;
+    try { return this.column(x, z); } finally { this.lv = lv; this.blend = bl; this.sites = st; }
+  }
+
+  bridge(rx: number, rz: number, legacy = false): BridgePlan | null {
+    const k = (rx * 65536 + rz) * 2 + (legacy ? 1 : 0);
+    if (this.bridgeCache.has(k)) return this.bridgeCache.get(k)!;
+    const was = this.planLv;
+    this.planLv = legacy ? WATERSHED_LEVEL : GEN_LEVEL;
+    let p: BridgePlan | null;
+    try { p = this.planBridge(rx, rz, legacy); } finally { this.planLv = was; }
+    if (this.bridgeCache.size > 256) this.bridgeCache.clear();
+    this.bridgeCache.set(k, p);
+    return p;
+  }
+
+  private planBridge(rx: number, rz: number, legacy: boolean): BridgePlan | null {
+    if (this.arena || this.studio || this.earth) return null;
+    const R = BRIDGE_REGION, h0 = hash2(rx, rz, this.seed ^ 0xb41d6e);
+    if ((h0 & 255) >= (legacy ? 200 : 236)) return null;
+    const wetC = (c: Column) => (c.water !== undefined ? c.water > c.height : c.height < SEA_LEVEL) && !c.lake && !/ocean/.test(c.biome.id) && c.biome.id !== 'swamp';
+    for (let t = 0; t < (legacy ? 12 : 24); t++) {
+      const ht = hash2(rx * 13 + t, rz * 7 - t, this.seed ^ 0x6b1d);
+      const x = rx * R + 20 + (ht % (R - 40)), z = rz * R + 20 + ((ht >>> 10) % (R - 40));
+      const c0 = this.planCol(x, z);
+      if (!wetC(c0) || (c0.biome.id !== 'river' && c0.river < 0.5)) continue;
+      const wl = c0.water ?? SEA_LEVEL;
+      const run = (ax: 0 | 1, sgn: 1 | -1): number => {
+        for (let d = 1; d <= 40; d++) { const c = ax === 0 ? this.planCol(x + d * sgn, z) : this.planCol(x, z + d * sgn); if (!wetC(c)) return d - 1; }
+        return 99;
+      };
+      const wx = run(0, 1) + run(0, -1) + 1, wz = run(1, 1) + run(1, -1) + 1;
+      const ax: 0 | 1 = wx <= wz ? 0 : 1;
+      const span0 = Math.min(wx, wz), along = Math.max(wx, wz);
+      if (span0 < 3 || span0 > 34 || along < span0 + 4) continue;
+      const cr = ax === 0 ? z : x;
+      const pos = (u: number, w: number) => (ax === 0 ? this.planCol(u, cr + w) : this.planCol(cr + w, u));
+      const u0 = ax === 0 ? x : z;
+      let s0 = u0, s1 = u0;
+      while (s0 > u0 - 40 && wetC(pos(s0 - 1, 0))) s0--;
+      while (s1 < u0 + 40 && wetC(pos(s1 + 1, 0))) s1++;
+      const span = s1 - s0 + 1;
+      let straight = true;
+      for (const w of [-4, 4]) {
+        let a = u0, b = u0;
+        if (!wetC(pos(u0, w))) { straight = false; break; }
+        while (a > u0 - 44 && wetC(pos(a - 1, w))) a--;
+        while (b < u0 + 44 && wetC(pos(b + 1, w))) b++;
+        if (Math.abs(a - s0) > 3 || Math.abs(b - s1) > 3) straight = false;
+      }
+      if (!straight) continue;
+      const bankL = pos(s0 - 1, 0), bankR = pos(s1 + 1, 0);
+      const hL = bankL.height, hR = bankR.height;
+      if (Math.abs(hL - hR) > 5 || hL > wl + 10 || hR > wl + 10 || hL < wl || hR < wl) continue;
+      const mats = bridgeMaterials(bankL.biome.id);
+      const roll = ((h0 >>> 8) & 1023) / 1024;
+      const style = pickStyle(span, roll, mats.dry);
+      const deck = Math.max(hL, hR, wl + deckClearance(style, span));
+      const steps: number[] = [];
+      for (const dir of [-1, 1]) {
+        let n = 0;
+        for (let k = 1; k <= 9; k++) { const g = pos(dir < 0 ? s0 - k : s1 + k, 0).height; if (deck - k + 1 <= g) break; n = k; }
+        steps.push(n);
+      }
+      if (steps[0] >= 9 || steps[1] >= 9) continue;
+      const a0 = s0 - Math.max(1, steps[0]) - 1, a1 = s1 + Math.max(1, steps[1]) + 1;
+      if (a1 - a0 > 46) continue;
+      const half = bridgeHalfWidth(style), wpad = half + 3;
+      const limitAt = (u: number): number => {
+        if (u >= s0 && u <= s1) return deck;
+        const side = u < s0 ? 0 : 1, k = side ? u - s1 : s0 - u;
+        return k <= steps[side] ? deck - k : deck - steps[side] + 1 + Math.max(0, k - steps[side] - 1);
+      };
+      let buried = false;
+      for (let u = a0 - 3; u <= a1 + 3 && !buried; u++) for (let w = -half - 1; w <= half + 1 && !buried; w++) {
+        const c = pos(u, w);
+        if (wetC(c)) continue;
+        if (c.height > limitAt(u) + (Math.abs(w) > half ? 1 : 0)) buried = true;
+      }
+      if (buried && !legacy) continue;
+      const bounds = ax === 0 ? { x0: a0, z0: cr - wpad, x1: a1, z1: cr + wpad } : { x0: cr - wpad, z0: a0, x1: cr + wpad, z1: a1 };
+      const mx = (bounds.x0 + bounds.x1) >> 1, mz = (bounds.z0 + bounds.z1) >> 1;
+      if (this.villagesNear(mx, mz, 72).length) continue;
+      if (this.landmarksNear(bounds.x0 - 24, bounds.z0 - 24, bounds.x1 + 24, bounds.z1 + 24).length) continue;
+      if (this.portalsNear(mx - 8, mz - 8).some((pp) => Math.abs(pp.x - mx) < 48 && Math.abs(pp.z - mz) < 48)) continue;
+      if (this.ruinNear(bounds.x0 - 9, bounds.z0 - 9, bounds.x1 + 9, bounds.z1 + 9)) continue;
+      return { style, ax, c: cr, s0, s1, a0, a1, half, deck, water: wl, steps, seed: mix32(h0 ^ 0x9e3779b9), wood: mats.wood, stone: mats.stone, cold: mats.cold, bounds };
+    }
+    return null;
+  }
+
+  private ruinNear(x0: number, z0: number, x1: number, z1: number): boolean {
+    for (let rz = Math.floor(z0 / 64); rz <= Math.floor(z1 / 64); rz++) for (let rx = Math.floor(x0 / 64); rx <= Math.floor(x1 / 64); rx++) {
+      const h = hash2(rx, rz, this.seed ^ 0xca1e5);
+      if ((h & 255) > 90) continue;
+      const wx = rx * 64 + 8 + ((h >>> 8) % 48), wz = rz * 64 + 8 + ((h >>> 16) % 48);
+      if (wx >= x0 && wx <= x1 && wz >= z0 && wz <= z1) return true;
+    }
+    return false;
+  }
+
+  bridgesNear(x0: number, z0: number, x1: number, z1: number, legacy = false): BridgePlan[] {
+    const out: BridgePlan[] = [], R = BRIDGE_REGION;
+    for (let rz = Math.floor((z0 - 60) / R); rz <= Math.floor((z1 + 60) / R); rz++) for (let rx = Math.floor((x0 - 60) / R); rx <= Math.floor((x1 + 60) / R); rx++) {
+      const p = this.bridge(rx, rz, legacy);
+      if (p && p.bounds.x1 >= x0 && p.bounds.x0 <= x1 && p.bounds.z1 >= z0 && p.bounds.z0 <= z1) out.push(p);
+    }
+    return out;
+  }
+
+  private bridgeFits(p: BridgePlan, cx: number, cz: number, mode: 'v25' | 'carry' | 'new'): boolean {
+    const m = this.blend;
+    let carried = false;
+    for (let qz = Math.floor(p.bounds.z0 / S); qz <= Math.floor(p.bounds.z1 / S); qz++) for (let qx = Math.floor(p.bounds.x0 / S); qx <= Math.floor(p.bounds.x1 / S); qx++) {
+      const dx = qx - cx, dz = qz - cz;
+      if (Math.abs(dx) > 3 || Math.abs(dz) > 3) return false;
+      const v = m ? m[(dz + 3) * 7 + dx + 3] : 0;
+      if (v && v < WATERSHED_LEVEL) return false;
+      if (v === WATERSHED_LEVEL) { if (mode === 'new') return false; carried = true; }
+    }
+    return mode === 'carry' ? carried : true;
+  }
+
+  private stampBridges(bx: number, bz: number, cx: number, cz: number, set: (x: number, y: number, z: number, v: number) => void, get: (x: number, y: number, z: number) => number): void {
+    if (this.lv < WATERSHED_LEVEL) return;
+    const x1 = bx + S - 1, z1 = bz + S - 1;
+    if (this.lv < BRIDGE2_LEVEL) { for (const p of this.bridgesNear(bx, bz, x1, z1, true)) if (this.bridgeFits(p, cx, cz, 'v25')) stampBridge(p, bx, bz, S, set, get); return; }
+    for (const p of this.bridgesNear(bx, bz, x1, z1, true)) if (this.bridgeFits(p, cx, cz, 'carry')) stampBridge(p, bx, bz, S, set, get);
+    for (const p of this.bridgesNear(bx, bz, x1, z1)) if (this.bridgeFits(p, cx, cz, 'new')) stampBridge(p, bx, bz, S, set, get);
+  }
+
   portalsNear(bx: number, bz: number): PortalPlan[] {
     if (this.earth) return [];
     const out: PortalPlan[] = [];
@@ -223,13 +366,15 @@ export class WorldGenerator {
   readonly real: boolean;
   readonly earth: EarthData | null;
   readonly era: Era;
+  readonly heritage: boolean;
   private readonly ck: number;
   private readonly net: StreamNet | null;
 
   constructor(seed: number, arena: ArenaKind | null = null, opts?: GenOptions) {
     this.seed = seed >>> 0;
     this.earth = !arena && !opts?.studio ? opts?.earth ?? null : null;
-    this.era = !arena && !opts?.studio && opts?.era === 'modern' ? 'modern' : 'medieval';
+    this.era = !arena && !opts?.studio ? validEra(opts?.era) : 'medieval';
+    this.heritage = !!opts?.heritage && (this.era === 'modern' || this.era === 'industrial');
     this.real = (!!opts?.realistic || !!this.earth) && !arena && !opts?.studio;
     this.climate = opts?.climate === undefined ? (this.real ? 1 : undefined) : Math.max(0.5, Math.min(4, opts.climate));
     this.ck = (this.climate ?? 1) * (this.real ? REAL_BIOME : 1);
@@ -248,6 +393,57 @@ export class WorldGenerator {
     this.nLush = mk(); this.nDrip = mk(); this.nDeep = mk();
     this.nSulfur = mk();
     this.net = this.real && !this.earth ? new StreamNet(this.seed, (x, z) => this.baseHeight(x, z)) : null;
+    this.cont = !!opts?.continuum && !arena && !opts?.studio && !this.real ? new Continuum(this.seed, this.climate ?? 1) : null;
+    this.cnet = this.cont ? new StreamNet(mix32(this.seed ^ 0x5a7e2b), (x, z) => this.contBase(x, z), CONT_NET) : null;
+  }
+
+  readonly cnet: StreamNet | null;
+  private contTmp: Climate = { t: 0, h: 0, c: 0, e: 0, w: 0, pv: 0, d: 0 };
+  private contBase(x: number, z: number): number { const c = this.cont!; return c.height(c.climate(x, z, this.contTmp), x, z); }
+
+  readonly cont: Continuum | null;
+  private contCl: Climate = { t: 0, h: 0, c: 0, e: 0, w: 0, pv: 0, d: 0 };
+
+  private contColumn(x: number, z: number): Column {
+    const c = this.cont!, cl = c.climate(x, z, this.contCl);
+    const hf = c.height(cl, x, z);
+    const height = Math.max(4, Math.min(topFor(this.lv) - 12, Math.floor(hf)));
+    let id = pickBiome(cl);
+    if ((id === 'river' || (id === 'snowy_tundra' && cl.pv < -0.9)) && height >= SEA_LEVEL) { const pv = cl.pv; cl.pv = 0; id = pickBiome(cl); cl.pv = pv; }
+    if (id === 'beach' && height > SEA_LEVEL + 4) id = cl.t < -0.45 ? 'snowy_tundra' : 'plains';
+    const col: Column = { height, biome: biome(id), temp: cl.t, humid: cl.h, mountain: c.mountain(cl), river: c.valley(cl), hf, jag: c.jag(cl) };
+    return this.cnet && this.lv >= WATERSHED_LEVEL ? this.contStream(x, z, col) : col;
+  }
+
+  private contStream(x: number, z: number, col: Column): Column {
+    const n = this.cnet!.sample(x, z);
+    if (n.water < 0 && n.river <= 0 && n.cap >= col.height && !(n.raise > col.height)) return col;
+    let h = col.height;
+    if (n.cap < h) h = Math.max(4, n.cap);
+    if (n.raise > h && !(n.water > h) && col.height >= SEA_LEVEL && col.biome.id !== 'river') h = Math.min(topFor(this.lv) - 12, n.raise);
+    if (h === col.height && n.water <= h) return col;
+    const out: Column = { ...col, height: h, hf: h + 0.5, river: Math.max(col.river, n.river), jag: (col.jag ?? 0) * Math.max(0, 1 - n.river * 2.5) };
+    if (n.water > h) {
+      out.water = n.water;
+      const id = col.biome.id;
+      if (n.wide && !/ocean/.test(id) && !(n.lake && id === 'swamp')) out.biome = biome(col.temp < -0.45 ? 'snowy_tundra' : 'river');
+      if (n.lake) out.lake = true;
+    }
+    if (n.delta && h <= SEA_LEVEL + 1) out.biome = biome('beach');
+    return out;
+  }
+
+  private contCurrent(x: number, z: number): [number, number] | null {
+    const c = this.cont!, at = (px: number, pz: number) => c.climate(px, pz, { t: 0, h: 0, c: 0, e: 0, w: 0, pv: 0, d: 0 });
+    const here = at(x, z);
+    if (c.valley(here) < 0.5) return null;
+    const e = 2, gx = at(x + e, z).w - at(x - e, z).w, gz = at(x, z + e).w - at(x, z - e).w;
+    let tx = -gz, tz = gx;
+    const tl = Math.hypot(tx, tz);
+    if (tl < 1e-9) return null;
+    tx /= tl; tz /= tl;
+    if (at(x + tx * 24, z + tz * 24).c > at(x - tx * 24, z - tz * 24).c) { tx = -tx; tz = -tz; }
+    return [tx, tz];
   }
 
   private baseHeight(x: number, z: number): number {
@@ -344,6 +540,7 @@ export class WorldGenerator {
     if (this.arena) return this.columnV1(x, z);
     if (this.earth) return this.earthColumn(x, z);
     if (this.real) return this.realColumn(x, z);
+    if (this.cont) return this.contColumn(x, z);
     const c1 = this.columnV1(x, z);
     if (this.lv >= RIVER_LEVEL && c1.river > 0.02) return this.riverColumn(x, z, c1);
     return this.columnV2(x, z, false, c1);
@@ -548,6 +745,10 @@ export class WorldGenerator {
   riverCurrent(x: number, z: number): [number, number] | null {
     if (this.arena || this.studio || isNether(x)) return null;
     if (this.net) { const n = this.net.sample(x, z); return n.water > 0 && n.river >= 1 ? n.dir : null; }
+    if (this.cont) {
+      if (this.cnet) { const n = this.cnet.sample(x, z); if (n.water > SEA_LEVEL && n.river >= 1 && n.dir) return n.dir; }
+      return this.contCurrent(x, z);
+    }
     if (this.earth) {
       const E = this.earth, [lat, lon] = E.proj.latLon(x, z);
       const hit = E.water.riverNear(lat, lon, 0.02);
@@ -785,7 +986,8 @@ export class WorldGenerator {
       return blocks[(y * S + z) * S + x];
     };
 
-    for (let z = 0; z < S; z++) {
+    if (this.cont) this.contFill(cx, cz, cols, set);
+    else for (let z = 0; z < S; z++) {
       for (let x = 0; x < S; x++) {
         const col = colAt(x, z);
         const h = col.height;
@@ -840,7 +1042,7 @@ export class WorldGenerator {
     for (const v of this.villagesNear(bx + 8, bz + 8, 12)) stampVillage(v, bx, bz, S, set, get, (x, z) => this.column(x, z), entities, this.lv);
     if (this.lv >= 5) for (const pp of this.portalsNear(bx, bz)) stampRuinedPortal(pp, bx, bz, S, set, get, entities);
     if (this.lv >= BIOME_LEVEL) {
-      const near = this.lv >= DETAIL_LEVEL || this.era === 'modern' ? this.villagesNear(bx + 8, bz + 8, 24) : [];
+      const near = this.lv >= DETAIL_LEVEL || this.era !== 'medieval' ? this.villagesNear(bx + 8, bz + 8, 24) : [];
       this.placeBoulders(cx, cz, cols, set, near.length ? (x, z) => near.some((v) => x >= v.bounds.x0 - 4 && x <= v.bounds.x1 + 4 && z >= v.bounds.z0 - 4 && z <= v.bounds.z1 + 4) : null);
     }
     if (this.lv >= STRUCT_LEVEL) for (const lm of this.landmarksNear(bx, bz, bx + S - 1, bz + S - 1)) stampLandmark(lm, bx, bz, set, get, entities);
@@ -853,13 +1055,111 @@ export class WorldGenerator {
       }
       const towns = this.villagesNear(bx + 8, bz + 8, 24);
       const blocked = (x: number, z: number) => towns.some((v) => x >= v.bounds.x0 - 4 && x <= v.bounds.x1 + 4 && z >= v.bounds.z0 - 4 && z <= v.bounds.z1 + 4);
-      naturalDetails({ seed: this.seed, cx, cz, set, get, colAt, noise: (x, z) => this.nVariety.noise2(x, z), trees, blocked });
+      naturalDetails({ seed: this.seed, cx, cz, set, get, colAt, noise: (x, z) => this.nVariety.noise2(x, z), trees, blocked, settled: this.lv >= WATERSHED_LEVEL });
       if (!this.earth) this.stampTrails(cx, cz, set, get, colAt);
     }
     this.placeVegetation(cx, cz, rng, set, get, colAt);
     this.placeWaterfalls(rng, set, get, colAt);
     if (this.lv >= SULFUR_LEVEL) this.sulfurSpring(cx, cz, set, colAt);
+    this.stampBridges(bx, bz, cx, cz, set, get);
     return structs.length ? { blocks, entities, special: true } : { blocks, entities };
+  }
+
+  private contFill(cx: number, cz: number, cols: Column[], set: (x: number, y: number, z: number, v: number) => void): void {
+    const c = this.cont!, bx = cx * S, bz = cz * S, n = W * W, top0 = topFor(this.lv) - 12;
+    const marks = this.lv >= STRUCT_LEVEL ? this.landmarksNear(bx - M - 24, bz - M - 24, bx + S + M + 24, bz + S + M + 24, SURFACE_LANDMARKS) : [];
+    const markAtten = (x: number, z: number) => {
+      let a = 1;
+      for (const p of marks) {
+        const dx = x < p.bounds.x0 ? p.bounds.x0 - x : x > p.bounds.x1 ? x - p.bounds.x1 : 0, dz = z < p.bounds.z0 ? p.bounds.z0 - z : z > p.bounds.z1 ? z - p.bounds.z1 : 0;
+        a = Math.min(a, smoothstep(2, 20, Math.hypot(dx, dz)));
+      }
+      return a;
+    };
+    const hf = new Float32Array(n), jg = new Float32Array(n), lo = new Int32Array(n), hi = new Int32Array(n), tops = new Int32Array(n);
+    let ylo = Infinity, yhi = -Infinity;
+    for (let i = 0; i < n; i++) {
+      const col = cols[i], wx = bx + (i % W) - M, wz = bz + Math.floor(i / W) - M;
+      hf[i] = Math.min(top0, Math.max(4, col.hf ?? col.height));
+      let j = col.jag ?? 0;
+      if (j > 0.01) j *= this.siteAtten(wx, wz) * (marks.length ? markAtten(wx, wz) : 1);
+      jg[i] = j > 0.01 ? j : 0;
+      if (jg[i]) {
+        lo[i] = Math.max(5, Math.floor(hf[i] - JAG_REACH * jg[i]));
+        hi[i] = Math.min(top0, Math.ceil(hf[i] + JAG_REACH * jg[i]));
+        if (lo[i] < ylo) ylo = lo[i];
+        if (hi[i] > yhi) yhi = hi[i];
+      }
+    }
+    const GX = 9, gy0 = Number.isFinite(ylo) ? Math.floor(ylo / 4) * 4 : 0, NY = Number.isFinite(ylo) ? Math.floor((Math.ceil(yhi / 4) * 4 - gy0) / 4) + 2 : 0;
+    const grid = new Float32Array(GX * GX * NY);
+    for (let gk = 0; gk < GX && NY; gk++) for (let gi = 0; gi < GX; gi++) {
+      const wx = bx - 8 + gi * 4, wz = bz - 8 + gk * 4;
+      for (let gj = 0; gj < NY; gj++) grid[(gk * GX + gi) * NY + gj] = c.shape(wx, gy0 + gj * 4, wz);
+    }
+    const noiseAt = (lx: number, y: number, lz: number): number => {
+      const fx = (lx + 8) / 4, fz = (lz + 8) / 4, fy = (y - gy0) / 4;
+      const i0 = Math.min(GX - 2, Math.floor(fx)), k0 = Math.min(GX - 2, Math.floor(fz)), j0 = Math.max(0, Math.min(NY - 2, Math.floor(fy)));
+      const tx = fx - i0, tz = fz - k0, ty = Math.max(0, Math.min(1, fy - j0));
+      const g = (a: number, b: number, d: number) => grid[((k0 + b) * GX + (i0 + a)) * NY + j0 + d];
+      const x00 = g(0, 0, 0) + (g(1, 0, 0) - g(0, 0, 0)) * tx, x10 = g(0, 1, 0) + (g(1, 1, 0) - g(0, 1, 0)) * tx;
+      const x01 = g(0, 0, 1) + (g(1, 0, 1) - g(0, 0, 1)) * tx, x11 = g(0, 1, 1) + (g(1, 1, 1) - g(0, 1, 1)) * tx;
+      const y0 = x00 + (x10 - x00) * tz, y1 = x01 + (x11 - x01) * tz;
+      return y0 + (y1 - y0) * ty;
+    };
+    const solid = (i: number, y: number): boolean => {
+      if (!jg[i]) return y <= Math.floor(hf[i]);
+      if (y < lo[i]) return true;
+      if (y > hi[i]) return false;
+      return (hf[i] - y) / JAG_FALL + jg[i] * JAG_AMP * noiseAt((i % W) - M, y, Math.floor(i / W) - M) > 0;
+    };
+    for (let i = 0; i < n; i++) {
+      if (!jg[i]) { tops[i] = Math.floor(hf[i]); continue; }
+      let t = lo[i] - 1;
+      for (let y = hi[i]; y >= lo[i]; y--) if (solid(i, y)) { t = y; break; }
+      tops[i] = t;
+    }
+    for (let i = 0; i < n; i++) if (tops[i] !== cols[i].height) cols[i] = { ...cols[i], height: tops[i] };
+    const colAt = (lx: number, lz: number) => cols[(lz + M) * W + (lx + M)];
+    for (let z = 0; z < S; z++) for (let x = 0; x < S; x++) {
+      const i = (z + M) * W + (x + M), col = cols[i], h = col.height, wx = bx + x, wz = bz + z, b = col.biome.id;
+      const slope = Math.max(Math.abs(colAt(x + 1, z).height - h), Math.abs(colAt(x - 1, z).height - h), Math.abs(colAt(x, z + 1).height - h), Math.abs(colAt(x, z - 1).height - h));
+      const [top, filler, depth] = this.contSurface(col, wx, wz, slope);
+      const wl = col.water !== undefined && col.water > SEA_LEVEL ? col.water : SEA_LEVEL;
+      const maxY = Math.max(jg[i] ? hi[i] : h, wl);
+      set(x, 0, z, makeBlock(B.BEDROCK));
+      let run = -1;
+      for (let y = maxY; y >= 1; y--) {
+        if (!solid(i, y)) {
+          run = -1;
+          if (y <= SEA_LEVEL) set(x, y, z, y === SEA_LEVEL && col.biome.cold && h < SEA_LEVEL ? B.ICE : B.WATER);
+          else if (y <= wl && y > h) set(x, y, z, y === wl && col.biome.cold ? B.ICE : B.WATER);
+          continue;
+        }
+        run++;
+        const ledge = y !== h;
+        let v: number;
+        if (y <= 3 && (hash2(wx * 7 + y, wz, this.seed) & 3) < 4 - y) v = B.BEDROCK;
+        else if (run === 0) v = b === 'badlands' && (slope >= 3 || ledge) ? this.bandAt(y, wx, wz) : ledge && jg[i] > 0.5 && top === B.SNOW ? B.SNOW : top;
+        else if (run < (ledge ? Math.min(2, depth) : depth)) v = filler;
+        else if (b === 'badlands' && y >= SEA_LEVEL - 6 && y > h - 26) v = this.bandAt(y, wx, wz);
+        else if (b === 'desert' && run < depth + 4) v = B.SANDSTONE;
+        else if (b === 'beach' && run < depth + 2) v = B.SANDSTONE;
+        else v = B.STONE;
+        set(x, y, z, v);
+      }
+    }
+  }
+
+  private contSurface(col: Column, wx: number, wz: number, slope: number): [number, number, number] {
+    const r = this.surface(col, wx, wz, slope);
+    const b = col.biome.id, h = col.height, line = this.cont!.snowLine(col.temp) + this.nPatch.noise2(wx / 9, wz / 9) * 6;
+    if (h < (col.water ?? SEA_LEVEL)) return r;
+    if (b === 'desert' || b === 'badlands' || b === 'beach') return r;
+    if (h >= line && slope < 6) return [B.SNOW, B.SNOW, 2];
+    if (r[0] === B.SNOW && !col.biome.cold) return slope > 3 || b === 'mountains' ? [B.STONE, B.STONE, 1] : [B.GRASS, B.DIRT, 3];
+    if (b === 'mountains' && slope <= 2 && h < line - 30) return [B.GRASS, B.DIRT, 3];
+    return r;
   }
 
   private trailCache = new Map<string, [number, number][] | null>();
@@ -1112,6 +1412,7 @@ export class WorldGenerator {
     const host = (v: number) => v === B.STONE || v === B.DIRT || v === B.GRAVEL || v === B.TUFF || v === G || v === D || v === A || v === DS || v === B.CLAY;
     const at = (x: number, y: number, z: number) => (x < 0 || x >= S || z < 0 || z >= S || y < 0 || y >= GH.top ? -1 : blocks[(y * S + z) * S + x]);
     const put = (x: number, y: number, z: number, v: number) => { if (x >= 0 && x < S && z >= 0 && z < S && y > 0 && y < GH.top) blocks[(y * S + z) * S + x] = v; };
+    const settled = this.lv >= WATERSHED_LEVEL;
     const drip = (down: boolean, t: number) => makeBlock(CB.POINTED_DRIPSTONE, (down ? DRIP_DOWN : 0) | t);
     const thick = (k: number, len: number) => (k === len - 1 ? 1 : k === len - 2 ? 2 : k === 0 ? 4 : 3);
     for (let z = 0; z < S; z++) for (let x = 0; x < S; x++) {
@@ -1125,7 +1426,7 @@ export class WorldGenerator {
         const hh = hash3(wx, y, wz, this.seed ^ 0x3c6ef372);
         const r = (hh & 0xffff) / 65536, r2 = ((hh >>> 16) & 0xffff) / 65536;
         const below = at(x, y - 1, z), above = at(x, y + 1, z);
-        const floor = host(below), ceil = host(above);
+        const floor = host(below) && (!settled || at(x, y - 2, z) !== 0), ceil = host(above);
         if (kind === 1) {
           if (floor) {
             const pool = this.nLush.noise2(wx / 9 + 50, wz / 9 - 80) > 0.45;
@@ -1298,13 +1599,16 @@ export class WorldGenerator {
       for (let i = 0; i < size; i++) {
         const t = i / size, px = x0 + (x1 - x0) * t, py = y0 + (y1 - y0) * t, pz = z0 + (z1 - z0) * t;
         const r = ((Math.sin(Math.PI * t) + 1) * rng.next() * size / 16 + 1) / 2, r2 = r * r;
-        for (let y = Math.floor(py - r); y <= Math.floor(py + r); y++) {
-          if (y <= 0 || y >= top) continue;
-          for (let z = Math.floor(pz - r); z <= Math.floor(pz + r); z++) {
-            if (z < 0 || z >= S) continue;
-            for (let x = Math.floor(px - r); x <= Math.floor(px + r); x++) {
-              if (x < 0 || x >= S) continue;
-              if ((x + 0.5 - px) ** 2 + (y + 0.5 - py) ** 2 + (z + 0.5 - pz) ** 2 >= r2) continue;
+        const ya = Math.max(1, Math.floor(py - r)), yb = Math.min(top - 1, Math.floor(py + r));
+        const za = Math.max(0, Math.floor(pz - r)), zb = Math.min(S - 1, Math.floor(pz + r));
+        const xa = Math.max(0, Math.floor(px - r)), xb = Math.min(S - 1, Math.floor(px + r));
+        for (let y = ya; y <= yb; y++) {
+          const dy = (y + 0.5 - py) ** 2;
+          for (let z = za; z <= zb; z++) {
+            const dz = (z + 0.5 - pz) ** 2;
+            if (dy + dz >= r2) continue;
+            for (let x = xa; x <= xb; x++) {
+              if ((x + 0.5 - px) ** 2 + dy + dz >= r2) continue;
               const i2 = (y * S + z) * S + x, cur = blocks[i2];
               if (!replace(cur)) continue;
               if (discard > 0 && exposedAt(x, y, z) && rng.next() < discard) continue;

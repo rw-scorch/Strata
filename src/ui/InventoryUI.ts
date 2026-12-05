@@ -4,7 +4,7 @@ import type { TextureAtlas } from '../resources/TextureAtlas';
 import type { GameSession, TradeInfo } from '../game/Session';
 import { ItemStack, SlotRef, craftResult, countItem, InvOp, PlayerInv } from '../core/inventory';
 import { recipeSize, ingredientMatches, ingredientExample, Recipe, Ingredient } from '../core/crafting';
-import { ITEM_LIST, CREATIVE_HIDDEN, CreativeTab, I, toolId } from '../core/items';
+import { ITEM_LIST, CREATIVE_HIDDEN, CreativeTab, I, toolId, armorId } from '../core/items';
 import { B } from '../core/blocks';
 import { SkinPreview } from './SkinEditor';
 import { loadCustomSkin, skinFromAppearance, convertLegacy, detectSlim } from '../resources/skins';
@@ -20,6 +20,19 @@ import { villagerOffers, PROFESSIONS, PROF_TITLE, LEVEL_NAMES, LEVEL_XP, levelFo
 
 let sharedPreview: SkinPreview | null = null;
 let previewKey = '';
+
+const SMITH_TEMPLATES = [-1];
+let templateMask = '';
+function templateOutline(): string {
+  if (templateMask) return templateMask;
+  const rows = ['................', '...##########...', '..#..........#..', '..#.########.#..', '..#.#......#.#..', '..#.#.####.#.#..', '..#.#.#..#.#.#..', '..#.#.#..#.#.#..', '..#.#.####.#.#..', '..#.#......#.#..', '..#.########.#..', '..#..........#..', '..#.........##..', '..#........#.#..', '...#########....', '................'];
+  const c = document.createElement('canvas'); c.width = c.height = 16;
+  const g = c.getContext('2d')!; g.fillStyle = '#000';
+  rows.forEach((r, y) => { for (let x = 0; x < 16; x++) if (r[x] === '#') g.fillRect(x, y, 1, 1); });
+  return (templateMask = `url(${c.toDataURL()})`);
+}
+const SMITH_BASES = [armorId(3, 0), toolId(4, 3), armorId(3, 1), toolId(4, 0), armorId(3, 2), toolId(4, 1), armorId(3, 3), toolId(4, 4), I.SPEAR + 4, toolId(4, 2)];
+const SMITH_ADDS = [I.CINDERITE_INGOT];
 
 export type InvScreen = 'player' | 'creative' | 'workbench' | 'chest' | 'furnace' | 'trade' | 'enchant' | 'anvil' | 'smith';
 type CTab = CreativeTab | 'search' | 'inventory';
@@ -38,7 +51,7 @@ const CTABS: { id: CTab; name: string; icon: number; top: boolean; col: number }
 
 function stackSig(st: ItemStack): string { return `${st.id}:${st.count}:${st.dmg ?? 0}:${st.en ? JSON.stringify(st.en) : ''}:${st.nm ?? ''}:${st.ld ?? ''}:${st.box ? st.box.length + '/' + st.box.reduce((n, x) => n + (x?.count ?? 0), 0) : ''}:${st.wt ?? ''}`; }
 
-interface SlotEntry { el: HTMLElement; ref: SlotRef | null; get: () => ItemStack | null; ghost?: number; action?: (e: PointerEvent) => void; fixed?: boolean; sig?: string }
+interface SlotEntry { el: HTMLElement; ref: SlotRef | null; get: () => ItemStack | null; ghost?: number; ghosts?: () => number[]; hint?: () => string; action?: (e: PointerEvent) => void; fixed?: boolean; sig?: string }
 
 export class InventoryUI {
   private root: HTMLElement;
@@ -68,6 +81,8 @@ export class InventoryUI {
   private anvilInput: HTMLInputElement | null = null;
   private anvilCost: HTMLElement | null = null;
   private anvilErr: HTMLElement | null = null;
+  private smithErr: HTMLElement | null = null;
+  private smithTick = 0;
   private anvilKey = '';
 
   setOffers(o: TableOffer[]): void { this.offers = o; if (this.isOpen && this.screen === 'enchant') this.refresh(); }
@@ -285,15 +300,16 @@ export class InventoryUI {
     return new Proxy({} as PlayerInv, { get: (_t, k) => (self.session!.me.inv as unknown as Record<string | symbol, unknown>)[k] });
   }
 
-  private slot(parent: HTMLElement, ref: SlotRef | null, get: () => ItemStack | null, x: number, y: number, opts: { ghost?: number; action?: (e: PointerEvent) => void; fixed?: boolean; size?: number } = {}): HTMLElement {
+  private slot(parent: HTMLElement, ref: SlotRef | null, get: () => ItemStack | null, x: number, y: number, opts: { ghost?: number; ghosts?: () => number[]; hint?: () => string; action?: (e: PointerEvent) => void; fixed?: boolean; size?: number } = {}): HTMLElement {
     const s = this.s;
     const sz = opts.size ?? 18;
     const el = h('div', { class: 'slot mc', style: `left:${(x - 1) * s}px;top:${(y - 1) * s}px;width:${sz * s}px;height:${sz * s}px` });
-    const entry: SlotEntry = { el, ref, get, ghost: opts.ghost, action: opts.action, fixed: opts.fixed };
+    const entry: SlotEntry = { el, ref, get, ghost: opts.ghost, ghosts: opts.ghosts, hint: opts.hint, action: opts.action, fixed: opts.fixed };
     this.slotEls.push(entry);
     el.addEventListener('pointerdown', (e) => this.onSlotDown(e, entry));
-    el.addEventListener('pointerenter', (e) => { el.classList.add('hover'); if (e.pointerType === 'mouse') this.tipFor(get(), e.clientX, e.clientY); });
-    el.addEventListener('pointermove', (e) => { if (e.pointerType === 'mouse' && !this.session?.me.inv.cursor) this.tipFor(get(), e.clientX, e.clientY); });
+    const tip = (e: PointerEvent) => { if (!get() && entry.hint && !this.session?.me.inv.cursor) { const t = entry.hint(); if (t) { tooltip().show(this.atlas, [{ text: t, color: '#aaaaaa' }], e.clientX, e.clientY); return; } } this.tipFor(get(), e.clientX, e.clientY); };
+    el.addEventListener('pointerenter', (e) => { el.classList.add('hover'); if (e.pointerType === 'mouse') tip(e); });
+    el.addEventListener('pointermove', (e) => { if (e.pointerType === 'mouse' && !this.session?.me.inv.cursor) tip(e); });
     el.addEventListener('pointerleave', () => { el.classList.remove('hover'); tooltip().hide(); });
     el.addEventListener('wheel', (e) => {
       if (!getSettings().mouseTweaks || !entry.ref || entry.action || !get()) return;
@@ -416,15 +432,24 @@ export class InventoryUI {
     for (const s of this.slotEls) {
       if (s.fixed) continue;
       const st = s.get();
-      const sig = (st ? stackSig(st) : s.ghost !== undefined ? `g${s.ghost}` : '') + `@${isz}`;
+      const cyc = !st && s.ghosts ? s.ghosts() : null;
+      const sil = cyc && cyc.length ? cyc[Math.floor(performance.now() / 1500) % cyc.length] : undefined;
+      const sig = (st ? stackSig(st) : sil !== undefined ? `s${sil}` : s.ghost !== undefined ? `g${s.ghost}` : '') + `@${isz}`;
       if (!ghosting && sig === s.sig) continue;
       s.sig = ghosting ? undefined : sig;
       clear(s.el);
       s.el.classList.remove('ghost-out');
       for (const n of slotContent(this.atlas, st, isz)) s.el.appendChild(n);
-      if (!st && s.ghost !== undefined) s.el.appendChild(h('div', { class: 'ico ghost-ico', style: this.atlas.iconStyle(s.ghost, isz) }));
+      if (!st && sil !== undefined) { const m = sil < 0 ? `background-image:${templateOutline()};background-size:100% 100%` : this.atlas.iconStyle(sil, isz); s.el.appendChild(h('div', { class: 'ico ghost-sil', style: m.replace(/background-/g, '-webkit-mask-') + ';' + m.replace(/background-/g, 'mask-') })); }
+      else if (!st && s.ghost !== undefined) s.el.appendChild(h('div', { class: 'ico ghost-ico', style: this.atlas.iconStyle(s.ghost, isz) }));
     }
     this.paintGhost(isz);
+    if (this.smithErr) {
+      const c = this.container?.items ?? [];
+      const t = c[0] ?? null, b = c[1] ?? null, x = c[2] ?? null;
+      this.smithErr.style.display = t && b && (!smithResult(t, b, { id: I.CINDERITE_INGOT, count: 1 }) || (x && !smithResult(t, b, x))) ? 'block' : 'none';
+      if (!this.smithTick) this.smithTick = window.setInterval(() => { if (!this.isOpen || this.screen !== 'smith') { clearInterval(this.smithTick); this.smithTick = 0; return; } this.refresh(); }, 500);
+    }
     const cur = this.session.me.inv.cursor;
     this.cursorEl.style.setProperty('--s', `${this.s}px`);
     const csig = cur ? stackSig(cur) + `@${isz}` : '';
@@ -475,7 +500,7 @@ export class InventoryUI {
     this.slotEls = [];
     this.cursorSig = '';
     this.litEl = this.burnEl = this.bookEl = this.thumb = null;
-    this.enchEls = []; this.anvilInput = null; this.anvilCost = null; this.anvilErr = null;
+    this.enchEls = []; this.anvilInput = null; this.anvilCost = null; this.anvilErr = null; this.smithErr = null;
     this.previewBox = null;
     this.sellLabel = null;
     this.gridRefill = null;
@@ -637,9 +662,15 @@ export class InventoryUI {
       win.appendChild(label(this.title ?? 'Upgrade Gear', 44, 15, s));
       win.appendChild(label('Inventory', 8, 72, s));
       const out = () => smithResult(this.container?.items[0] ?? null, this.container?.items[1] ?? null, this.container?.items[2] ?? null);
-      this.slot(win, ref('cont', 0), () => this.container?.items[0] ?? null, 8, 48);
-      this.slot(win, ref('cont', 1), () => this.container?.items[1] ?? null, 26, 48);
-      this.slot(win, ref('cont', 2), () => this.container?.items[2] ?? null, 44, 48);
+      const it = (i: number) => this.container?.items[i] ?? null;
+      const hasT = () => it(0)?.id === I.UPGRADE_TEMPLATE;
+      this.slot(win, ref('cont', 0), () => it(0), 8, 48, { ghosts: () => SMITH_TEMPLATES, hint: () => 'Add a Smithing Template' });
+      this.slot(win, ref('cont', 1), () => it(1), 26, 48, { ghosts: () => (hasT() ? SMITH_BASES : []), hint: () => (hasT() ? 'Add Diamond armor, a weapon or a tool' : '') });
+      this.slot(win, ref('cont', 2), () => it(2), 44, 48, { ghosts: () => (hasT() ? SMITH_ADDS : []), hint: () => (hasT() ? 'Add a Netherite Ingot' : '') });
+      const err = sprite(A, 'gs:container/anvil/error', 28, 21, s, 63, 45);
+      err.style.display = 'none';
+      win.appendChild(err);
+      this.smithErr = err;
       this.slot(win, null, () => out(), 98, 48, { action: () => { if (!out() || this.session?.me.inv.cursor) return; this.session!.anvil?.(null); audio.play('ui.click'); } });
       invSlots(8, 84);
     } else if (this.screen === 'trade') {
@@ -776,8 +807,9 @@ export class InventoryUI {
     const frac = next === undefined ? 1 : (info.xp - LEVEL_XP[lvl]) / (next - LEVEL_XP[lvl]);
     const cur = h('div', { class: 'mc-progress', style: `left:${136 * s}px;top:${16 * s}px;width:${Math.round(102 * frac) * s}px;height:${5 * s}px;background-image:url(${guiURL(A, 'gs:container/villager/experience_bar_current')});background-size:${102 * s}px ${5 * s}px` });
     win.appendChild(cur);
-    const OFF = villagerOffers(prof, info.seed ?? 0);
-    const offers = unlocked(prof, info.xp, info.seed ?? 0);
+    const era = this.session?.info.era;
+    const OFF = villagerOffers(prof, info.seed ?? 0, era);
+    const offers = unlocked(prof, info.xp, info.seed ?? 0, era);
     if (!offers.includes(this.tradeSel)) this.tradeSel = offers[0] ?? 0;
     const maxScroll = Math.max(0, offers.length - 7);
     this.tradeScroll = Math.min(this.tradeScroll, maxScroll);
@@ -821,7 +853,7 @@ export class InventoryUI {
     const info = this.trade;
     if (!info || !this.session) return;
     const prof = PROFESSIONS[info.prof] ?? 'farmer';
-    for (const { el, i } of this.tradeAffordEls) el.classList.toggle('poor', !canAfford(this.session.me.inv, villagerOffers(prof, info.seed ?? 0)[i]));
+    for (const { el, i } of this.tradeAffordEls) el.classList.toggle('poor', !canAfford(this.session.me.inv, villagerOffers(prof, info.seed ?? 0, this.session?.info.era)[i]));
   }
 
   private showGhost(r: Recipe): void {

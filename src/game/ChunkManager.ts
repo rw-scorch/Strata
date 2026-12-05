@@ -65,13 +65,13 @@ export class ChunkManager implements WorldStore {
   renderDistance = 6;
   smooth = true;
   private retryAt = 0;
-  meshOpts: { glass: boolean; grass: 'off' | 'fast' | 'fancy' } = { glass: true, grass: 'fancy' };
+  meshOpts: { glass: boolean; grass: 'off' | 'fast' | 'fancy'; leaves?: boolean } = { glass: true, grass: 'fancy' };
   centerX = 0;
   centerZ = 0;
   meshTimes: number[] = [];
   private seed: number;
 
-  constructor(seed: number, arena: ArenaKind | null, atlas: AtlasData, wopt: { climate?: number; studio?: boolean; secret?: number; realistic?: boolean; earth?: EarthSpec | null; era?: Era }, hooks: ChunkSourceHooks, remote: boolean) {
+  constructor(seed: number, arena: ArenaKind | null, atlas: AtlasData, wopt: { climate?: number; studio?: boolean; secret?: number; realistic?: boolean; earth?: EarthSpec | null; era?: Era; continuum?: boolean; heritage?: boolean }, hooks: ChunkSourceHooks, remote: boolean) {
     this.seed = seed;
     this.wopt = wopt;
     this.hooks = hooks;
@@ -82,7 +82,7 @@ export class ChunkManager implements WorldStore {
   }
 
   private init: { arena: ArenaKind | null; atlas: AtlasData };
-  private wopt: { climate?: number; studio?: boolean; secret?: number; realistic?: boolean; earth?: EarthSpec | null; era?: Era };
+  private wopt: { climate?: number; studio?: boolean; secret?: number; realistic?: boolean; earth?: EarthSpec | null; era?: Era; continuum?: boolean; heritage?: boolean };
   private workJob: number[] = [];
   private workAt: number[] = [];
 
@@ -95,7 +95,7 @@ export class ChunkManager implements WorldStore {
   }
 
   private initMsg(): Record<string, unknown> {
-    return { t: 'init', seed: this.seed, arena: this.init.arena, atlas: this.init.atlas, client: this.remote, climate: this.wopt.climate, studio: this.wopt.studio, secret: this.wopt.secret, realistic: this.wopt.realistic, earth: this.wopt.earth ?? null, era: this.wopt.era };
+    return { t: 'init', seed: this.seed, arena: this.init.arena, atlas: this.init.atlas, client: this.remote, climate: this.wopt.climate, studio: this.wopt.studio, secret: this.wopt.secret, realistic: this.wopt.realistic, earth: this.wopt.earth ?? null, era: this.wopt.era, continuum: this.wopt.continuum, heritage: this.wopt.heritage };
   }
 
   private requeue(job: Job | undefined): void {
@@ -146,6 +146,11 @@ export class ChunkManager implements WorldStore {
     const c = this.get_(x >> 4, z >> 4);
     if (!c || !c.data) return 0;
     return c.data.blocks[(y * 16 + (z & 15)) * 16 + (x & 15)] ?? 0;
+  }
+
+  storedTop(x: number, z: number): number {
+    const c = this.get_(x >> 4, z >> 4);
+    return c?.data ? c.data.top : 0;
   }
 
   raw(cx: number, cz: number): BlockArray | null {

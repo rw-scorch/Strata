@@ -28,9 +28,12 @@ const LAKE_MIN = 5;
 
 const key = (cx: number, cz: number) => cx * 4194304 + cz;
 
-export function riverWidth(acc: number): number {
-  return acc < MIN_ACC ? 0 : Math.min(90, 1 + 0.8 * Math.pow(acc, 0.75));
+export function riverWidth(acc: number, k = 0.8, max = 90, min = MIN_ACC): number {
+  return acc < min ? 0 : Math.min(max, 1 + k * Math.pow(acc, 0.75));
 }
+
+export interface NetScale { minAcc: number; node: number; widthK: number; maxWidth: number; maxDepth: number; valley: number; deltaAcc: number }
+export const TRUESCALE: NetScale = { minAcc: MIN_ACC, node: NODE, widthK: 0.8, maxWidth: 90, maxDepth: 10, valley: 4, deltaAcc: 60 };
 
 export class StreamNet {
   private hc = new Map<number, number>();
@@ -41,10 +44,19 @@ export class StreamNet {
   private kc = new Map<number, number>();
   private ec = new Map<number, number>();
 
-  constructor(private readonly seed: number, private readonly baseH: (x: number, z: number) => number) {}
+  private readonly off: number;
+  private readonly span: number;
+  private readonly arm: number;
 
-  nodeX(cx: number, cz: number): number { return cx * NODE + 14 + (hash2(cx, cz, this.seed ^ 0x57ea) % 68); }
-  nodeZ(cx: number, cz: number): number { return cz * NODE + 14 + ((hash2(cx, cz, this.seed ^ 0x57ea) >>> 8) % 68); }
+  constructor(private readonly seed: number, private readonly baseH: (x: number, z: number) => number, readonly scale: NetScale = TRUESCALE) {
+    this.off = Math.round(scale.node * 14 / 96);
+    this.span = Math.round(scale.node * 68 / 96);
+    this.arm = scale.node / 2;
+  }
+
+  nodeX(cx: number, cz: number): number { return cx * this.scale.node + this.off + (hash2(cx, cz, this.seed ^ 0x57ea) % this.span); }
+  nodeZ(cx: number, cz: number): number { return cz * this.scale.node + this.off + ((hash2(cx, cz, this.seed ^ 0x57ea) >>> 8) % this.span); }
+  private width(acc: number): number { return riverWidth(acc, this.scale.widthK, this.scale.maxWidth, this.scale.minAcc); }
 
   height(cx: number, cz: number): number {
     const k = key(cx, cz);
@@ -52,7 +64,8 @@ export class StreamNet {
     if (h === undefined) {
       if (this.hc.size > CAP) this.hc.clear();
       const x = this.nodeX(cx, cz), z = this.nodeZ(cx, cz);
-      h = (this.baseH(x, z) * 2 + this.baseH(x + 48, z) + this.baseH(x - 48, z) + this.baseH(x, z + 48) + this.baseH(x, z - 48)) / 6;
+      const a = this.arm;
+      h = (this.baseH(x, z) * 2 + this.baseH(x + a, z) + this.baseH(x - a, z) + this.baseH(x, z + a) + this.baseH(x, z - a)) / 6;
       this.hc.set(k, h);
     }
     return h;
@@ -211,7 +224,7 @@ export class StreamNet {
       if (this.down(cx, cz) === OCEAN) continue;
       const ax = this.nodeX(cx, cz), az = this.nodeZ(cx, cz);
       const lv = this.lakeAt(cx, cz);
-      if (lv > 0) { lakes.push({ x: ax, z: az, level: lv, r: NODE * 0.78 }); continue; }
+      if (lv > 0) { lakes.push({ x: ax, z: az, level: lv, r: this.scale.node * 0.78 }); continue; }
       let d = this.eff(cx, cz);
       let mx: number, mz: number;
       if (d === -3) {
@@ -221,19 +234,19 @@ export class StreamNet {
       } else if (d < 0) continue;
       else { mx = cx + N8[d][0]; mz = cz + N8[d][1]; }
       const a = this.acc(cx, cz);
-      if (a < MIN_ACC) continue;
+      if (a < this.scale.minAcc) continue;
       const md = this.down(mx, mz);
       const sa = this.surf(cx, cz);
       const ll = this.lakeAt(mx, mz);
       const sb = Math.min(sa, md === OCEAN ? SEA_LEVEL : ll > 0 ? ll : this.surf(mx, mz));
-      const wa = riverWidth(a);
-      const wb = md === OCEAN ? wa * 1.6 : Math.max(wa, riverWidth(this.acc(mx, mz)));
+      const wa = this.width(a);
+      const wb = md === OCEAN ? wa * 1.6 : Math.max(wa, this.width(this.acc(mx, mz)));
       const bx = this.nodeX(mx, mz), bz = this.nodeZ(mx, mz);
       const mh = hash2(Math.min(ax, bx) * 31 + Math.max(az, bz), Math.max(ax, bx) * 17 + Math.min(az, bz), this.seed ^ 0x3ea1);
       const len = Math.hypot(bx - ax, bz - az);
       const m1 = ((mh & 255) / 255 - 0.5) * Math.min(44, len * 0.42), m2 = (((mh >>> 8) & 255) / 255 - 0.5) * Math.min(14, len * 0.12);
       segs.push({ ax, az, bx, bz, sa, sb, wa, wb, fall: md !== OCEAN && sa - sb >= FALL_DROP, delta: false, m1, m2 });
-      if (md === OCEAN && a >= 60) {
+      if (md === OCEAN && a >= this.scale.deltaAcc) {
         let extra = 0;
         for (let i = 0; i < 8 && extra < 2; i++) {
           if (i === d) continue;
@@ -251,7 +264,7 @@ export class StreamNet {
   }
 
   sample(x: number, z: number): StreamSample {
-    const { segs, lakes } = this.near(Math.floor(x / NODE), Math.floor(z / NODE));
+    const { segs, lakes } = this.near(Math.floor(x / this.scale.node), Math.floor(z / this.scale.node));
     const out: StreamSample = { water: -1, cap: Infinity, raise: -Infinity, river: 0, wide: false, delta: false, dir: null };
     let bestD = Infinity;
     for (const s of segs) {
@@ -263,12 +276,12 @@ export class StreamNet {
       const along = (raw - t) * L;
       const d = Math.sqrt(along * along + (perp - off) * (perp - off));
       const hw = (s.wa + (s.wb - s.wa) * t) * 0.5;
-      const valley = 4 + hw * 0.8;
+      const valley = this.scale.valley + hw * 0.8;
       if (d >= hw + valley) continue;
       const S = s.fall ? (t < 0.5 ? s.sa : s.sb) : s.sa + (s.sb - s.sa) * t;
       const ws = Math.floor(S);
       if (d < hw) {
-        const depth = Math.min(10, 1 + hw * 0.35);
+        const depth = Math.min(this.scale.maxDepth, 1 + hw * 0.35);
         const bed = S - Math.max(1, depth * Math.sqrt(1 - (d / hw) * (d / hw)));
         out.cap = Math.min(out.cap, Math.floor(bed));
         if (ws > out.water) out.water = ws;

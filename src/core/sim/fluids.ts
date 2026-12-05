@@ -8,6 +8,7 @@ export interface FluidWorld {
   loaded(x: number, z: number): boolean;
   schedule(x: number, y: number, z: number, delay: number): void;
   breakDrop(x: number, y: number, z: number, v: number): void;
+  guard?(fx: number, fz: number, x: number, z: number): boolean;
 }
 
 function canFlowInto(v: number, fluid: number): boolean {
@@ -95,7 +96,7 @@ export function tickFluid(world: FluidWorld, x: number, y: number, z: number): v
   const dirs = spreadDirs(w, x, y, z, id);
   for (const [dx, dz] of dirs) {
     const nx = x + dx, nz = z + dz;
-    if (!w.loaded(nx, nz)) continue;
+    if (!w.loaded(nx, nz) || (w.guard && !w.guard(x, z, nx, nz))) continue;
     const n = w.get(nx, y, nz);
     const nid = blockId(n);
     if (nid === id) {

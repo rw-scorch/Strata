@@ -255,10 +255,10 @@ vec2 flowNoiseGrad(vec2 p, vec2 dir, float t, out float h) {
 }
 vec3 flowWaterNormal(vec3 n, vec2 p, vec2 dir, float slope, float detail, out float hgt) {
   float spd = 0.9 + slope * 7.0;
-  float t = uTime * spd * 0.45;
+  float t = uTime * spd * 0.7;
   float ph0 = fract(t), ph1 = fract(t + 0.5);
   float w0 = 1.0 - abs(1.0 - 2.0 * ph0), w1 = 1.0 - w0;
-  vec2 p0 = p - dir * ph0 * 2.2, p1 = p - dir * ph1 * 2.2 + vec2(0.43, 0.29);
+  vec2 p0 = p - dir * ph0 * 1.1, p1 = p - dir * ph1 * 1.1 + vec2(0.43, 0.29);
   vec3 a = waterNormal(p0 * 1.1, uTime * 1.15), b = waterNormal(p1 * 1.1, uTime * 1.15);
   vec2 gw = (a.xz * w0 + b.xz * w1) / sqrt(w0 * w0 + w1 * w1);
   vec2 q0 = p0 * 1.7, q1 = p1 * 1.7;
@@ -267,7 +267,7 @@ vec3 flowWaterNormal(vec3 n, vec2 p, vec2 dir, float slope, float detail, out fl
   hgt = h0 * w0 + h1 * w1;
   vec2 gt = vec2(fbm2(q0 + vec2(e, 0.0)) - h0, fbm2(q0 + vec2(0.0, e)) - h0) * w0 + vec2(fbm2(q1 + vec2(e, 0.0)) - h1, fbm2(q1 + vec2(0.0, e)) - h1) * w1;
   gw -= gt / e * (0.012 + slope * 0.05);
-  float chop = (1.25 + slope * 4.0) * detail;
+  float chop = (1.25 + slope * 1.6) * detail;
   vec3 nb = normalize(n + vec3(0.0, 1.6, 0.0));
   return normalize(nb + vec3(gw.x, 0.0, gw.y) * chop);
 }
@@ -473,8 +473,8 @@ void main() {
       } else {
         vec2 gr = flowNoiseGrad(q * vec2(3.0, 0.9), vec2(0.0, 1.0) * 3.2, uTime * 1.6, hgt);
         N = normalize(n + (sd * gr.x * 0.6 + fd * gr.y * 0.15) * 0.18 * detail);
-        float sheets = fbm2(vec2(q.x * 7.0, q.y * 0.8 + uTime * 9.0));
-        white = smoothstep(0.42, 0.78, sheets) * 0.55 + smoothstep(0.62, 0.8, hgt) * 0.35;
+        float sheets = fbm2(vec2(q.x * mix(1.5, 4.0, detail), q.y * 0.8 + uTime * 9.0));
+        white = (smoothstep(0.42, 0.78, sheets) * 0.55 + smoothstep(0.62, 0.8, hgt) * 0.35) * mix(0.35, 1.0, detail);
         distort = vec2(gr.x * 0.012, 0.0);
       }
     }

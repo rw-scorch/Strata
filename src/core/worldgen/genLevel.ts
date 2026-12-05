@@ -1,8 +1,11 @@
 import { LEGACY_HEIGHT, TALL_HEIGHT, WORLD_HEIGHT } from '../constants';
 
-export const GEN_LEVEL = 23;
+export const GEN_LEVEL = 26;
+export const WATERSHED_LEVEL = 25;
+export const BRIDGE2_LEVEL = 26;
 export const DETAIL_LEVEL = 22;
 export const CLIMATE_LEVEL = 23;
+export const ERA_LEVEL = 24;
 export const TALL_LEVEL = 20;
 export const STRUCT3_LEVEL = 20;
 export const ORDER_LEVEL = 21;

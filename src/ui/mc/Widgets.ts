@@ -24,12 +24,23 @@ export function menuSpread(units: number): string {
   return String(Math.max(1, Math.min(1.7, (window.innerWidth * 0.72) / (s * units))));
 }
 
+export const NARROW = 560;
+
+export function pickMenuScale(w: number, h: number, touch: boolean): { s: number; narrow: boolean; short: boolean } {
+  const narrow = w < NARROW, short = h < 520 && w > h;
+  const fitW = (w - 24) / (narrow ? 204 : 320), fitH = (h - 16) / (short ? 190 : 236);
+  const step = (v: number) => (v >= 2 ? Math.floor(v * 2) / 2 : Math.floor(v * 8) / 8);
+  let s = step(Math.min(fitW, fitH));
+  if (touch) s = Math.max(s, Math.min(1.5, step(fitW)));
+  return { s: Math.max(1, Math.min(6, s)), narrow, short };
+}
+
 export function menuScale(): number {
-  const fit = Math.min((window.innerWidth - 24) / 320, (window.innerHeight - 16) / 236);
-  let s = Math.max(1, Math.min(6, Math.floor(fit * 2) / 2));
-  if (isTouchDevice()) s = Math.max(2, s);
-  while (s > 1 && 310 * s + 20 > window.innerWidth) s -= 0.5;
+  const w = window.innerWidth, h = window.innerHeight;
+  const { s, narrow, short } = pickMenuScale(w, h, isTouchDevice());
   document.documentElement.style.setProperty('--ms', `${s}px`);
+  document.documentElement.classList.toggle('narrow', narrow);
+  document.documentElement.classList.toggle('short', short);
   document.documentElement.style.setProperty('--mw', String(Math.max(1, Math.min(1.75, (window.innerWidth * 0.86) / (s * 316)))));
   return s;
 }

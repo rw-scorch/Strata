@@ -35,6 +35,7 @@ export interface RsHost {
   dupeTnt?(x: number, y: number, z: number): void;
   cartAt(x: number, y: number, z: number): boolean;
   dispense(x: number, y: number, z: number, v: number, dir: number): void;
+  guard?(px: number, pz: number, x: number, z: number): boolean;
 }
 
 export interface MoveCell { x: number; y: number; z: number; sticky: boolean; slime?: boolean }
@@ -576,6 +577,7 @@ export class Redstone {
     const isBase = (a: number, b: number, c: number) => a === x && b === y && c === z;
     const can = (a: number, b: number, c: number, allowDestroy: boolean): boolean => {
       if (b < 0 || b >= 255 || !this.h.loaded(a, c)) return false;
+      if (this.h.guard && (!this.h.guard(x, z, a, c) || !this.h.guard(x, z, a + pdx, c + pdz))) return false;
       const r = pushReaction(this.g(a, b, c));
       if (r === 'block') return false;
       if (r === 'destroy') return allowDestroy;

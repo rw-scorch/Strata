@@ -15,13 +15,15 @@ import type { RoomInfo, RoomMeta } from '../core/protocol';
 import { ResourcePackManager } from '../resources/ResourcePackManager';
 import type { TextureAtlas } from '../resources/TextureAtlas';
 import { Panorama } from './mc/Panorama';
-import { mcButton, menuScale, menuSpread } from './mc/Widgets';
+import { mcButton, menuScale, menuSpread, NARROW } from './mc/Widgets';
 import { drawLogo } from './mc/Logo';
 import { tooltip } from './mc/Gui';
 import { SHOP } from '../core/economy';
 import { ITEM_LIST, getItem } from '../core/items';
 import { hostLine, HostView } from '../core/hosting';
 import { ERAS, ERA_INFO, type Era } from '../core/worldgen/era';
+import { CHARTERS, CHARTER_INFO, type Charter } from '../core/charter';
+import { armVault, rareSplash } from './vault';
 import { BORDER_MAX } from '../core/dimension';
 
 const SPLASHES = ['Dig deep!', 'Build together!', 'Now with villagers!', 'Made in a browser!', 'Blocks all the way down!', 'iPad approved!', 'Try a double chest!', 'Emeralds wanted!', 'Thirty-minute days!', 'Watch your step!', 'Hand-placed pixels!', 'Fresh from the forge!', 'One more block!', 'Strata strata strata!', 'Sunsets included!', 'Villagers say hmm!'];
@@ -57,6 +59,10 @@ export class Menus {
     tooltip().hide();
     this.current?.remove();
     this.current = el;
+    if (!this.pano?.ok && !document.body.classList.contains('in-game') && !el.querySelector(':scope > .strata-bg') && el.classList.contains('dim')) {
+      el.classList.add('backdropped');
+      el.prepend(h('div', { class: 'strata-bg menu-backdrop' }, h('div', { class: 'sky' }), h('div', { class: 'sun' }), h('div', { class: 'ridge r1' }), h('div', { class: 'ridge r2' }), h('div', { class: 'ridge r3' }), h('div', { class: 'menu-dim' })));
+    }
     this.app.screens.appendChild(el);
   }
 
@@ -79,11 +85,11 @@ export class Menus {
     const atlas = this.app.atlas();
     const ms = menuScale();
     const bg = this.pano ? h('div', { class: 'mc-title-dim' }) : h('div', { class: 'strata-bg' }, h('div', { class: 'sky' }), h('div', { class: 'sun' }), h('div', { class: 'ridge r1' }), h('div', { class: 'ridge r2' }), h('div', { class: 'ridge r3' }));
-    const splash = SPLASHES[Math.floor(Math.random() * SPLASHES.length)];
-    const logo = h('div', { class: 'mc-logo' },
-      (() => { const c = drawLogo('STRATA', atlas?.blockTileCanvas(1) ?? null, Math.max(4, Math.round(ms * 6))); c.className = 'mc-logo-img'; return c; })(),
-      h('div', { class: 'mc-logo-sub' }, 'SANDBOX EDITION'),
-      h('div', { class: 'mc-splash' }, splash));
+    const splash = rareSplash() ?? SPLASHES[Math.floor(Math.random() * SPLASHES.length)];
+    const logoImg = (() => { const c = drawLogo('STRATA', atlas?.blockTileCanvas(1) ?? null, Math.max(4, Math.round(ms * 6))); c.className = 'mc-logo-img'; return c; })();
+    const subEl = h('div', { class: 'mc-logo-sub' }, 'SANDBOX EDITION');
+    const splashEl = h('div', { class: 'mc-splash' }, splash);
+    const logo = h('div', { class: 'mc-logo' }, logoImg, subEl, splashEl);
     const head = drawAvatar(s.appearance, 2);
     const mySkin = loadCustomSkin();
     if (mySkin) void skinImage(mySkin.png).then((img) => {
@@ -117,6 +123,7 @@ export class Menus {
     void ResourcePackManager.list().then((packs) => {
       if (!packs.length) packBtn.appendChild(mcButton('Use Your Minecraft Textures', () => this.app.openPacks(true), 200, { tip: 'Import your own Minecraft resource pack. It stays on this device.' }));
     }).catch(() => { /* storage unavailable */ });
+    const footVer = h('span', { class: 'mct' }, `Strata ${GAME_VERSION}${acct ? `  (${acct.name})` : ''}`);
     const el = h('div', { class: 'screen title-screen mc-title', style: `--mw:${menuSpread(250)}` }, bg,
       logo,
       h('div', { class: 'mc-title-buttons' },
@@ -126,14 +133,15 @@ export class Menus {
         featBtn,
         shopBtn,
         getSettings().labs ? mcButton('Arena Games (Labs)', () => this.createWorld(false, 'spires'), 200) : packBtn,
-        h('div', { class: 'mc-title-row last' }, profileBtn, mcButton('Options...', () => this.app.openSettings(), 98), mcButton(this.app.canInstall() ? 'Install App' : 'Resource Packs...', () => (this.app.canInstall() ? this.app.install() : this.app.openPacks()), 98), creditsBtn),
+        h('div', { class: 'mc-title-row last' }, profileBtn, mcButton('Options...', () => this.app.openSettings(), 98), mcButton(this.app.canInstall() ? 'Install App' : window.innerWidth < NARROW || (window.innerHeight < 520 && window.innerWidth > window.innerHeight) ? 'Packs...' : 'Resource Packs...', () => (this.app.canInstall() ? this.app.install() : this.app.openPacks()), 98), creditsBtn),
       ),
       adBanner('title'),
       h('div', { class: 'mc-title-foot' },
-        h('span', { class: 'mct' }, `Strata ${GAME_VERSION}${acct ? `  (${acct.name})` : ''}`),
+        footVer,
         h('span', { class: 'mct' }, 'Fan-made. Not affiliated with Mojang or Microsoft.')),
     );
     this.show(el);
+    armVault(el, { splash: splashEl, sub: subEl, foot: footVer, logo: logoImg });
   }
 
   login(after: () => void = () => this.title(), startTab: 'in' | 'new' = 'in'): void {
@@ -299,7 +307,7 @@ export class Menus {
       list.appendChild(h('div', { class: 'list-item' }, thumb,
         h('div', { class: 'meta' },
           h('div', { class: 'name' }, w.name),
-          h('div', { class: 'sub' }, `${MODE_TITLES[w.mode].title} (${MODE_TITLES[w.mode].sub})${w.earth ? ` · Terra 1:${w.earth.scale}` : w.realistic ? ' · Truescale' : ''}${w.era && w.era !== 'medieval' ? ` · ${ERA_INFO[w.era].name}` : ''} · ${w.difficulty} · ${fmtDate(w.lastPlayed)}${w.playTime ? ` · ${fmtTime(w.playTime)}` : ''}`),
+          h('div', { class: 'sub' }, `${MODE_TITLES[w.mode].title} (${MODE_TITLES[w.mode].sub})${w.earth ? ` · Terra 1:${w.earth.scale}` : w.realistic ? ' · Truescale' : w.continuum ? ' · Continuum' : ''}${w.era && w.era !== 'medieval' ? ` · ${ERA_INFO[w.era].name}` : ''}${w.charter && w.charter !== 'frontier' ? ` · ${CHARTER_INFO[w.charter].name}` : ''} · ${w.difficulty} · ${fmtDate(w.lastPlayed)}${w.playTime ? ` · ${fmtTime(w.playTime)}` : ''}`),
         ),
         h('div', { class: 'actions' },
           h('button', { class: 'btn small primary', onclick: () => this.app.playLocal(w) }, 'Play'),
@@ -311,7 +319,7 @@ export class Menus {
 
   private worldActions(w: WorldMeta): void {
     const m = modal(w.name, h('div', { class: 'stack' },
-      h('div', { class: 'kv small' }, h('dt', {}, 'Seed'), h('dd', {}, String(w.seed)), h('dt', {}, 'Created'), h('dd', {}, fmtDate(w.createdAt)), h('dt', {}, 'Mode'), h('dd', {}, `${MODE_TITLES[w.mode].title} (${MODE_TITLES[w.mode].sub})`), h('dt', {}, 'Shape'), h('dd', {}, w.earth ? `Terra, 1:${w.earth.scale}, starting at ${w.earth.lat.toFixed(3)}, ${w.earth.lon.toFixed(3)}` : w.realistic ? 'Truescale' : 'Classic'), h('dt', {}, 'Era'), h('dd', {}, ERA_INFO[w.era ?? 'medieval'].name)),
+      h('div', { class: 'kv small' }, h('dt', {}, 'Seed'), h('dd', {}, String(w.seed)), h('dt', {}, 'Created'), h('dd', {}, fmtDate(w.createdAt)), h('dt', {}, 'Mode'), h('dd', {}, `${MODE_TITLES[w.mode].title} (${MODE_TITLES[w.mode].sub})`), h('dt', {}, 'Shape'), h('dd', {}, w.earth ? `Terra, 1:${w.earth.scale}, starting at ${w.earth.lat.toFixed(3)}, ${w.earth.lon.toFixed(3)}` : w.realistic ? 'Truescale' : w.continuum ? 'Continuum' : 'Classic'), h('dt', {}, 'Era'), h('dd', {}, ERA_INFO[w.era ?? 'medieval'].name), h('dt', {}, 'Charter'), h('dd', {}, CHARTER_INFO[w.charter ?? 'frontier'].name)),
       h('button', { class: 'btn', onclick: async () => { const n = await promptDialog('Rename world', 'World name', w.name); if (n) { await WorldStorage.rename(w.id, n); m.close(); void this.worlds(); } } }, 'Rename'),
       h('button', { class: 'btn', onclick: async () => { const d = await WorldStorage.duplicate(w.id); if (d) toast(`Created "${d.name}"`, 'success'); m.close(); void this.worlds(); } }, 'Duplicate'),
       h('button', { class: 'btn', onclick: async () => { try { download(await WorldStorage.exportWorld(w.id), `${w.name.replace(/[^a-z0-9]+/gi, '_')}.strata.json`); } catch (e) { toast((e as Error).message, 'error'); } } }, 'Export backup'),
@@ -330,9 +338,12 @@ export class Menus {
     let climateI = 2;
     let realistic = false;
     let terra = false;
+    let continuum = false;
     let terraScale = 10, terraPlace = 0, terraLat = -41.2865, terraLon = 174.7762;
     let studio = false;
     let era: Era = 'medieval';
+    let heritage = false;
+    let charter: Charter = 'frontier';
     let borderI = 2;
     const BORDERS: [number, string][] = [[5000, '5,000 by 5,000'], [10000, '10,000 by 10,000'], [25000, '25,000 by 25,000 (default)'], [50000, '50,000 by 50,000'], [100000, '100,000 by 100,000'], [0, 'No border']];
     let pvp = true, guestsBuild = true, cheats = false, sharePack = !!this.app.activePackRef(), personalPacks = true;
@@ -373,7 +384,7 @@ export class Menus {
       clear(err);
       const sd = seedFromInput(seed.value);
       if (!multi) {
-        const meta = await WorldStorage.create(name.value.trim() || 'New World', sd, studio ? 'creative' : mode, studio ? 'peaceful' : difficulty, arena, arena || studio || terra ? undefined : CLIMATES[climateI][0], studio, realistic && !arena && !studio && !terra, terra && !arena && !studio ? terraSpec() : null, { era: arena || studio ? 'medieval' : era, border: borderFor() });
+        const meta = await WorldStorage.create(name.value.trim() || 'New World', sd, studio ? 'creative' : mode, studio ? 'peaceful' : difficulty, arena, arena || studio || terra ? undefined : CLIMATES[climateI][0], studio, realistic && !continuum && !arena && !studio && !terra, terra && !arena && !studio ? terraSpec() : null, { era: arena || studio ? 'medieval' : era, border: borderFor(), charter: arena || studio ? 'frontier' : charter, continuum: continuum && !arena && !studio && !terra, heritage: heritage && !arena && !studio && (era === 'modern' || era === 'industrial') });
         this.app.playLocal(meta);
         return;
       }
@@ -386,7 +397,7 @@ export class Menus {
           body: JSON.stringify({
             name: name.value.trim() || 'Untitled World', seed: sd, mode, difficulty, maxPlayers, ownerId: id.id, ownerSecret: id.secret,
             ownerName: s.playerName || 'Wayfarer', region: region === 'auto' ? undefined : region,
-            settings: { pvp: pvp || !!arena, guestsBuild, cheats, personalPacks }, pack: sharePack ? this.app.activePackRef() : null, arena, climate: arena || terra ? undefined : CLIMATES[climateI][0], realistic: realistic && !arena && !terra, ...(terra && !arena ? { earth: terraSpec() } : {}), era: arena ? 'medieval' : era, border: borderFor(),
+            settings: { pvp: pvp || !!arena, guestsBuild, cheats, personalPacks }, pack: sharePack ? this.app.activePackRef() : null, arena, climate: arena || terra ? undefined : CLIMATES[climateI][0], realistic: realistic && !arena && !terra, ...(terra && !arena ? { earth: terraSpec() } : {}), era: arena ? 'medieval' : era, border: borderFor(), charter: arena ? 'frontier' : charter, ...(continuum && !arena && !terra ? { continuum: true } : {}), ...(heritage && !arena && (era === 'modern' || era === 'industrial') ? { heritage: true } : {}),
           }),
         });
         const j = await res.json() as { code?: string; room?: RoomMeta; error?: string };
@@ -440,9 +451,10 @@ export class Menus {
         ['classic', 'Classic', 'Blocky', 'Familiar block-game proportions: small trees, narrow rivers and biomes a few hundred blocks across.'],
         ['terra', 'Terra', 'Real Earth', 'The real planet: coastlines, mountains, sea floors, lakes and major rivers from public map data, biomes from the real climate, and Truescale trees. Pick where to start and how big it should be.'],
         ['truescale', 'Truescale', 'Realistic', 'One block is one metre. Trees 15 to 70 blocks tall, rivers that gather from streams into wide meandering channels, lakes and waterfalls, oceans down to the sea floor, ranges up to 470 and biomes kilometres across.'],
+        ['continuum', 'Continuum', 'Seamless', 'Biomes picked from a climate map the way modern Minecraft does, so every neighbour makes sense: deserts never meet snow, jungles never meet deserts. Jagged peaks with overhangs and arches, rivers through valleys and canyons, snow lines that rise with the heat.'],
       ] as [string, string, string, string][]) {
-        const on = v === 'terra' ? terra : v === 'truescale' ? realistic && !terra : !realistic && !terra;
-        shapes.appendChild(h('button', { class: `mode-card${on ? ' on' : ''}`, onclick: () => { terra = v === 'terra'; realistic = v === 'truescale'; climateBlock.style.display = terra ? 'none' : ''; renderShapes(); renderTerra(); } },
+        const on = v === 'terra' ? terra : v === 'truescale' ? realistic && !terra : v === 'continuum' ? continuum : !realistic && !terra && !continuum;
+        shapes.appendChild(h('button', { class: `mode-card${on ? ' on' : ''}`, onclick: () => { terra = v === 'terra'; realistic = v === 'truescale'; continuum = v === 'continuum'; climateBlock.style.display = terra ? 'none' : ''; renderShapes(); renderTerra(); } },
           h('b', {}, title), h('span', { class: 'badge' }, sub), h('small', {}, desc)));
       }
     };
@@ -454,11 +466,26 @@ export class Menus {
         const t = ERA_INFO[v];
         eras.appendChild(h('button', { class: `mode-card${era === v ? ' on' : ''}`, onclick: () => { era = v; renderEras(); } }, h('b', {}, t.name), h('span', { class: 'badge' }, t.badge), h('small', {}, t.desc)));
       }
+      heritageBtn.style.display = era === 'modern' || era === 'industrial' ? '' : 'none';
+      heritageBtn.classList.toggle('on', heritage);
+      heritageBtn.querySelector('.badge')!.textContent = heritage ? 'On' : 'Off';
     };
+    const heritageBtn = h('button', { class: 'mode-card', onclick: () => { heritage = !heritage; renderEras(); } }, h('b', {}, 'Heritage'), h('span', { class: 'badge' }, 'Off'), h('small', {}, 'Towns grow outward over time: an Early modern old town at the centre, then an Industrial ring, with the newest buildings at the edge.'));
     renderEras();
-    const eraBlock = h('div', {}, h('div', { class: 'section-title' }, 'Era'), eras,
-      h('div', { class: 'small muted' }, 'Sets what villages and towns are built from. Prehistoric, Ancient, Early modern and Industrial are on the way.'));
-    modeBlock.append(h('div', { class: 'section-title' }, 'Game mode'), modes, h('div', { class: 'section-title' }, 'World shape'), shapes, terraBlock, climateBlock, eraBlock);
+    const eraBlock = h('div', {}, h('div', { class: 'section-title' }, 'Era'), eras, h('div', { class: 'mode-cards' }, heritageBtn),
+      h('div', { class: 'small muted' }, 'Sets what villages and towns are built from. Heritage works with Industrial and Modern towns.'));
+    const charters = h('div', { class: 'mode-cards three' });
+    const renderCharters = () => {
+      clear(charters);
+      for (const v of CHARTERS) {
+        const t = CHARTER_INFO[v];
+        charters.appendChild(h('button', { class: `mode-card charter-${v}${charter === v ? ' on' : ''}`, onclick: () => { charter = v; renderCharters(); } }, h('b', {}, t.name), h('span', { class: 'badge' }, t.badge), h('small', {}, t.desc)));
+      }
+    };
+    renderCharters();
+    const charterBlock = h('div', {}, h('div', { class: 'section-title' }, 'Charter'), charters,
+      h('div', { class: 'small muted' }, multi ? 'Sets the server rules. Operators can switch later with /charter. Haven forces PvP off; Breach forces it on.' : 'Sets the world rules. Breach worlds load the hacked client so you can practise scripts against creatures.'));
+    modeBlock.append(h('div', { class: 'section-title' }, 'Game mode'), modes, charterBlock, h('div', { class: 'section-title' }, 'World shape'), shapes, terraBlock, climateBlock, eraBlock);
     const mpOptions = multi ? [
       slider('Maximum players', 1, MAX_PLAYERS_LIMIT, 1, maxPlayers, (v) => `${v}`, (v) => { maxPlayers = v; }),
       select('Server region', REGIONS as [string, string][], region, (v) => { region = v; }),
@@ -823,6 +850,7 @@ export class Menus {
         h('dt', {}, 'World'), h('dd', {}, info.name ?? ''),
         h('dt', {}, 'Owner'), h('dd', {}, info.ownerName ?? ''),
         h('dt', {}, 'Mode'), h('dd', {}, `${MODE_TITLES[info.mode ?? 'survival'].title} (${MODE_TITLES[info.mode ?? 'survival'].sub}), ${info.difficulty}`),
+        h('dt', {}, 'Charter'), h('dd', {}, `${CHARTER_INFO[info.charter ?? 'frontier'].name} (${CHARTER_INFO[info.charter ?? 'frontier'].badge})`),
         h('dt', {}, 'Players'), h('dd', {}, `${info.players?.length ?? 0} of ${info.maxPlayers} (${Math.max(0, (info.maxPlayers ?? 0) - (info.players?.length ?? 0))} slots free)`),
         info.pack ? h('dt', {}, 'Resource pack') : null, info.pack ? h('dd', {}, info.pack.name) : null,
       ),
@@ -886,7 +914,8 @@ export class Menus {
       h('div', { class: 'section-title' }, 'Terra map data'),
       h('p', { class: 'small', style: 'margin:0' }, 'Terra worlds are built from public map data. Elevation and sea floors: Terrain Tiles on AWS by Mapzen, made from 3DEP, SRTM and GMTED2010 courtesy of the U.S. Geological Survey; ETOPO1 by NOAA; EU-DEM produced using Copernicus data; New Zealand: LINZ, Crown copyright, CC BY 3.0 NZ; Australia: Commonwealth of Australia (Geoscience Australia), CC BY 4.0; Austria: offene Daten Österreichs, Digitales Geländemodell (DGM), CC BY 3.0 AT; Canada: contains information licensed under the Open Government Licence – Canada; Norway: Kartverket, CC BY 4.0; Mexico: INEGI, Continental relief; UK: Environment Agency copyright and/or database right, Open Government Licence; ArcticDEM: DEMs created from DigitalGlobe, Inc. imagery and funded under National Science Foundation awards. Climate: Köppen-Geiger maps 1991–2020 by Beck et al. (2023), Scientific Data 10, 724, CC BY 4.0. Rivers and lakes: Natural Earth (public domain). Map data is not for navigation.'),
       h('div', { class: 'section-title' }, 'Open-source libraries'),
-      h('p', { class: 'small', style: 'margin:0' }, 'three.js (MIT licence) · fflate (MIT licence)'),
+      h('p', { class: 'small', style: 'margin:0' }, 'three.js (MIT licence) · fflate (MIT licence) · QuickJS and quickjs-emscripten (MIT licence), used for Breach scripts'),
+      h('p', { class: 'small', style: 'margin:0' }, 'Bushy Leaves is our own take on the idea behind Motschen\'s Better Leaves (MIT licence); the leaf edges are drawn from the game\'s own textures.'),
       h('div', { class: 'section-title' }, 'Notice'),
       h('p', { class: 'small muted', style: 'margin:0' }, 'Strata is not an official Minecraft product and is not approved by or associated with Mojang or Microsoft. Minecraft is a trademark of Mojang Synergies AB.'),
     ));

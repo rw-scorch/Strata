@@ -20,7 +20,7 @@ import {
 import { dyeId } from '../items';
 import { COLORS, PB, POPLAR_LEAVES, SHELF_GROWN, litterCount, isSpike, SU, DIRT_PATH } from '../blocks';
 import { archetypeOf, CUBE_FUSE, CUBE_GROW_TICKS } from './sulfurCube';
-import { boatWood, isChestBoat, getItem, I, fuelSeconds, spearIndex, maxDurability, ITEM_BY_KEY, armorId, toolId, isSpecial, BUCKET_CAP } from '../items';
+import { boatWood, isChestBoat, getItem, I, fuelSeconds, spearIndex, spearId, maxDurability, ITEM_BY_KEY, armorId, toolId, isSpecial, BUCKET_CAP } from '../items';
 import { catOf, lvl, tableOffers, tableList, anvilResult, JavaRandom, ENCH, ENCHANTS, supports, compatible, enchantLabel, type TableOffer } from '../enchants';
 import {
   PlayerInv, ItemStack, InvOp, applyInvOp, emptyInv, giveItem, heldStack, damageHeld, consumeHeld,
@@ -48,6 +48,8 @@ import { Starfall } from './starfall';
 import { Crucible, type CrucibleCfg, type CrucibleView, type CrucibleStash } from './crucible';
 import { KIT_PRESETS, presetKit, kitFromInv, kitInvOf, kitName, sanitizeKits, kitSummary, type KitBook, type KitDef } from './kits';
 import { Blueprint, bpCosts, bpItem } from '../blueprint';
+import { type Charter, CHARTERS, CHARTER_INFO, validCharter, CLAIM_LIMIT_DEFAULT, BREACH_HIT_BONUS, BREACH_BLOCK_BONUS, BREACH_SPEED_CAP, BREACH_RISE_CAP, BREACH_CPS_CAP, BREACH_PLACE_CAP } from '../charter';
+import { ClaimBook, isPublicUse } from './claims';
 import { isNether, isEnd, toNether, toOverworld, NETHER_HEIGHT, NETHER_LAVA, localX, cmdXYZ, END_X, END_SPAWN, dimOf, NETHER_EDGE, borderWidth, insideBorder, clampToBorder, BORDER_MIN, BORDER_MAX } from '../dimension';
 import { portalRoomCenter } from '../worldgen/structures';
 import { EXIT_Y, exitPortalCells, gatewaySpot } from '../worldgen/end';
@@ -126,6 +128,9 @@ export interface SimPlayer {
   portalT?: number; portalLock?: boolean;
   endTrip?: { x: number; y: number; z: number; t: number; toEnd: boolean; gate?: { x: number; y: number; z: number } };
   levT?: number;
+  claimNoteAt?: number;
+  claimDenyAt?: number;
+  claimHere?: string;
   glideWear?: number;
   glideH?: number;
   glideDir?: [number, number];
@@ -258,6 +263,8 @@ export interface Entity extends Body {
   flags: number;
   item?: ItemStack;
   pickupDelay?: number;
+  keep?: string;
+  keepUntil?: number;
   shooter?: number;
   los?: boolean;
   shooterP?: string;
@@ -380,6 +387,7 @@ export interface SimSettings {
   simDistance?: number; randomTickSpeed?: number; mobSpawning?: boolean; mobCap?: number;
   maxHomes?: number; tpa?: boolean; allowMinimap?: boolean; allowCoords?: boolean; allowBlueprints?: boolean; fireTick?: boolean; lootdrop?: LootCfg; anticheat?: WardCfg; crucible?: CrucibleCfg; kits?: KitBook;
   tpDelay?: number; combatTime?: number; border?: number; wornTrails?: boolean;
+  charter?: Charter; claimLimit?: number;
 }
 
 const WOOD_NAMES = ['Oak', 'Birch', 'Spruce', 'Jungle', 'Acacia', 'Dark Oak', 'Cherry', 'Mangrove'];
@@ -389,7 +397,7 @@ const PEARL_GRAVITY = 0.6;
 export const BREEZE_WIND_SPEED = 16;
 export const WIND_SPEED = 30, WIND_COOLDOWN = 500, WIND_LIFE = 80, WIND_RADIUS = 3, WIND_PUSH = 1.6;
 const DT = 1 / 20;
-export const RULE_KEYS = ['simDistance', 'randomTickSpeed', 'mobSpawning', 'mobCap', 'maxHomes', 'tpa', 'allowMinimap', 'allowCoords', 'dayLength', 'nightLength', 'allowBlueprints', 'fireTick', 'tpDelay', 'combatTime', 'lootdrop', 'anticheat', 'crucible', 'kits', 'border', 'wornTrails'] as const;
+export const RULE_KEYS = ['simDistance', 'randomTickSpeed', 'mobSpawning', 'mobCap', 'maxHomes', 'tpa', 'allowMinimap', 'allowCoords', 'dayLength', 'nightLength', 'allowBlueprints', 'fireTick', 'tpDelay', 'combatTime', 'lootdrop', 'anticheat', 'crucible', 'kits', 'border', 'wornTrails', 'charter', 'claimLimit'] as const;
 export type RuleSet = Partial<Pick<SimSettings, (typeof RULE_KEYS)[number]>>;
 export function ruleSnapshot(s: SimSettings): RuleSet {
   const out: Record<string, unknown> = {};
@@ -637,7 +645,7 @@ export class WorldSim {
     for (let dx = -1; dx <= 1; dx++) for (let dz = -1; dz <= 1; dz++) for (let dy = -1; dy <= 4; dy++) {
       if (!dx && !dy && !dz) continue;
       const tx = x + dx, ty = y + dy, tz = z + dz;
-      if (ty < 1 || ty >= WORLD_HEIGHT - 1 || this.get(tx, ty, tz) !== 0 || !this.store.isLoaded(tx, tz)) continue;
+      if (ty < 1 || ty >= WORLD_HEIGHT - 1 || this.get(tx, ty, tz) !== 0 || !this.store.isLoaded(tx, tz) || this.havenSafe(tx, tz)) continue;
       let k = 100;
       if (dy > 1) k += (dy - 1) * 100;
       let enc = 0;
@@ -649,6 +657,7 @@ export class WorldSim {
   }
 
   private catchFire(x: number, y: number, z: number, chance: number, age: number): void {
+    if (this.havenSafe(x, z)) return;
     const v = this.get(x, y, z);
     const f = this.flam(v)[1];
     if (f <= 0 || this.rng.int(chance) >= f) return;
@@ -678,6 +687,7 @@ export class WorldSim {
     };
     this.rs = new Redstone({
       get: (x, y, z) => this.get(x, y, z),
+      guard: (px, pz, x, z) => !this.haven || this.claims.sameOwner(px, pz, x, z),
       raw: (cx, cz) => this.store.raw?.(cx, cz) ?? null,
       setState: (x, y, z, v) => { const q = this.rsQuiet; this.rsQuiet = true; try { this.setBlock(x, y, z, v); } finally { this.rsQuiet = q; } },
       loaded: (x, z) => this.store.isLoaded(x, z),
@@ -893,6 +903,7 @@ export class WorldSim {
 
   useEntity(p: SimPlayer, entityId: number): boolean {
     const e = this.entities.get(entityId);
+    if (e && this.shielded(p, e, true)) return false;
     if (e?.kind === 'frame' && !p.dead) return this.useFrame(p, e);
     if (e?.kind === 'cart' && !p.dead && (e.type === 'hoppercart' || e.type === 'chestcart') && Math.hypot(e.x - p.x, e.z - p.z) <= 6) { this.openCargo(p, e); return true; }
     if (e?.kind === 'boat' && !p.dead && Math.hypot(e.x - p.x, e.z - p.z) <= 6) {
@@ -988,8 +999,8 @@ export class WorldSim {
     if (Math.hypot(e.x - p.x, e.z - p.z) > 8) return false;
     if (e.prof === undefined || e.prof < 0) return false;
     const prof = PROFESSIONS[e.prof] as Profession;
-    if (!unlocked(prof, e.vxp ?? 0, e.tseed ?? 0).includes(index)) return false;
-    const of = villagerOffers(prof, e.tseed ?? 0)[index];
+    if (!unlocked(prof, e.vxp ?? 0, e.tseed ?? 0, this.gen.era).includes(index)) return false;
+    const of = villagerOffers(prof, e.tseed ?? 0, this.gen.era)[index];
     this.restock(e);
     const uses = e.uses!;
     let done = 0;
@@ -1032,6 +1043,7 @@ export class WorldSim {
     if (Math.hypot(cx - p.x, cz - p.z) > 48 + Math.max(bp.w, bp.d) / 2 || Math.abs(y0 - p.y) > 64) return 'Stand closer to where you want to build.';
     const chunks: number[][] = [];
     for (let qx = x0 >> 4; qx <= (x0 + bp.w - 1) >> 4; qx++) for (let qz = z0 >> 4; qz <= (z0 + bp.d - 1) >> 4; qz++) chunks.push([qx, qz]);
+    if (this.haven && !p.op) for (const [qx, qz] of chunks) { const o = this.claims.ownerOfChunk(qx, qz); if (o && o.id !== p.id && !o.trust.some((t) => t.id === p.id)) return `That spot overlaps ${o.name}'s land.`; }
     p.bpAt = this.now;
     this.bpJobs.push({ pid: p.id, name: bp.name, bp, x0, y0, z0, phase: 'prep', t0: this.tickCount, i: 0, chunks, rep: replace || undefined });
     return `Preparing ${bp.name}${replace ? ' (replacing everything in its space)' : ''}...`;
@@ -1206,7 +1218,7 @@ export class WorldSim {
           for (let yy = Math.max(2, v.y - 10); yy < v.y + 14; yy++) if (standable(this.store, bx, yy, bz, true)) { if (yy < e.y - 2) { e.x = e.bed[0]; e.y = yy; e.z = e.bed[1]; e.vx = e.vy = e.vz = 0; } break; }
         }
       }
-      const target = Math.min(v.era === 'modern' ? 24 : 8, v.homes.length);
+      const target = Math.min(v.era && v.era !== 'medieval' && v.era !== 'prehistoric' ? 24 : 8, v.homes.length);
       if (count >= target) continue;
       const n = count === 0 ? target : this.rng.chance(0.05) ? 1 : 0;
       for (let i = 0; i < n; i++) {
@@ -1616,7 +1628,7 @@ export class WorldSim {
     if (c === 0) return false;
     if (!isNether(x)) {
       if (!this.canBuild(p)) return false;
-      if (this.authoritative) { this.setBlock(x, y, z, 0, p.id); this.explode(x + 0.5, y + 0.5, z + 0.5, 5, { fire: true }); }
+      if (this.authoritative) { this.setBlock(x, y, z, 0, p.id); this.explode(x + 0.5, y + 0.5, z + 0.5, 5, { fire: true, tame: true }); }
       return true;
     }
     if (!this.authoritative) return true;
@@ -2145,7 +2157,9 @@ export class WorldSim {
     if (y !== Math.floor(p.y)) { p.y = y; p.peakY = y; this.emit({ e: 'tp', p }); }
   }
 
-  reach(p: SimPlayer): number { return p.mode === 'creative' ? REACH_CREATIVE : REACH_SURVIVAL; }
+  reach(p: SimPlayer): number { return (p.mode === 'creative' ? REACH_CREATIVE : REACH_SURVIVAL) + (this.breach ? BREACH_BLOCK_BONUS : 0); }
+
+  hitBonus(): number { return this.breach ? BREACH_HIT_BONUS : 0; }
 
   private inReach(p: SimPlayer, x: number, y: number, z: number, extra = 1.2): boolean {
     const ex = p.x, ey = p.y + 1.62, ez = p.z;
@@ -2154,6 +2168,29 @@ export class WorldSim {
   }
 
   wardLog: WardFlag[] = [];
+
+  readonly claims = new ClaimBook();
+
+  get charter(): Charter { return validCharter(this.settings.charter); }
+
+  get breach(): boolean { return this.charter === 'breach'; }
+
+  get haven(): boolean { return this.charter === 'haven'; }
+
+  claimLimit(p: SimPlayer): number { return p.op ? Infinity : Math.max(0, this.settings.claimLimit ?? CLAIM_LIMIT_DEFAULT); }
+
+  guarded(p: SimPlayer, x: number, z: number): boolean {
+    if (!this.haven || p.op || this.claims.allows(p.id, x, z)) return false;
+    if (this.now - (p.claimDenyAt ?? -1e9) > 1500) {
+      p.claimDenyAt = this.now;
+      const o = this.claims.ownerAt(x, z);
+      this.emit({ e: 'msg', text: `This land belongs to ${o?.name ?? 'someone else'}. Ask them to /trust you.`, kind: 'error', to: p.id });
+    }
+    return true;
+  }
+
+  havenSafe(x: number, z: number): boolean { return this.haven && this.claims.ownerAt(x, z) !== null; }
+
 
   get wardCfg(): WardCfg { return sanitizeWard(this.settings.anticheat); }
 
@@ -2261,6 +2298,11 @@ export class WorldSim {
     } else s.phase = 0;
     const ws = windowSpeed(s, mt, x, z);
     if (!s.clk && legacyRate(s, now)) this.wardFlag(p, 'speed', 1, 'sent moves faster than the game does');
+    if (this.breach) {
+      if (!grace && ws.span >= 0.5 && ws.speed > BREACH_SPEED_CAP) { this.wardFlag(p, 'speed', 2, `${ws.speed.toFixed(1)} m/s (Breach cap ${BREACH_SPEED_CAP})`); this.wardSetback(p); this.wardReset(p, 300); return { ok: false, flags }; }
+      if (support === 'ground' && !grace && s.phase === 0 && !(flags & MF.PRONE)) s.safe = { x, y, z };
+      return { ok: true, flags };
+    }
     if (!grace && !free && now > s.knock && ws.span >= 0.5) {
       const soul = isSoulSand(under) || under === X(XV.SOUL_SOIL);
       const budget = speedBudget({ water: support === 'fluid', ice: now < s.ice, soul, crouch: (flags & MF.CROUCH) !== 0 }) * L.speed;
@@ -2294,6 +2336,11 @@ export class WorldSim {
     if (!this.wardOn(p)) return true;
     const s = (p.ward ??= newWardState(this.now)), L = LEVEL[this.wardCfg.level];
     const dist = Math.hypot(dx, dy, dz);
+    if (this.breach) {
+      if (dist > range + this.hitBonus() + 0.5) { this.wardFlag(p, 'reach', 1, `hit from ${dist.toFixed(2)} blocks (Breach cap ${(range + this.hitBonus()).toFixed(1)})`); return false; }
+      const c = clickRate(s, this.wardNow(p), target);
+      return c.cps <= BREACH_CPS_CAP;
+    }
     const ang = Math.min(aimAngle(p.yaw, p.pitch, dx, dy, dz), aimAngle(p.yaw, p.pitch, dx, dy + th * 0.45, dz), aimAngle(p.yaw, p.pitch, dx, dy - th * 0.45, dz));
     if (dist > 1.2 && ang > L.aim) { this.wardFlag(p, 'aim', 2, `hit a target ${Math.round(ang)} degrees off their view`); return false; }
     if (dist > range + L.reach) this.wardFlag(p, 'reach', 2, `hit from ${dist.toFixed(2)} blocks (limit ${range.toFixed(1)})`);
@@ -2306,7 +2353,8 @@ export class WorldSim {
   pvpOk(a: SimPlayer, t: SimPlayer): boolean {
     const c = this.crucible.pvp(a, t);
     if (c !== null) return c;
-    return this.settings.pvp && (!this.game || this.game.canHurtPlayer(a, t));
+    if (this.haven) return false;
+    return (this.settings.pvp || this.breach) && (!this.game || this.game.canHurtPlayer(a, t));
   }
 
   canBuild(p: SimPlayer): boolean {
@@ -2326,13 +2374,15 @@ export class WorldSim {
       p.x = cart.x; p.y = cart.y + rideOffset(cart); p.z = cart.z; p.peakY = p.y;
       return true;
     }
+    if (this.validateMoves && !p.bot && p.mode !== 'creative' && !this.breach) flags &= ~MF.FLY;
     if (this.validateMoves && !p.bot) {
       const dtMs = Math.max(50, this.now - p.lastMove);
       const dist = Math.hypot(x - p.x, z - p.z);
       const glide = !!(flags & MF.GLIDE) && this.wearsElytra(p);
       const launched = (p.launchT ?? 0) > this.now;
-      const maxH = (glide ? 100 : p.mode === 'creative' && flags & MF.FLY ? 32 : launched ? 40 : 13) * (dtMs / 1000) + 1.5;
-      const maxUp = (glide ? 60 : p.mode === 'creative' ? 32 : launched ? 50 : 14) * (dtMs / 1000) + 1.6;
+      const free = this.breach && p.mode !== 'creative';
+      const maxH = (glide ? 100 : p.mode === 'creative' && flags & MF.FLY ? 32 : launched ? 40 : free ? BREACH_SPEED_CAP + 4 : 13) * (dtMs / 1000) + 1.5;
+      const maxUp = (glide ? 60 : p.mode === 'creative' ? 32 : launched ? 50 : free ? BREACH_RISE_CAP + 2 : 14) * (dtMs / 1000) + 1.6;
       if (dist > maxH || y - p.y > maxUp || y < -64 || y > WORLD_HEIGHT + 64) {
         this.emit({ e: 'tp', p });
         return false;
@@ -2353,6 +2403,13 @@ export class WorldSim {
     this.trackVelocity(p, x, y, z);
     p.x = x; p.y = y; p.z = z; p.yaw = yaw; p.pitch = pitch;
     p.lastMove = this.now;
+    if (this.haven && this.authoritative && !p.bot) {
+      const o = this.claims.ownerAt(x, z), k = o?.id ?? '';
+      if (k !== (p.claimHere ?? '')) {
+        p.claimHere = k;
+        if (this.now - (p.claimNoteAt ?? -1e9) > 4000) { p.claimNoteAt = this.now; this.emit({ e: 'msg', text: o ? (o.id === p.id ? 'Entering your land.' : `Entering ${o.name}'s land.`) : 'Entering the wilderness.', kind: 'info', to: p.id }); }
+      }
+    }
     const prevFlags = p.flags;
     if (flags & MF.BLOCK && !(prevFlags & MF.BLOCK)) p.blockAt = this.now;
     if (flags & MF.BLOCK && !this.holdsShield(p)) flags &= ~MF.BLOCK;
@@ -2701,7 +2758,8 @@ export class WorldSim {
     }
     for (const s of allStacks(p.inv)) {
       if (lvl(s, 'vanishing_curse') > 0) continue;
-      this.spawnItem(p.x, p.y + 1, p.z, s, (this.rng.next() - 0.5) * 5, 4, (this.rng.next() - 0.5) * 5, 40);
+      const it = this.spawnItem(p.x, p.y + 1, p.z, s, (this.rng.next() - 0.5) * 5, 4, (this.rng.next() - 0.5) * 5, 40);
+      if (it && this.haven) { it.keep = p.id; it.keepUntil = this.tickCount + 20 * 300; }
     }
     const keep = p.inv.selected, ender = p.inv.ender;
     p.inv = emptyInv();
@@ -3026,7 +3084,7 @@ export class WorldSim {
   }
 
   digStart(p: SimPlayer, x: number, y: number, z: number): boolean {
-    if (p.dead || !this.canBuild(p)) return false;
+    if (p.dead || !this.canBuild(p) || this.guarded(p, x, z)) return false;
     if (!this.inReach(p, x, y, z)) return false;
     p.dig = { x, y, z, t: this.now, mt: this.wardNow(p) };
     return true;
@@ -3036,7 +3094,7 @@ export class WorldSim {
 
   digFinish(p: SimPlayer, x: number, y: number, z: number): boolean {
     const fail = () => { this.emit({ e: 'reject', p, x, y, z }); return false; };
-    if (p.dead || !this.canBuild(p)) return fail();
+    if (p.dead || !this.canBuild(p) || this.guarded(p, x, z)) return fail();
     if (!this.inReach(p, x, y, z)) { this.wardFlag(p, 'reach', 1, `broke a block ${Math.hypot(x + 0.5 - p.x, y + 0.5 - p.y - 1.62, z + 0.5 - p.z).toFixed(1)} blocks away`); return fail(); }
     const v = this.get(x, y, z);
     const d = getBlock(v);
@@ -3049,7 +3107,7 @@ export class WorldSim {
       if (need > 0.06) {
         if (!dg) { this.wardFlag(p, 'fastbreak', 1, `broke ${d.key} without digging`); return fail(); }
         const took = Math.max(this.now - dg.t, this.wardNow(p) - (dg.mt ?? dg.t)) / 1000;
-        if (took < need * 0.7 - 0.15) { this.wardFlag(p, 'fastbreak', 2, `broke ${d.key} in ${took.toFixed(2)}s, needs ${need.toFixed(2)}s`); return fail(); }
+        if (took < need * (this.breach ? 0.45 : 0.7) - 0.15) { this.wardFlag(p, 'fastbreak', 2, `broke ${d.key} in ${took.toFixed(2)}s, needs ${need.toFixed(2)}s`); return fail(); }
       }
     } else if (blockId(v) === B.BEDROCK && !p.op) return fail();
     if (this.game && !this.game.canBreak(p, x, y, z, v)) return fail();
@@ -3192,6 +3250,11 @@ export class WorldSim {
     const crouch = !!(p.flags & MF.CROUCH);
     const stack = heldStack(p.inv);
     const item = stack ? getItem(stack.id) : undefined;
+    if (this.haven && !p.op) {
+      const opens = d.interactive && !(crouch && stack) && !(forcePlace && item?.places !== undefined);
+      const lands = item?.kind === 'bucket' || item?.places !== undefined;
+      if (opens ? !isPublicUse(d.key) && this.guarded(p, x, z) : lands ? this.guarded(p, x + nx, z + nz) || (item?.places === undefined && this.guarded(p, x, z)) : this.guarded(p, x, z)) { this.emit({ e: 'reject', p, x: x + nx, y: y + ny, z: z + nz }); return true; }
+    }
     if (d.interactive && !(crouch && stack) && !(forcePlace && stack && getItem(stack.id)?.places !== undefined)) {
       if (isSignId(id)) return this.useSign(p, x, y, z, v, stack);
       if (id === B.WORKBENCH) { this.openScreen(p, 'workbench', x, y, z); return true; }
@@ -3594,9 +3657,10 @@ export class WorldSim {
     const clickedReplaceable = isReplaceable(clicked) && blockId(clicked) !== bid && blockId(clicked) !== 0 && !getBlock(clicked).fluid;
     if (!clickedReplaceable) { tx += nx; ty += ny; tz += nz; }
     const fail = () => { this.emit({ e: 'reject', p, x: tx, y: ty, z: tz }); return false; };
-    if (this.wardOn(p) && placeRate((p.ward ??= newWardState(this.now)), this.wardNow(p)) > LEVEL[this.wardCfg.level].place) { this.wardFlag(p, 'fastplace', 1, `${p.ward.places.length} blocks in one second`); return fail(); }
+    if (this.wardOn(p) && placeRate((p.ward ??= newWardState(this.now)), this.wardNow(p)) > (this.breach ? BREACH_PLACE_CAP : LEVEL[this.wardCfg.level].place)) { this.wardFlag(p, 'fastplace', 1, `${p.ward.places.length} blocks in one second`); return fail(); }
     if (this.game && !this.game.canPlace(p, tx, ty, tz)) return fail();
     if (this.crucible.locked(p, tx, ty, tz)) return fail();
+    if (this.guarded(p, tx, tz)) return fail();
     if (ty < 1 || ty >= WORLD_HEIGHT - 1) return fail();
     if (!this.store.isLoaded(tx, tz)) return fail();
     if (!this.inReach(p, tx, ty, tz)) return fail();
@@ -3744,9 +3808,23 @@ export class WorldSim {
     }
     if (isSignId(bid) && this.authoritative) { this.dropSign(tx, ty, tz); this.signEntity(tx, ty, tz); this.emit({ e: 'sign', x: tx, y: ty, z: tz, d: blankSign() }); this.openSignEditor(p, tx, ty, tz, false); }
     if (this.authoritative) this.vibrate(tx, ty, tz, p.id);
+    if (this.haven && this.authoritative && !p.bot && (bid === B.CHEST || bid === B.BARREL || isShulker(bid) || bid === B.FURNACE || bid === B.BLAST_FURNACE || bid === B.SMOKER || bid === B.HOPPER) && !this.claims.ownerAt(tx, tz)) this.autoClaim(p, tx, tz);
     this.emit({ e: 'sound', s: `place.${def.sound}`, x: tx + 0.5, y: ty + 0.5, z: tz + 0.5, src: p.id });
     if (p.mode === 'survival') { consumeHeld(p.inv); this.emit({ e: 'inv', p }); }
     return true;
+  }
+
+  private autoClaim(p: SimPlayer, x: number, z: number): void {
+    if (this.claims.countOf(p.id) >= this.claimLimit(p)) { this.emit({ e: 'msg', text: 'This container is not protected: you have used all your land claims. /unclaim somewhere to free one up.', kind: 'error', to: p.id }); return; }
+    const first = this.claims.countOf(p.id) === 0;
+    this.claims.claim({ id: p.id, name: p.name }, Math.floor(x / 16), Math.floor(z / 16));
+    this.claimSparks(Math.floor(x / 16), Math.floor(z / 16), p.y);
+    this.emit({ e: 'msg', text: first ? 'Your container is protected: this chunk is now your land. Nobody else can build, break or open containers here. /claim to add land, /trust <player> to share, /claims for a summary.' : 'Container protected: this chunk is now part of your land.', kind: 'info', to: p.id });
+  }
+
+  private claimSparks(cx: number, cz: number, y: number): void {
+    const x0 = cx * 16, z0 = cz * 16;
+    for (let i = 0; i <= 16; i += 2) for (const [x, z] of [[x0 + i, z0], [x0 + i, z0 + 16], [x0, z0 + i], [x0 + 16, z0 + i]]) this.emit({ e: 'particles', k: 'star', x, y: y + 1, z });
   }
 
   eat(p: SimPlayer): boolean {
@@ -3916,7 +3994,7 @@ export class WorldSim {
     const engaged = age < t.s1, knockable = age < t.s1 + t.s2;
     const look = this.lookDir(p);
     const pv = p.vel ?? { x: 0, y: 0, z: 0 };
-    const max = attackRange(attackStats({ id: I.SPEAR + si, count: 1 }), p.mode === 'creative');
+    const max = attackRange(attackStats({ id: spearId(si), count: 1 }), p.mode === 'creative');
     for (const tg of this.spearTargets(p, max)) {
       const key = tg.mob ? `m${tg.mob.id}` : `p${tg.pl!.id}`;
       if (c.hits[key] !== undefined && this.tickCount - c.hits[key] < 10) continue;
@@ -3940,9 +4018,18 @@ export class WorldSim {
     }
   }
 
+  private shielded(p: SimPlayer, e: Entity, use: boolean): boolean {
+    if (!this.haven || p.op || this.claims.allows(p.id, e.x, e.z)) return false;
+    const def = e.kind === 'mob' ? MOBS[e.type as MobType] : undefined;
+    const open = e.kind === 'frame' || (e.kind === 'cart' && (!use || e.type === 'hoppercart' || e.type === 'chestcart' || e.type === 'tntcart')) || (e.kind === 'boat' && (!use || (!!e.chest && (p.flags & MF.CROUCH) !== 0)));
+    const tame = !!def && !def.hostile && !(use && def.trader);
+    return (open || tame) && this.guarded(p, e.x, e.z);
+  }
+
   attack(p: SimPlayer, entityId: number): boolean {
     if (p.dead) return false;
     const e = this.entities.get(entityId);
+    if (e && this.shielded(p, e, false)) return false;
     if (e?.kind === 'frame') return this.hitFrame(p, e);
     if (e?.kind === 'boat') return this.hitBoat(p, e);
     if (e?.kind === 'cart') {
@@ -4375,7 +4462,7 @@ export class WorldSim {
     const dx = t.x - p.x, dy = t.y + 0.9 - (p.y + 1.62), dz = t.z - p.z;
     const ws = attackStats(heldStack(p.inv));
     if (!p.bot && !this.wardHit(p, `p${t.id}`, dx, dy, dz, attackRange(ws, p.mode === 'creative') + 0.3, 1.8)) return false;
-    if (Math.hypot(dx, dy, dz) > attackRange(ws, p.mode === 'creative') + 0.3 + 1.5) return false;
+    if (Math.hypot(dx, dy, dz) > attackRange(ws, p.mode === 'creative') + 0.3 + 1.5 + this.hitBonus()) return false;
     if (this.now - p.lastAttack < 45) return false;
     if (ws.spear) return this.jab(p, { pl: t });
     const fa = lvl(heldStack(p.inv), 'fire_aspect');
@@ -4651,6 +4738,7 @@ export class WorldSim {
 
   private fluidWorld: FluidWorld = {
     get: (x, y, z) => this.get(x, y, z),
+    guard: (fx, fz, x, z) => !this.haven || this.claims.sameOwner(fx, fz, x, z),
     set: (x, y, z, v) => this.setBlockNoFluid(x, y, z, v),
     loaded: (x, z) => this.store.isLoaded(x, z),
     schedule: (x, y, z, d) => this.scheduleFluid(x, y, z, d),
@@ -5360,7 +5448,7 @@ export class WorldSim {
       const b = this.blasts.shift()!;
       const lb = this.lastBlast;
       n += lb && lb.broke === 0 && lb.power === b.power && Math.abs(lb.x - b.x) < 0.01 && Math.abs(lb.y - b.y) < 0.01 && Math.abs(lb.z - b.z) < 0.01 ? 0.05 : 1;
-      this.explode(b.x, b.y, b.z, b.power);
+      this.explode(b.x, b.y, b.z, b.power, { tame: true });
     }
     this.exposureCache.clear();
     this.lastBlast = null;
@@ -5377,7 +5465,7 @@ export class WorldSim {
     return BLAST_RES[id];
   }
 
-  explode(x: number, y: number, z: number, power: number, opts: { fire?: boolean; noBlocks?: boolean } = {}): void {
+  explode(x: number, y: number, z: number, power: number, opts: { fire?: boolean; noBlocks?: boolean; tame?: boolean } = {}): void {
     const cv = this.get(Math.floor(x), Math.floor(y), Math.floor(z));
     const wet = !!getBlock(cv).fluid || opts.noBlocks;
     const lb = this.lastBlast;
@@ -5451,6 +5539,7 @@ export class WorldSim {
       if (imp <= 0) continue;
       const ddx = e.x - x, ddy = e.y + e.h / 2 - y, ddz = e.z - z, dl = Math.hypot(ddx, ddy, ddz) || 1;
       if (e.type === 'sulfur_cube' && e.cube === B.TNT && !e.fuse) e.fuse = 15 + this.rng.int(45);
+      if ((e.kind === 'cart' || e.kind === 'frame' || (e.kind === 'mob' && !MOBS[e.type as MobType]?.hostile)) && this.havenSafe(e.x, e.z)) continue;
       if (e.kind === 'mob') this.hurtMob(e, Math.floor((imp * imp + imp) / 2 * 7 * r + 1), null, ddx / dl * imp, ddz / dl * imp, imp);
       else if (e.kind === 'item' && imp > 0.5) { this.entities.delete(e.id); this.emit({ e: 'remove', id: e.id, why: 'despawn' }); continue; }
       else if (e.kind === 'cart') { this.cartBlasted(e); if (!this.entities.has(e.id)) continue; }
@@ -5458,7 +5547,7 @@ export class WorldSim {
       e.vx += ddx / dl * imp * 20; e.vy += ddy / dl * imp * 20; e.vz += ddz / dl * imp * 20;
     }
     for (const p of this.players.values()) {
-      if (p.dead || p.mode === 'creative') continue;
+      if (p.dead || p.mode === 'creative' || (opts.tame && this.haven)) continue;
       if (Math.abs(p.x - x) > r + 1 || Math.abs(p.y - y) > r + 1 || Math.abs(p.z - z) > r + 1) continue;
       const imp = impactOf(p.id, p.x, p.y, p.z, 0.3, 1.8);
       if (imp <= 0) continue;
@@ -5467,6 +5556,12 @@ export class WorldSim {
     if (this.game?.blastable && hit.length) {
       const keep: number[] = [];
       for (let i = 0; i < hit.length; i += 3) if (this.game.blastable(hit[i], hit[i + 1], hit[i + 2], this.get(hit[i], hit[i + 1], hit[i + 2]))) keep.push(hit[i], hit[i + 1], hit[i + 2]);
+      hit.length = 0;
+      hit.push(...keep);
+    }
+    if (this.haven && this.claims.size && hit.length) {
+      const keep: number[] = [];
+      for (let i = 0; i < hit.length; i += 3) if (!this.claims.ownerAt(hit[i], hit[i + 2])) keep.push(hit[i], hit[i + 1], hit[i + 2]);
       hit.length = 0;
       hit.push(...keep);
     }
@@ -5653,6 +5748,7 @@ export class WorldSim {
       return;
     }
     const tv = this.get(tx, ty, tz), tid = blockId(tv);
+    if (this.haven && !this.claims.sameOwner(x, z, tx, tz)) { eject(); return; }
     if (s.id === I.WATER_BUCKET || s.id === I.LAVA_BUCKET) {
       if (!isReplaceable(tv) || (getBlock(tv).fluid && blockMeta(tv) === 0)) { eject(); return; }
       if (tid !== 0 && !getBlock(tv).fluid) this.spawnDrops(tx, ty, tz, tv, null, true);
@@ -6399,6 +6495,7 @@ export class WorldSim {
     if (e.pickupDelay! > 0) return;
     for (const p of this.players.values()) {
       if (p.dead) continue;
+      if (e.keep && e.keep !== p.id && this.tickCount < (e.keepUntil ?? 0) && this.haven) continue;
       if (Math.abs(p.x - e.x) < 1.3 && Math.abs(p.z - e.z) < 1.3 && e.y > p.y - 0.8 && e.y < p.y + 2.2) {
         const before = e.item!.count;
         const left = giveItem(p.inv, e.item!);
@@ -6480,7 +6577,7 @@ export class WorldSim {
       if (p.dead || p.mode === 'creative' || p.id === e.shooterP) continue;
       if (e.shooterP) {
         const sh = this.players.get(e.shooterP);
-        if (sh ? !this.pvpOk(sh, p) : !this.settings.pvp) continue;
+        if (sh ? !this.pvpOk(sh, p) : this.haven || !(this.settings.pvp || this.breach)) continue;
       }
       for (let s = 0; s <= 4; s++) {
         const t = (s / 4) * reach;
@@ -7009,7 +7106,7 @@ export class WorldSim {
     this.emit({ e: 'remove', id: e.id, why: 'death' });
     if (e.pil !== undefined && !this.endState.lost.includes(e.pil)) this.endState.lost.push(e.pil);
     for (const d of this.entities.values()) if (d.type === 'voidwyrm' && d.phase !== 'dying' && Math.hypot(d.x - e.x, d.y - e.y, d.z - e.z) < 32 && d.pil === e.id) { d.pil = undefined; this.hurtDragon(d, 10, null, true); }
-    this.explode(e.x, e.y, e.z, 6, { noBlocks: isEnd(e.x) && Math.hypot(e.x - END_X, e.z) < 12 });
+    this.explode(e.x, e.y, e.z, 6, { noBlocks: isEnd(e.x) && Math.hypot(e.x - END_X, e.z) < 12, tame: true });
   }
 
   private dragonPart: DragonPart | null = null;
@@ -8360,6 +8457,54 @@ export class WorldSim {
     return Object.keys(en);
   }
 
+  private claimCommand(p: SimPlayer, cmd: string, parts: string[]): string {
+    if (!this.haven) return `Land claims are a Haven feature. This world runs the ${CHARTER_INFO[this.charter].name} charter.`;
+    const cx = Math.floor(p.x / 16), cz = Math.floor(p.z / 16), arg = (parts[1] ?? '').toLowerCase();
+    const me = { id: p.id, name: p.name }, limit = this.claimLimit(p), lim = Number.isFinite(limit) ? String(limit) : 'unlimited';
+    if (cmd === 'claims' || (cmd === 'claim' && (arg === 'info' || arg === 'here'))) {
+      const here = this.claims.ownerOfChunk(cx, cz);
+      const mine = this.claims.owner(p.id);
+      const trust = mine?.trust.map((t) => t.name).join(', ');
+      return `${here ? `This chunk belongs to ${here.id === p.id ? 'you' : here.name}${here.trust.length ? ` (trusted: ${here.trust.map((t) => t.name).join(', ')})` : ''}.` : 'This chunk is unclaimed wilderness.'} You own ${this.claims.countOf(p.id)} of ${lim} chunks.${trust ? ` You trust: ${trust}.` : ''} Commands: /claim [radius 0-3], /unclaim [all], /trust <player>, /untrust <player>.`;
+    }
+    if (cmd === 'claim') {
+      const r = arg === '' ? 0 : Math.floor(Number(arg));
+      if (!Number.isFinite(r) || r < 0 || r > 3) return 'Usage: /claim [radius 0-3], /claim info';
+      let got = 0, taken = 0, full = false;
+      for (let dz = -r; dz <= r; dz++) for (let dx = -r; dx <= r; dx++) {
+        const owner = this.claims.ownerOfChunk(cx + dx, cz + dz);
+        if (owner) { if (owner.id !== p.id) taken++; continue; }
+        if (this.claims.countOf(p.id) >= limit) { full = true; continue; }
+        this.claims.claim(me, cx + dx, cz + dz);
+        this.claimSparks(cx + dx, cz + dz, p.y);
+        got++;
+      }
+      if (!got) return taken ? 'That land already belongs to someone else.' : full ? `You have used all ${lim} of your claims. /unclaim somewhere first.` : 'You already own this land.';
+      return `Claimed ${got} chunk${got === 1 ? '' : 's'}${taken ? ` (${taken} already belonged to others)` : ''}${full ? ' before reaching your limit' : ''}. You own ${this.claims.countOf(p.id)} of ${lim}.`;
+    }
+    if (cmd === 'unclaim') {
+      if (arg === 'all') { const n = this.claims.unclaimAll(p.id); return n ? `Released all ${n} of your chunks.` : 'You do not own any land.'; }
+      const here = this.claims.ownerOfChunk(cx, cz);
+      if (!here) return 'This chunk is not claimed.';
+      if (here.id !== p.id && !p.op) return `This chunk belongs to ${here.name}. Only they or an operator can release it.`;
+      this.claims.unclaim(cx, cz);
+      if (here.id !== p.id) this.emit({ e: 'msg', text: `${p.name} released one of your chunks at ${cx * 16} ${cz * 16}.`, kind: 'info', to: here.id });
+      return here.id === p.id ? 'Released this chunk.' : `Released ${here.name}'s chunk.`;
+    }
+    const name = parts[1] ?? '';
+    if (!name) return `Usage: /${cmd} <player>`;
+    if (cmd === 'trust') {
+      const t = this.findPlayer(name);
+      if (!t) return `${name} is not online. They need to be here to be trusted.`;
+      if (t === p) return 'You always have access to your own land.';
+      if (!this.claims.trust(me, { id: t.id, name: t.name })) return `${t.name} is already trusted (or you have reached 64 trusted players).`;
+      this.emit({ e: 'msg', text: `${p.name} trusted you on their land. You can now build there.`, kind: 'info', to: t.id });
+      return `${t.name} can now build and open containers on all your land.`;
+    }
+    const gone = this.claims.untrust(p.id, name);
+    return gone ? `${gone.name} no longer has access to your land.` : `${name} was not on your trusted list.`;
+  }
+
   private homeCommand(p: SimPlayer, cmd: string, parts: string[]): string {
     const base = this.settings.maxHomes ?? 2;
     if (base <= 0) return 'Homes are turned off in this world.';
@@ -8423,6 +8568,19 @@ export class WorldSim {
         return this.crucible.command(p, parts, allowed);
       case 'sethome': case 'home': case 'delhome': case 'homes':
         return this.homeCommand(p, cmd, parts);
+      case 'claim': case 'unclaim': case 'trust': case 'untrust': case 'claims':
+        return this.claimCommand(p, cmd, parts);
+      case 'charter': {
+        const cur = this.charter, want = (parts[1] ?? '').toLowerCase();
+        if (!want) return `This world runs the ${CHARTER_INFO[cur].name} charter: ${CHARTER_INFO[cur].desc}${p.op ? ' Operators can switch with /charter frontier|haven|breach.' : ''}`;
+        if (!p.op) return 'Only operators can change the world charter.';
+        if (!(CHARTERS as string[]).includes(want)) return 'Usage: /charter frontier|haven|breach';
+        if (want === cur) return `This world already runs ${CHARTER_INFO[cur].name}.`;
+        this.settings.charter = want as Charter;
+        for (const o of this.players.values()) { if (o.ward) this.wardReset(o, 1500); this.emit({ e: 'msg', text: `${p.name} switched this world to the ${CHARTER_INFO[want as Charter].name} charter. ${CHARTER_INFO[want as Charter].desc}`, kind: 'info', to: o.id }); }
+        this.emit({ e: 'rules' });
+        return `Charter set to ${CHARTER_INFO[want as Charter].name}.`;
+      }
       case 'tpa': case 'tpahere': case 'tpaccept': case 'tpdeny': case 'tpyes': case 'tpno':
         return this.tpaCommand(p, cmd === 'tpyes' ? 'tpaccept' : cmd === 'tpno' ? 'tpdeny' : cmd, parts);
       case 'back': {
@@ -8432,7 +8590,7 @@ export class WorldSim {
         return this.warpPlayer(p, b.x, b.y, b.z, true, 'Returned to your previous location.').msg;
       }
       case 'help': {
-        const base = 'Teleports: /spawn, /sethome [name], /home [name], /delhome <name>, /homes, /tpa <player>, /tpahere <player>, /tpaccept, /tpdeny, /back, /rtp (random spot within 2500 blocks). Kits: /kit list, /kit <name>. World: /worldborder. Teleports take a short warm-up and are blocked in combat. Other: /coords, /clearsel, /help.';
+        const base = 'Teleports: /spawn, /sethome [name], /home [name], /delhome <name>, /homes, /tpa <player>, /tpahere <player>, /tpaccept, /tpdeny, /back, /rtp (random spot within 2500 blocks). Kits: /kit list, /kit <name>. World: /worldborder, /charter. Teleports take a short warm-up and are blocked in combat. Other: /coords, /clearsel, /help.' + (this.haven ? ' Land: /claim [radius], /claim info, /unclaim [all], /trust <player>, /untrust <player>, /claims.' : '') + (this.breach ? ' Breach: Right Shift opens the ClickGUI, dot commands like .t <module> and .help run in your client.' : '');
         if (!allowed) return base;
         return `${base} Admin and creative: /time set day|noon|night|midnight|<n>, /time cycle on|off, /weather clear|rain|thunder, /give <item> [n], /enchant <enchantment> [level], /unenchant [enchantment|all], /enchantmax, /kit maxdiamond|maxnetherite, /lootdrop, /repair, /heal, /tp <x> <y> <z> [overworld|nether] (~ for relative), ${this.gen.earth ? '/tpll <latitude> <longitude>, ' : ''}/setspawn, ${p.op ? '/worldborder set <width>|off, ' : ''}/summon <creature> [n], /kill, /pos1, /pos2, /fill <block> [hollow|outline], /replace <from> <to>, /seed, /locate <${Object.keys(LOCATE_NAMES).join('|')}>, /gamerule <rule> [value]${p.op ? ', /gamemode survival|creative, /troll <prank> <player>, /anticheat status|on|off|level|kick|log' : ''}${p.op && this.serverMode ? ', /countdown <time> [label], /resetworld <time> confirm (owner)' : ''}.`;
       }
@@ -8453,12 +8611,13 @@ export class WorldSim {
           showcoordinates: [() => String(this.settings.allowCoords !== false), (v) => { if (v !== 'true' && v !== 'false') return 'Use true or false.'; this.settings.allowCoords = v === 'true'; return null; }],
           daylength: [() => String(this.settings.dayLength ?? DEFAULT_DAY_LENGTH), (v) => { const n = Number(v); if (!Number.isFinite(n) || n < 0.25 || n > 10) return 'Use a multiplier from 0.25 to 10 (3 means daytime lasts three times as long as Java).'; this.settings.dayLength = Math.round(n * 100) / 100; return null; }],
           nightlength: [() => String(this.settings.nightLength ?? DEFAULT_NIGHT_LENGTH), (v) => { const n = Number(v); if (!Number.isFinite(n) || n < 0.25 || n > 10) return 'Use a multiplier from 0.25 to 10 (1 is the Java night length).'; this.settings.nightLength = Math.round(n * 100) / 100; return null; }],
+          claimlimit: [() => String(this.settings.claimLimit ?? CLAIM_LIMIT_DEFAULT), (v) => { const n = Math.floor(Number(v)); if (!Number.isFinite(n) || n < 0 || n > 10000) return 'Use a number of chunks from 0 to 10000.'; this.settings.claimLimit = n; return null; }],
           worntrails: [() => String(this.settings.wornTrails !== false), (v) => { if (v !== 'true' && v !== 'false') return 'Use true or false.'; this.settings.wornTrails = v === 'true'; return null; }],
           dodaylightcycle: [() => String(this.settings.dayCycle), (v) => { if (v !== 'true' && v !== 'false') return 'Use true or false.'; this.settings.dayCycle = v === 'true'; return null; }],
         };
         const name = (parts[1] ?? '').toLowerCase();
         const rule = rules[name];
-        if (!rule) return 'Rules: wornTrails, randomTickSpeed, doMobSpawning, simulationDistance, mobCap, doDaylightCycle, dayLength, nightLength, maxHomes, allowTpa, allowBlueprints, showMinimap, showCoordinates';
+        if (!rule) return 'Rules: claimLimit, wornTrails, randomTickSpeed, doMobSpawning, simulationDistance, mobCap, doDaylightCycle, dayLength, nightLength, maxHomes, allowTpa, allowBlueprints, showMinimap, showCoordinates';
         if (parts[2] === undefined) return `Gamerule ${parts[1]} is currently set to: ${rule[0]()}`;
         if (!allowed) return need();
         const err = rule[1](parts[2].toLowerCase());

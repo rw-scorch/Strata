@@ -35,6 +35,7 @@ const cnum = (cx: number, cz: number) => (cx + 32768) * 65536 + (cz + 32768);
 
 export interface FrameEnv {
   dark?: number;
+  fog?: boolean;
   time: number;
   rain: number;
   thunder: number;
@@ -51,6 +52,8 @@ export interface FrameEnv {
 }
 
 const ZERO = new THREE.Vector3(), UP_Y = new THREE.Vector3(0, 1, 0), UP_Z = new THREE.Vector3(0, 0, 1);
+
+const LANCE_POSE = [-0.06, -0.02, 0, -1.5, -0.55, 0];
 
 export class Renderer {
   readonly gl: THREE.WebGLRenderer;
@@ -77,7 +80,8 @@ export class Renderer {
   private frustum = new THREE.Frustum();
   private projView = new THREE.Matrix4();
   private box = new THREE.Box3();
-  private visKey = '';
+  private visKeyNow = new Float64Array(9);
+  private visKeyLast = new Float64Array(9).fill(NaN);
   private visDirty = true;
   private visStamp = new Uint32Array(0);
   private visDirs = new Uint8Array(0);
@@ -92,7 +96,7 @@ export class Renderer {
   refreshHand(): void { this.handItemId = -2; }
   private lodScene = new THREE.Scene();
   private lodCam = new THREE.PerspectiveCamera(70, 1, 2, 10000);
-  private lodWorld: { seed: number; arena: ArenaKind | null; climate?: number; studio?: boolean; realistic?: boolean; earth?: EarthSpec | null } | null = null;
+  private lodWorld: { seed: number; arena: ArenaKind | null; climate?: number; studio?: boolean; realistic?: boolean; earth?: EarthSpec | null; continuum?: boolean } | null = null;
   private lodOn = false;
   caveCulling = true;
   visibleSections = 0;
@@ -137,6 +141,9 @@ export class Renderer {
   private heatU = { value: 0 };
   handSwing = 0;
   handEat = 0;
+  lance = 0;
+  lanceShake = 0;
+  private lanceK = 0;
   handBob = 0;
   showHand = true;
   thirdPerson = false;
@@ -239,8 +246,8 @@ export class Renderer {
     this.resize();
   }
 
-  setLodWorld(seed: number, arena: ArenaKind | null, climate?: number, studio = false, realistic = false, earth: EarthSpec | null = null): void {
-    this.lodWorld = { seed, arena, climate, studio, realistic, earth };
+  setLodWorld(seed: number, arena: ArenaKind | null, climate?: number, studio = false, realistic = false, earth: EarthSpec | null = null, continuum = false): void {
+    this.lodWorld = { seed, arena, climate, studio, realistic, earth, continuum };
     this.configureLod();
   }
 
@@ -252,7 +259,7 @@ export class Renderer {
       return;
     }
     if (!this.lod) {
-      this.lod = new LodManager(this.lodWorld!.seed, this.lodWorld!.arena, this.atlas.lodColors(), this.uniforms, this.lodWorld!.climate, this.lodWorld!.studio, this.lodWorld!.realistic, this.lodWorld!.earth ?? null);
+      this.lod = new LodManager(this.lodWorld!.seed, this.lodWorld!.arena, this.atlas.lodColors(), this.uniforms, this.lodWorld!.climate, this.lodWorld!.studio, this.lodWorld!.realistic, this.lodWorld!.earth ?? null, !!this.lodWorld!.continuum);
       this.lodScene.add(this.lod.group);
     }
     this.lod.configure(Math.max(dist, (s!.renderDistance + 2)), LOD_SAMPLES[s!.lodQuality ?? 'medium'], LOD_SPLIT[s!.lodQuality ?? 'medium']);
@@ -343,7 +350,7 @@ export class Renderer {
 
   addSurface(cx: number, cz: number, blocks: BlockArray): void {
     if (this.lod) this.lod.addSurface(cx, cz, blocks);
-    else if (this.lodWorld && !this.lodWorld.arena) LodManager.record(LodManager.surfKey(this.lodWorld.seed, this.lodWorld.realistic, this.lodWorld.earth ?? null), cx, cz, blocks);
+    else if (this.lodWorld && !this.lodWorld.arena) LodManager.record(LodManager.surfKey(this.lodWorld.seed, this.lodWorld.realistic, this.lodWorld.earth ?? null, !!this.lodWorld.continuum), cx, cz, blocks);
   }
 
   resize(): void {
@@ -436,7 +443,9 @@ export class Renderer {
     }
   }
 
+  private rangesReset = false;
   private fullRanges(): void {
+    this.rangesReset = true;
     for (const c of this.chunks.values()) for (let i = 0; i < c.meshes.length; i++) {
       const m = c.meshes[i];
       m.visible = true;
@@ -448,22 +457,39 @@ export class Renderer {
   private borderT = 0;
   setBorder(width: number): void { this.borderWall.width = width; }
   origin = new THREE.Vector3();
+  fullbright = false;
   private absView = new THREE.Matrix4();
   private rebase(): void {
     const c = this.camera.position;
     this.origin.set(Math.round(c.x / 4096) * 4096, 0, Math.round(c.z / 4096) * 4096);
     if (this.camera.parent !== this.scene) this.scene.add(this.camera);
-    this.scene.position.copy(this.origin).negate();
-    this.lodScene.position.copy(this.scene.position);
-    this.scene.updateMatrixWorld(true);
+    this.scene.matrixAutoUpdate = false;
+    this.lodScene.matrixAutoUpdate = false;
+    if (this.scene.position.x !== -this.origin.x || this.scene.position.z !== -this.origin.z || !this.rebased) {
+      this.rebased = true;
+      this.scene.position.copy(this.origin).negate();
+      this.lodScene.position.copy(this.scene.position);
+      this.scene.updateMatrix();
+      this.lodScene.updateMatrix();
+    }
+    this.scene.updateMatrixWorld();
   }
+  private rebased = false;
 
   private cull(): void {
     const cam = this.camera;
     const p = cam.position;
-    const key = `${p.x.toFixed(1)},${p.y.toFixed(1)},${p.z.toFixed(1)},${cam.quaternion.x.toFixed(3)},${cam.quaternion.y.toFixed(3)},${cam.quaternion.z.toFixed(3)},${cam.quaternion.w.toFixed(3)},${cam.fov},${cam.aspect.toFixed(3)}`;
-    if (!this.visDirty && key === this.visKey) { for (const c of this.chunks.values()) this.applyMask(c, c.mask); return; }
-    this.visKey = key; this.visDirty = false;
+    const q = cam.quaternion, k = this.visKeyNow;
+    k[0] = Math.round(p.x * 10); k[1] = Math.round(p.y * 10); k[2] = Math.round(p.z * 10);
+    k[3] = Math.round(q.x * 1000); k[4] = Math.round(q.y * 1000); k[5] = Math.round(q.z * 1000); k[6] = Math.round(q.w * 1000);
+    k[7] = cam.fov; k[8] = Math.round(cam.aspect * 1000);
+    let same = !this.visDirty;
+    for (let i = 0; i < 9 && same; i++) if (k[i] !== this.visKeyLast[i]) same = false;
+    if (same) {
+      if (this.rangesReset) { this.rangesReset = false; for (const c of this.chunks.values()) this.applyMask(c, c.mask); }
+      return;
+    }
+    this.visKeyLast.set(k); this.visDirty = false; this.rangesReset = false;
     cam.updateMatrix();
     this.projView.multiplyMatrices(cam.projectionMatrix, this.absView.copy(cam.matrix).invert());
     this.frustum.setFromProjectionMatrix(this.projView);
@@ -664,6 +690,7 @@ export class Renderer {
     const swing = this.handSwing;
     const prog = swing > 0 ? 1 - swing : 0;
     this.hand.position.set(bob, bobY, 0);
+    this.hand.rotation.order = 'XYZ';
     this.hand.rotation.set(0, 0, 0);
     if (this.armVanilla && this.handItem) firstPersonArmMatrix(prog, this.handItem.matrix);
     else if (this.handItem && this.mainId >= 0) heldItemMatrix(this.entities.heldKind(this.mainId, mainBlock), false, prog, this.handEat > 0 ? this.handEat : 0, this.handItem.matrix);
@@ -671,6 +698,15 @@ export class Renderer {
       const s = Math.sin(swing * Math.PI);
       this.hand.position.set(-s * 0.18 + bob, -s * 0.12 + bobY, -s * 0.05);
       this.hand.rotation.set(-s * 0.9, -s * 0.25, s * 0.15);
+    }
+    this.lanceK += (this.lance - this.lanceK) * Math.min(1, dt * 9);
+    if (this.lanceK > 0.01 && this.mainId >= 0) {
+      const k = this.lanceK, t = performance.now() / 1000, j = this.lanceShake * k;
+      const L = (window as unknown as { __lance?: number[] }).__lance ?? LANCE_POSE;
+      this.hand.rotation.order = 'YXZ';
+      this.hand.rotation.set(L[3] * k + Math.sin(t * 23) * 0.03 * j, L[4] * k + Math.sin(t * 19) * 0.02 * j, L[5] * k);
+      const grip = this.tmpV.set(0.56, -0.52, -0.72), turned = this.tmpA.copy(grip).applyEuler(this.hand.rotation);
+      this.hand.position.set(bob + grip.x - turned.x + L[0] * k, bobY + grip.y - turned.y + L[1] * k, grip.z - turned.z + L[2] * k);
     }
     if (this.handSwing > 0) this.handSwing = Math.max(0, this.handSwing - dt * 3.6);
     const mats = (this.handItem as THREE.Object3D & { mats?: THREE.ShaderMaterial[] } | null)?.mats;
@@ -766,9 +802,11 @@ export class Renderer {
       u.uFogFar.value = fogFar;
     }
     if (env.nether && !env.inLava) { const far = env.end ? fogFar : Math.min(fogFar, 112); const nf = env.netherFog ?? [0.2, 0.03, 0.03]; u.uFogColor.value.setRGB(nf[0], nf[1], nf[2]); u.uFogNear.value = far * (env.end ? 0.45 : 0.12); u.uFogFar.value = far; }
-    u.uAmbient.value = env.end ? 0.42 : env.nether ? 0.34 : 0;
+    u.uAmbient.value = Math.max(env.end ? 0.42 : env.nether ? 0.34 : 0, this.fullbright ? 0.95 : 0);
     this.endSkyUpdate(!!env.end && !env.underwater && !env.inLava);
-    const atmoActive = !env.nether && !env.underwater && !env.inLava;
+    const clearAir = env.fog === false && !env.underwater && !env.inLava;
+    if (clearAir) { u.uFogNear.value = 1e7; u.uFogFar.value = 1e7 + 1; }
+    const atmoActive = !env.nether && !env.underwater && !env.inLava && !clearAir;
     this.atmo.apply(u, st, env.rain, atmoActive);
     u.uAtmoOn.value = this.post ? 0 : 1;
     this.heatU.value = atmoActive ? this.atmo.heat * Math.max(0, Math.min(1, st.sunDir.y * 2.2 - 0.7)) * (1 - env.rain) * (1 - (env.cave ?? 0)) : 0;

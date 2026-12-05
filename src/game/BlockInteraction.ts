@@ -44,11 +44,13 @@ export class BlockInteraction {
   onDigParticles: ((x: number, y: number, z: number, v: number) => void) | null = null;
   onEatTick: (() => void) | null = null;
   pvpCheck: (() => boolean) | null = null;
+  reachBonus = 0;
+  onAttack: ((id: string) => void) | null = null;
 
   update(dt: number, input: InputState, session: GameSession, world: ChunkManager, renderer: Renderer, player: LocalPlayer, blocked: boolean): void {
     const me = session.me;
     const creative = me.mode === 'creative';
-    const reach = creative ? REACH_CREATIVE : REACH_SURVIVAL;
+    const reach = (creative ? REACH_CREATIVE : REACH_SURVIVAL) + Math.min(1.5, this.reachBonus);
     if (this.useCd > 0) this.useCd -= dt;
     if (this.breakCd > 0) this.breakCd -= dt;
     if (!input.breaking) this.creativeStreak = 0;
@@ -71,7 +73,7 @@ export class BlockInteraction {
     const spear = spearIndex(held?.id ?? 0) >= 0;
     if ((held?.id ?? 0) !== this.seenId) { this.seenId = held?.id ?? 0; this.strengthT = performance.now(); }
     const jabReady = !spear || attackCharge(performance.now() - Math.max(this.lastSwing, this.strengthT), attackStats(held).speed) >= 1;
-    const entReach = attackRange(attackStats(held), creative);
+    const entReach = attackRange(attackStats(held), creative) + this.reachBonus;
     let ent = blocked || me.dead ? null : renderer.entities.pick(origin.x, origin.y, origin.z, dir.x, dir.y, dir.z, entReach, (v) => v.kind === 'mob' || v.kind === 'cart' || v.kind === 'boat' || v.kind === 'frame' || (v.kind === 'fireball' && !(v.flags & 1)) || (v.kind === 'player' && v.id !== 'me' && !(v.flags & (1 << 14))));
     if (ent && spear && ent.dist < SPEAR_MIN) ent = null;
     const entityFirst = ent && (!hit || ent.dist < hit.dist);
@@ -95,6 +97,7 @@ export class BlockInteraction {
       const v = this.entityTarget;
       if (v.kind === 'mob' || v.kind === 'cart' || v.kind === 'boat' || v.kind === 'frame' || v.kind === 'fireball') session.attack(v.id);
       else if (this.pvpCheck?.() && !(v.extra & 256)) session.attackPlayer(v.id.replace(/^p:/, ''));
+      if (v.kind === 'mob' || v.kind === 'player') this.onAttack?.(v.id);
       this.attackCd = 0.05;
       this.lastSwing = performance.now();
       this.onSwing?.();

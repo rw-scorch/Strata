@@ -12,11 +12,11 @@ export interface BuildCtx {
   crop: (k: number) => number;
 }
 
-const mb = (id: number, meta = 0) => makeBlock(id, meta);
+export const mb = (id: number, meta = 0) => makeBlock(id, meta);
 const AIR = 0;
 const mi = (id: number) => Math.max(0, SHAPE_MATS.findIndex((m) => m.id === id));
-const slab = (id: number, top = false) => shapeBlock(mi(id), false, top ? SLAB_TOP : 0);
-const stair = (id: number, face: number, up = false) => shapeBlock(mi(id), true, ((face & 3) << 5) | (up ? STAIRS_UP : 0));
+export const slab = (id: number, top = false) => shapeBlock(mi(id), false, top ? SLAB_TOP : 0);
+export const stair = (id: number, face: number, up = false) => shapeBlock(mi(id), true, ((face & 3) << 5) | (up ? STAIRS_UP : 0));
 const pane = (c: DyeColor) => mb(STAINED_PANE_BASE + COLORS.indexOf(c));
 
 export const WOODS = [
@@ -66,7 +66,7 @@ export class Plot {
 
 export interface Room { i0: number; v0: number; i1: number; v1: number; k: number; h: number }
 
-class Spots {
+export class Spots {
   private used = new Set<string>();
   constructor(readonly r: Room, keep: [number, number][] = []) { for (const [i, v] of keep) this.used.add(`${i},${v}`); }
   free(i: number, v: number): boolean { const r = this.r; return i >= r.i0 && i <= r.i1 && v >= r.v0 && v <= r.v1 && !this.used.has(`${i},${v}`); }
@@ -91,18 +91,18 @@ class Spots {
 const RUGS: DyeColor[] = ['red', 'blue', 'green', 'gray', 'brown', 'cyan', 'light_gray', 'purple', 'orange', 'black', 'white', 'yellow'];
 const BEDS: DyeColor[] = ['red', 'blue', 'green', 'light_blue', 'yellow', 'purple', 'pink', 'orange', 'cyan', 'lime', 'magenta', 'gray'];
 
-function rug(p: Plot, r: Room, rng: Rng, sp: Spots): void {
+export function rug(p: Plot, r: Room, rng: Rng, sp: Spots): void {
   if (r.i1 - r.i0 < 3 || r.v1 - r.v0 < 3) return;
   const c = carpetId(RUGS[rng.int(RUGS.length)]);
   for (let v = r.v0 + 1; v <= r.v1 - 1; v++) for (let i = r.i0 + 1; i <= r.i1 - 1; i++) if (sp.free(i, v) && p.get(i, v, r.k + 1) === 0) p.set(i, v, r.k + 1, mb(c));
 }
 
-function plant(p: Plot, i: number, v: number, k: number): void {
+export function plant(p: Plot, i: number, v: number, k: number): void {
   p.set(i, v, k, mb(CB.MOSS_BLOCK));
   p.set(i, v, k + 1, mb((i + v) & 1 ? CB.FLOWERING_AZALEA : CB.AZALEA));
 }
 
-function hangLight(p: Plot, r: Room, rng: Rng): void {
+export function hangLight(p: Plot, r: Room, rng: Rng): void {
   const i = (r.i0 + r.i1) >> 1, v = (r.v0 + r.v1) >> 1;
   if (rng.chance(0.6)) p.set(i, v, r.k + r.h, mb(B.LANTERN, LANTERN_HANGING));
 }
@@ -126,7 +126,9 @@ function bedroom(p: Plot, r: Room, rng: Rng, wood: number): void {
   rug(p, r, rng, sp);
 }
 
-function living(p: Plot, r: Room, rng: Rng, wood: number): void {
+export type Fit = 'modern' | 'classic';
+
+function living(p: Plot, r: Room, rng: Rng, wood: number, fit: Fit = 'modern'): void {
   const sp = new Spots(r);
   const W = WOODS[wood];
   const sofaMat = [B.OAK_PLANKS, B.SPRUCE_PLANKS, B.BIRCH_PLANKS][rng.int(3)];
@@ -138,7 +140,7 @@ function living(p: Plot, r: Room, rng: Rng, wood: number): void {
     const ti = s.i + s.di * 2 + ai * Math.floor(len / 2), tv = s.v + s.dv * 2 + av * Math.floor(len / 2);
     if (sp.free(ti, tv)) { sp.take(ti, tv); p.set(ti, tv, r.k + 1, slab(W.plank, true)); }
     const fi = s.i + s.di * 4 + ai * Math.floor(len / 2), fv = s.v + s.dv * 4 + av * Math.floor(len / 2);
-    if (sp.free(fi, fv) && (fi === r.i0 || fi === r.i1 || fv === r.v0 || fv === r.v1)) { sp.take(fi, fv); p.set(fi, fv, r.k + 1, mb(B.BARREL, p.face(s.di, s.dv))); p.set(fi, fv, r.k + 2, mb(concreteId('black'))); }
+    if (sp.free(fi, fv) && (fi === r.i0 || fi === r.i1 || fv === r.v0 || fv === r.v1)) { sp.take(fi, fv); p.set(fi, fv, r.k + 1, mb(B.BARREL, p.face(s.di, s.dv))); p.set(fi, fv, r.k + 2, fit === 'modern' ? mb(concreteId('black')) : mb(B.LANTERN)); }
   }
   for (let n = 0; n < 1 + rng.int(2); n++) { const b = sp.wall(rng); if (b) { p.set(b.i, b.v, r.k + 1, mb(B.BOOKSHELF)); if (rng.chance(0.6)) p.set(b.i, b.v, r.k + 2, mb(B.BOOKSHELF)); } }
   const pl = sp.wall(rng); if (pl) plant(p, pl.i, pl.v, r.k + 1);
@@ -146,9 +148,9 @@ function living(p: Plot, r: Room, rng: Rng, wood: number): void {
   hangLight(p, r, rng);
 }
 
-function kitchen(p: Plot, r: Room, rng: Rng, wood: number): void {
+function kitchen(p: Plot, r: Room, rng: Rng, wood: number, fit: Fit = 'modern'): void {
   const sp = new Spots(r);
-  const top = [NB.SMOOTH_QUARTZ, B.SMOOTH_STONE, B.SPRUCE_PLANKS, B.OAK_PLANKS][rng.int(4)];
+  const top = (fit === 'modern' ? [NB.SMOOTH_QUARTZ, B.SMOOTH_STONE, B.SPRUCE_PLANKS, B.OAK_PLANKS] : [B.SPRUCE_PLANKS, B.SMOOTH_STONE, B.BIRCH_PLANKS, B.OAK_PLANKS])[rng.int(4)];
   const len = Math.min(5, Math.max(3, r.i1 - r.i0));
   const s = sp.wall(rng, len) ?? sp.wall(rng, 3);
   if (s) {
@@ -158,7 +160,7 @@ function kitchen(p: Plot, r: Room, rng: Rng, wood: number): void {
     for (let t = 0; t < n; t++) { if (!sp.free(s.i + ai * t, s.v + av * t) && t > 2) break; p.set(s.i + ai * t, s.v + av * t, r.k + 1, items[t] ?? slab(top, true)); }
   }
   const f = sp.wall(rng);
-  if (f) { p.set(f.i, f.v, r.k + 1, mb(B.IRON_BLOCK)); p.set(f.i, f.v, r.k + 2, mb(B.IRON_BLOCK)); }
+  if (f) { const box = fit === 'modern' ? mb(B.IRON_BLOCK) : mb(B.BARREL, p.face(f.di, f.dv)); p.set(f.i, f.v, r.k + 1, box); p.set(f.i, f.v, r.k + 2, box); }
   const ci = (r.i0 + r.i1) >> 1, cv = (r.v0 + r.v1) >> 1;
   if (r.i1 - r.i0 >= 4 && r.v1 - r.v0 >= 3 && sp.free(ci, cv)) {
     sp.take(ci, cv);
@@ -169,19 +171,19 @@ function kitchen(p: Plot, r: Room, rng: Rng, wood: number): void {
   hangLight(p, r, rng);
 }
 
-function bathroom(p: Plot, r: Room, rng: Rng): void {
+function bathroom(p: Plot, r: Room, rng: Rng, fit: Fit = 'modern'): void {
   const sp = new Spots(r);
-  for (let v = r.v0; v <= r.v1; v++) for (let i = r.i0; i <= r.i1; i++) p.set(i, v, r.k, mb(rng.chance(0.5) ? concreteId('white') : NB.SMOOTH_QUARTZ));
+  for (let v = r.v0; v <= r.v1; v++) for (let i = r.i0; i <= r.i1; i++) { const c = rng.chance(0.5); p.set(i, v, r.k, mb(fit === 'modern' ? (c ? concreteId('white') : NB.SMOOTH_QUARTZ) : (c ? B.STONE_BRICKS : B.SMOOTH_STONE))); }
   const t = sp.wall(rng, 2); if (t) { const ai = t.dv !== 0 ? 1 : 0, av = t.di !== 0 ? 1 : 0; p.set(t.i, t.v, r.k + 1, mb(B.CAULDRON)); p.set(t.i + ai, t.v + av, r.k + 1, mb(B.CAULDRON)); }
-  const s = sp.wall(rng); if (s) { p.set(s.i, s.v, r.k + 1, mb(B.CAULDRON)); p.set(s.i, s.v, r.k + 2, mb(GLASS_PANE)); }
+  const s = sp.wall(rng); if (s) { p.set(s.i, s.v, r.k + 1, mb(B.CAULDRON)); if (fit === 'modern') p.set(s.i, s.v, r.k + 2, mb(GLASS_PANE)); }
 }
 
-export function home(p: Plot, r: Room, rng: Rng, mode: 'ground' | 'upper' | 'flat'): void {
+export function home(p: Plot, r: Room, rng: Rng, mode: 'ground' | 'upper' | 'flat', fit: Fit = 'modern'): void {
   const wood = rng.int(WOODS.length);
   const wide = r.i1 - r.i0 >= r.v1 - r.v0;
   const span = wide ? r.i1 - r.i0 : r.v1 - r.v0;
-  const wallMat = mb([concreteId('white'), B.BIRCH_PLANKS, concreteId('light_gray'), B.OAK_PLANKS][rng.int(4)]);
-  if (span < 5) { (mode === 'upper' ? bedroom : mode === 'ground' ? living : bedroom)(p, r, rng, wood); return; }
+  const wallMat = mb((fit === 'modern' ? [concreteId('white'), B.BIRCH_PLANKS, concreteId('light_gray'), B.OAK_PLANKS] : [terracottaId('white'), B.BIRCH_PLANKS, B.SPRUCE_PLANKS, B.OAK_PLANKS])[rng.int(4)]);
+  if (span < 5) { if (mode === 'ground') living(p, r, rng, wood, fit); else bedroom(p, r, rng, wood); return; }
   const cut = (wide ? r.i0 : r.v0) + 2 + rng.int(Math.max(1, span - 4));
   const a: Room = wide ? { ...r, i1: cut - 1 } : { ...r, v1: cut - 1 };
   const b: Room = wide ? { ...r, i0: cut + 1 } : { ...r, v0: cut + 1 };
@@ -190,8 +192,10 @@ export function home(p: Plot, r: Room, rng: Rng, mode: 'ground' | 'upper' | 'fla
     const [i, v] = wide ? [cut, t] : [t, cut];
     p.set(i, v, r.k + k, t === doorAt && k <= 2 ? AIR : wallMat);
   }
+  const liv = (pp: Plot, rr: Room, rg: Rng, wd: number) => living(pp, rr, rg, wd, fit);
+  const kit = (pp: Plot, rr: Room, rg: Rng, wd: number) => kitchen(pp, rr, rg, wd, fit);
   const roles: ((p: Plot, r: Room, rng: Rng, wood: number) => void)[] =
-    mode === 'ground' ? [living, kitchen] : mode === 'upper' ? [bedroom, (pp, rr, rg) => (rr.i1 - rr.i0 <= 3 || rr.v1 - rr.v0 <= 3 ? bathroom(pp, rr, rg) : bedroom(pp, rr, rg, wood))] : [rng.chance(0.5) ? living : kitchen, bedroom];
+    mode === 'ground' ? [liv, kit] : mode === 'upper' ? [bedroom, (pp, rr, rg) => (rr.i1 - rr.i0 <= 3 || rr.v1 - rr.v0 <= 3 ? bathroom(pp, rr, rg, fit) : bedroom(pp, rr, rg, wood))] : [rng.chance(0.5) ? liv : kit, bedroom];
   if (rng.chance(0.5)) roles.reverse();
   roles[0](p, a, rng, wood);
   roles[1](p, b, rng, wood);
@@ -281,7 +285,7 @@ export function classroom(p: Plot, r: Room, rng: Rng): void {
   const pl = sp.wall(rng); if (pl) plant(p, pl.i, pl.v, r.k + 1);
 }
 
-function shell(p: Plot, i0: number, v0: number, i1: number, v1: number, k0: number, h: number, wall: (i: number, v: number, k: number) => number, floor: number): void {
+export function shell(p: Plot, i0: number, v0: number, i1: number, v1: number, k0: number, h: number, wall: (i: number, v: number, k: number) => number, floor: number): void {
   for (let v = v0; v <= v1; v++) for (let i = i0; i <= i1; i++) {
     p.set(i, v, k0, floor);
     const edge = i === i0 || i === i1 || v === v0 || v === v1;
@@ -289,12 +293,12 @@ function shell(p: Plot, i0: number, v0: number, i1: number, v1: number, k0: numb
   }
 }
 
-function ladder(p: Plot, i: number, v: number, k0: number, k1: number, di: number, dv: number): void {
+export function ladder(p: Plot, i: number, v: number, k0: number, k1: number, di: number, dv: number): void {
   const f = p.face(di, dv);
   for (let k = k0; k <= k1; k++) p.set(i, v, k, mb(B.LADDER, f));
 }
 
-function gable(p: Plot, i0: number, v0: number, i1: number, v1: number, k0: number, roof: number, wall: number): void {
+export function gable(p: Plot, i0: number, v0: number, i1: number, v1: number, k0: number, roof: number, wall: number): void {
   const depth = v1 - v0 + 1;
   for (let t = 0; t * 2 < depth + 1; t++) {
     const k = k0 + t, va = v0 - 1 + t, vb = v1 + 1 - t;
@@ -470,7 +474,7 @@ export function buildTower(p: Plot, rng: Rng, pal: TownPal, storeys: number): vo
   }
 }
 
-export function buildFarmhouse(p: Plot, rng: Rng): void {
+export function buildFarmhouse(p: Plot, rng: Rng, fit: Fit = 'modern'): void {
   const L = p.lot, w = L.w, d = L.d, H = 4;
   const wood = WOODS[rng.int(WOODS.length)];
   for (let s = 0; s < 2; s++) {
@@ -487,8 +491,8 @@ export function buildFarmhouse(p: Plot, rng: Rng): void {
   gable(p, 0, 0, w - 1, d - 1, 2 * H, [B.SPRUCE_PLANKS, B.COBBLESTONE, B.BRICKS][rng.int(3)], mb(wood.plank));
   for (let i = 0; i < w; i++) { p.set(i, -1, 0, mb(wood.plank)); if (i === 0 || i === w - 1 || i % 3 === 0) { p.set(i, -1, 1, mb(FENCE_BASE)); p.set(i, -1, 2, mb(FENCE_BASE)); } p.set(i, -1, 3, slab(wood.plank)); }
   p.set(w >> 1, -1, 1, AIR); p.set(w >> 1, -1, 2, AIR);
-  home(p, { i0: 1, v0: 1, i1: w - 2, v1: d - 2, k: 0, h: H - 1 }, rng, 'ground');
-  home(p, { i0: 1, v0: 1, i1: w - 2, v1: d - 2, k: H, h: H - 1 }, rng, 'upper');
+  home(p, { i0: 1, v0: 1, i1: w - 2, v1: d - 2, k: 0, h: H - 1 }, rng, 'ground', fit);
+  home(p, { i0: 1, v0: 1, i1: w - 2, v1: d - 2, k: H, h: H - 1 }, rng, 'upper', fit);
   p.set(w - 2, d - 2, 1, mb(B.LADDER, p.face(0, 1)));
 }
 

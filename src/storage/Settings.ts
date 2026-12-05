@@ -30,6 +30,8 @@ export interface Settings {
   dynamicLights: boolean;
   fallingLeaves: boolean;
   connectedGlass: boolean;
+  bushyLeaves: boolean;
+  fog: boolean;
   betterGrass: 'off' | 'fast' | 'fancy';
   soundPhysics: boolean;
   mouseTweaks: boolean;
@@ -149,7 +151,7 @@ function defaults(): Settings {
   const preset: GraphicsPreset = lowEnd ? 'low' : touch ? 'medium' : 'high';
   return {
     packNames: true,
-    preset, renderDistance: 6, lodDistance: 32, lodQuality: 'medium', caveCulling: true, idleFps: true, voiceEnabled: false, foodStats: true, sidebar: true, lookInfo: true, dynamicLights: true, fallingLeaves: true, connectedGlass: true, betterGrass: 'off', cloudStyle: 'realistic', soundPhysics: true, mouseTweaks: true, voiceMode: 'ptt', voiceVolume: 1, micGain: 1, voiceThreshold: 0.03, resolutionScale: 1, adaptiveResolution: true, shadows: false, particles: 'high', smoothLighting: true, clouds: true,
+    preset, renderDistance: 6, lodDistance: 32, lodQuality: 'medium', caveCulling: true, idleFps: true, voiceEnabled: false, foodStats: true, sidebar: true, lookInfo: true, dynamicLights: true, fallingLeaves: true, connectedGlass: true, bushyLeaves: false, fog: true, betterGrass: 'off', cloudStyle: 'realistic', soundPhysics: true, mouseTweaks: true, voiceMode: 'ptt', voiceVolume: 1, micGain: 1, voiceThreshold: 0.03, resolutionScale: 1, adaptiveResolution: true, shadows: false, particles: 'high', smoothLighting: true, clouds: true,
     fov: 72, showFps: false, sensitivity: 1, touchSensitivity: 1, joystickSize: 1, buttonSize: 1, leftHanded: false, invertY: false,
     controlScheme: 'auto', labs: false, guiScale: 0, touchLayout: 'full', buttonOpacity: 0.85, fireOverlay: 'low', chatTimestamps: false, showCoords: true, showMinimap: true, menuBlur: 5, advancedTooltips: false, autoJump: touch, toggleCrouch: false, tapToInteract: true, buttonLayout: {}, master: 0.8, music: 0.5, effects: 0.8, ambient: 0.6, muted: false,
     difficulty: 'normal', viewBobbing: true, flightStyle: 'roll', contrails: true, speedFov: 0.6, reconnect: true, region: 'auto', activePacks: [],

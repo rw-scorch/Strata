@@ -171,7 +171,7 @@ export class RemoteSession implements GameSession {
     this.room = w.room;
     if (first) {
       this.sim = new WorldSim({
-        seed: w.room.seed, store: this.chunks!, gen: new WorldGenerator(w.room.seed, w.room.arena ?? null, { secret: null, climate: w.room.climate, ...(w.room.realistic ? { realistic: true } : {}), ...(this.earth ? { earth: this.earth } : {}), ...(w.room.era ? { era: w.room.era } : {}) }), difficulty: w.room.difficulty, emit: (e) => {
+        seed: w.room.seed, store: this.chunks!, gen: new WorldGenerator(w.room.seed, w.room.arena ?? null, { secret: null, climate: w.room.climate, ...(w.room.realistic ? { realistic: true } : {}), ...(w.room.continuum ? { continuum: true } : {}), ...(this.earth ? { earth: this.earth } : {}), ...(w.room.era ? { era: w.room.era } : {}), ...(w.room.heritage ? { heritage: true } : {}) }), difficulty: w.room.difficulty, emit: (e) => {
           if (e.e === 'sound' && e.src && e.src === this.me?.id) this.ev?.sound(e.s, e.x, e.y, e.z, e.vol, e.pitch);
           else if (e.e === 'particles' && e.src && e.src === this.me?.id) this.ev?.fx(e.k, e.x, e.y, e.z, e.d);
         },

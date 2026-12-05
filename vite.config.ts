@@ -19,7 +19,7 @@ function serviceWorker(): Plugin {
     apply: 'build',
     closeBundle() {
       const dist = 'dist';
-      const files = walk(dist).map((p) => '/' + relative(dist, p).split('\\').join('/')).filter((p) => p !== '/sw.js' && !p.endsWith('.map') && p !== '/_headers' && !p.startsWith('/earth/'));
+      const files = walk(dist).map((p) => '/' + relative(dist, p).split('\\').join('/')).filter((p) => p !== '/sw.js' && !p.endsWith('.map') && p !== '/_headers' && !p.startsWith('/earth/') && !p.startsWith('/assets/emscripten-module-'));
       const hash = createHash('sha256');
       for (const f of files) hash.update(f).update(readFileSync(join(dist, f)));
       const version = hash.digest('hex').slice(0, 12);

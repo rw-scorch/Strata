@@ -17,7 +17,19 @@ export const SPEAR_STATS = [
   { dmg: 1, cd: 19, mult: 0.7, delay: 0.7, s1: 3.5, s2: 5, s3: 5.25, dismount: 13 },
   { dmg: 4, cd: 21, mult: 1.075, delay: 0.5, s1: 3, s2: 3.5, s3: 3.5, dismount: 10 },
   { dmg: 2, cd: 17, mult: 0.82, delay: 0.65, s1: 4, s2: 4.25, s3: 4.25, dismount: 12 },
+  { dmg: 5, cd: 23, mult: 1.2, delay: 0.4, s1: 2.5, s2: 3, s3: 3.25, dismount: 9 },
 ];
+export function lanceStage(si: number, age: number): { stage: number; lower: number; shake: number } {
+  const t = SPEAR_STATS[si];
+  if (!t) return { stage: 0, lower: 0, shake: 0 };
+  if (age < t.delay) return { stage: 0, lower: 0.35 + 0.65 * (age / t.delay), shake: 0 };
+  const a = age - t.delay;
+  if (a < t.s1) return { stage: 1, lower: 1, shake: 0 };
+  if (a < t.s1 + t.s2) return { stage: 2, lower: 1, shake: Math.min(1, (a - t.s1) / 0.6) };
+  if (a < t.s1 + t.s2 + t.s3) return { stage: 3, lower: 0.75, shake: 1 };
+  return { stage: 4, lower: 0, shake: 0 };
+}
+export function spearSlot(id: number): number { return id >= 382 && id < 388 ? id - 382 : id === 1000 ? 6 : -1; }
 export const SPEAR_MIN = 2, SPEAR_MAX = 4.5, SPEAR_MARGIN = 0.125;
 export const CHARGE_HURT_SPEED = 4.6, CHARGE_KNOCK_SPEED = 5.1;
 export const ENTITY_REACH = 3, CREATIVE_BONUS = 2;
@@ -39,7 +51,7 @@ export function attackStats(stack: ItemStack | null): AttackStats {
     }
   }
   if (id === 381) return { damage: 6, speed: 0.6, sword: false, axe: false, mace: true, wear: 1 };
-  if (id >= 382 && id < 382 + SPEAR_STATS.length) { const t = SPEAR_STATS[id - 382]; return { damage: t.dmg, speed: 20 / t.cd, sword: false, axe: false, spear: true, reach: SPEAR_MAX - ENTITY_REACH, wear: 1 }; }
+  if (spearSlot(id) >= 0) { const t = SPEAR_STATS[spearSlot(id)]; return { damage: t.dmg, speed: 20 / t.cd, sword: false, axe: false, spear: true, reach: SPEAR_MAX - ENTITY_REACH, wear: 1 }; }
   return { damage: 1, speed: 4, sword: false, axe: false, wear: 0 };
 }
 

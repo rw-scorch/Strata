@@ -1,4 +1,4 @@
-import { B, CB, PB, makeBlock, sp, bid, X, XV, AXIS_X, AXIS_Z, SPECIES } from '../blocks';
+import { B, CB, PB, makeBlock, sp, bid, X, XV, AXIS_X, AXIS_Z, SPECIES, isSolid } from '../blocks';
 import { CHUNK_SIZE, SEA_LEVEL } from '../constants';
 import { hash2 } from '../rng';
 import type { Column } from './WorldGenerator';
@@ -15,6 +15,7 @@ export interface NatureCtx {
   noise: (x: number, z: number) => number;
   trees: { lx: number; lz: number; big: boolean }[];
   blocked: (wx: number, wz: number) => boolean;
+  settled?: boolean;
 }
 
 const COARSE = sp(B.DIRT, SPECIES.ACACIA), PODZOL = sp(B.DIRT, 2);
@@ -181,7 +182,11 @@ function rocks(n: NatureCtx): void {
       const v = mats[(hh >>> (14 + ((dx * 3 + dz * 5 + dy * 7) & 7))) & 3];
       set(lx + dx, y0 + dy, lz + dz, v);
     }
-    if (FOREST.has(b) && get(lx, y0 + r + 1, lz) === 0) set(lx, y0 + r + 1, lz, makeBlock(CB.MOSS_CARPET));
+    if (!FOREST.has(b)) continue;
+    if (!n.settled) { if (get(lx, y0 + r + 1, lz) === 0) set(lx, y0 + r + 1, lz, makeBlock(CB.MOSS_CARPET)); continue; }
+    let ty = y0 + r;
+    while (ty > y0 && !isSolid(get(lx, ty, lz))) ty--;
+    if (isSolid(get(lx, ty, lz)) && get(lx, ty + 1, lz) === 0) set(lx, ty + 1, lz, makeBlock(CB.MOSS_CARPET));
   }
 }
 

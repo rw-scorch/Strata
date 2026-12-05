@@ -3,7 +3,7 @@ import { WorldSim, WorldStore, newPlayer, MF } from '../src/core/sim/WorldSim';
 import { WorldGenerator } from '../src/core/worldgen/WorldGenerator';
 import { ChunkData } from '../src/core/chunk';
 import { B, makeBlock } from '../src/core/blocks';
-import { I, toolId, getItem, setPackNames, usePackNames, ITEMS } from '../src/core/items';
+import { I, toolId, getItem, setPackNames, usePackNames, ITEMS, SPEAR_MATS } from '../src/core/items';
 import { RECIPES } from '../src/core/crafting';
 import { attackStats, maceBonus, arrowDamage, chargeDamage, SPEAR_STATS } from '../src/core/sim/combat';
 import { readLangNames } from '../src/resources/ResourcePackImporter';
@@ -251,7 +251,7 @@ describe('spears in play', () => {
   });
 
   it('spear stats table is complete', () => {
-    expect(SPEAR_STATS.length).toBe(6);
+    expect(SPEAR_STATS.length).toBe(SPEAR_MATS.length);
   });
 });
 

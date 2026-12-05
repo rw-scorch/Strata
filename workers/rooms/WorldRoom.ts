@@ -1,6 +1,7 @@
 import { EarthData } from '../../src/core/earth/EarthData';
 import { validSpec } from '../../src/core/earth/projection';
 import { validEra } from '../../src/core/worldgen/era';
+import { validCharter } from '../../src/core/charter';
 import { BORDER_MIN, BORDER_MAX, fitBorder } from '../../src/core/dimension';
 import { serverLoaders } from './earth';
 import { SHARD_EVERY_MS } from '../../src/core/special';
@@ -11,7 +12,7 @@ import { decodeBlueprint, BP_PART, BP_MAX_PARTS } from '../../src/core/blueprint
 import { cleanKey, keyHint } from '../adminKey';
 import { DurableObject } from 'cloudflare:workers';
 import { parseBanSpan } from '../../src/core/bans';
-import { CHUNK_SIZE, PROTOCOL_VERSION, GAME_VERSION, MIN_PROTOCOL_VERSION, DEFAULT_MAX_PLAYERS, MAX_PLAYERS_LIMIT, DIFFICULTIES, Difficulty, GameMode, SAVE_VERSION } from '../../src/core/constants';
+import { CHUNK_SIZE, PROTOCOL_VERSION, GAME_VERSION, MIN_PROTOCOL_VERSION, CONTINUUM_PROTOCOL, HERITAGE_PROTOCOL, DEFAULT_MAX_PLAYERS, MAX_PLAYERS_LIMIT, DIFFICULTIES, Difficulty, GameMode, SAVE_VERSION } from '../../src/core/constants';
 import { ChunkData, chunkKey, encodeRLE, decodeRLE, u16ToBase64 } from '../../src/core/chunk';
 import { WorldGenerator, type GeneratedChunk } from '../../src/core/worldgen/WorldGenerator';
 import { GenRegistry, GEN_LEVEL, LEGACY_LEVEL } from '../../src/core/worldgen/genLevel';
@@ -238,7 +239,7 @@ export class WorldRoom extends DurableObject<Env> {
     const m = this.meta!;
     return {
       code: m.code, name: m.name, ownerId: m.ownerId, ownerName: m.ownerName, mode: m.mode, difficulty: m.difficulty,
-      maxPlayers: m.maxPlayers, seed: m.seed, createdAt: m.createdAt, version: PROTOCOL_VERSION, pack: m.pack, settings: m.settings, region: m.region, arena: m.arena ?? null, climate: m.climate, ...(m.realistic ? { realistic: true } : {}), ...(m.earth ? { earth: m.earth } : {}), ...(m.era ? { era: m.era } : {}),
+      maxPlayers: m.maxPlayers, seed: m.seed, createdAt: m.createdAt, version: PROTOCOL_VERSION, pack: m.pack, settings: m.settings, region: m.region, arena: m.arena ?? null, climate: m.climate, ...(m.realistic ? { realistic: true } : {}), ...(m.earth ? { earth: m.earth } : {}), ...(m.era ? { era: m.era } : {}), ...(m.rules?.charter && m.rules.charter !== 'frontier' ? { charter: m.rules.charter } : {}), ...(m.continuum ? { continuum: true } : {}), ...(m.heritage ? { heritage: true } : {}),
     };
   }
 
@@ -246,7 +247,7 @@ export class WorldRoom extends DurableObject<Env> {
     if (this.sim) return this.sim;
     const m = this.loadMeta()!;
     if (m.arena) { this.sql.exec('DELETE FROM chunks'); this.cache.clear(); }
-    this.gen = new WorldGenerator(m.seed, m.arena ?? null, { secret: this.oreSeed(), climate: m.climate, ...(m.realistic ? { realistic: true } : {}), ...(this.earthData ? { earth: this.earthData } : {}), ...(m.era ? { era: m.era } : {}) });
+    this.gen = new WorldGenerator(m.seed, m.arena ?? null, { secret: this.oreSeed(), climate: m.climate, ...(m.realistic ? { realistic: true } : {}), ...(m.continuum ? { continuum: true } : {}), ...(this.earthData ? { earth: this.earthData } : {}), ...(m.era ? { era: m.era } : {}), ...(m.heritage ? { heritage: true } : {}) });
     this.levels = this.loadLevels(m);
     const store: WorldStore = {
       getBlock: (x, y, z) => {
@@ -308,6 +309,7 @@ export class WorldRoom extends DurableObject<Env> {
       this.sim.reindexSigns();
       this.loadPersistentMobs();
       this.loadFixtures();
+      this.loadClaims();
       this.loaded = true;
       this.sim.starfallOn = m.official === 'smp';
     }
@@ -631,6 +633,7 @@ export class WorldRoom extends DurableObject<Env> {
       for (const p of this.sim.players.values()) this.savePlayer(p);
       this.savePersistentMobs();
       this.sql.exec(`INSERT OR REPLACE INTO kv (k, v) VALUES ('fixtures', ?)`, JSON.stringify(this.sim.fixtures()));
+      if (this.sim.claims.dirty) { this.sql.exec(`INSERT OR REPLACE INTO kv (k, v) VALUES ('claims', ?)`, JSON.stringify(this.sim.claims.save())); this.sim.claims.dirty = false; }
     }
     this.saveMeta();
     this.lastFlush = Date.now();
@@ -641,6 +644,12 @@ export class WorldRoom extends DurableObject<Env> {
     const out: number[][] = [];
     for (const e of this.sim.entities.values()) if (e.type === 'shellward' && out.length < 4000) out.push([Math.round(e.x * 10) / 10, Math.round(e.y * 10) / 10, Math.round(e.z * 10) / 10, Math.ceil(e.health), e.att ?? 3]);
     this.sql.exec(`INSERT OR REPLACE INTO kv (k, v) VALUES ('pmobs', ?)`, JSON.stringify(out));
+  }
+
+  private loadClaims(): void {
+    const row = this.sql.exec(`SELECT v FROM kv WHERE k = 'claims'`).toArray()[0];
+    if (!row || !this.sim) return;
+    try { this.sim.claims.load(JSON.parse(row.v as string)); } catch { /* corrupt */ }
   }
 
   private loadFixtures(): void {
@@ -722,7 +731,7 @@ export class WorldRoom extends DurableObject<Env> {
     const players = [...this.sessions.values()].filter((s) => s.pid).map((s) => ({ id: s.pid!, name: s.name }));
     const host = this.hostNow();
     if (host.phase === 'purge') { this.ctx.waitUntil(this.purge()); return { exists: false, code: '' }; }
-    return { exists: true, code: m.code, name: m.name, ownerName: m.ownerName, mode: m.mode, difficulty: m.difficulty, maxPlayers: m.maxPlayers, players, version: PROTOCOL_VERSION, min: MIN_PROTOCOL_VERSION, pack: m.pack, arena: m.arena ?? null, ...(host.phase === 'off' ? {} : { host }) };
+    return { exists: true, code: m.code, name: m.name, ownerName: m.ownerName, mode: m.mode, difficulty: m.difficulty, maxPlayers: m.maxPlayers, players, version: PROTOCOL_VERSION, min: m.heritage ? HERITAGE_PROTOCOL : m.continuum ? CONTINUUM_PROTOCOL : MIN_PROTOCOL_VERSION, pack: m.pack, arena: m.arena ?? null, ...(m.rules?.charter && m.rules.charter !== 'frontier' ? { charter: m.rules.charter } : {}), ...(host.phase === 'off' ? {} : { host }) };
   }
 
   private async handleInit(req: Request): Promise<Response> {
@@ -743,13 +752,16 @@ export class WorldRoom extends DurableObject<Env> {
     const climate = !arena && typeof body.climate === 'number' && Number.isFinite(body.climate) ? Math.max(0.5, Math.min(4, Math.round(body.climate * 100) / 100)) : undefined;
     const earth = !arena ? validSpec(body.earth) : null;
     const realistic = !arena && !earth && body.realistic === true;
+    const continuum = !arena && !earth && !realistic && body.continuum === true;
     const era = arena ? 'medieval' : validEra(body.era);
+    const heritage = !arena && body.heritage === true && (era === 'modern' || era === 'industrial');
+    const charter = arena ? 'frontier' : validCharter(body.charter);
     const border = typeof body.border === 'number' && Number.isFinite(body.border) ? (body.border <= 0 ? 0 : Math.max(BORDER_MIN, Math.min(BORDER_MAX, Math.round(body.border)))) : undefined;
     this.meta = {
       code, name: cleanText(body.name, 32) || 'Untitled World', ownerId, ownerName: cleanName(body.ownerName), mode, difficulty, maxPlayers, seed,
       createdAt: Date.now(), version: PROTOCOL_VERSION,
       pack: pack && typeof pack.hash === 'string' ? { name: cleanText(pack.name, 40), hash: cleanText(pack.hash, 80) } : null,
-      arena, ops: [], ...(climate === undefined ? {} : { climate }), ...(realistic ? { realistic: true } : {}), ...(earth ? { earth } : {}), ...(era !== 'medieval' ? { era } : {}), ...(border === undefined ? {} : { rules: { border } }),
+      arena, ops: [], ...(climate === undefined ? {} : { climate }), ...(realistic ? { realistic: true } : {}), ...(continuum ? { continuum: true } : {}), ...(earth ? { earth } : {}), ...(era !== 'medieval' ? { era } : {}), ...(heritage ? { heritage: true } : {}), ...(border === undefined && charter === 'frontier' ? {} : { rules: { ...(border === undefined ? {} : { border }), ...(charter === 'frontier' ? {} : { charter }) } }),
       pvpV6: true, genBase: GEN_LEVEL,
       settings: { ...defaultSettings(), pvp: s.pvp !== false || !!arena, guestsBuild: s.guestsBuild !== false, cheats: mode === 'creative' ? s.cheats !== false : !!s.cheats, personalPacks: s.personalPacks !== false },
       region: cleanText(body.region, 8) || 'auto',
@@ -916,11 +928,11 @@ export class WorldRoom extends DurableObject<Env> {
     const rules = m.rules ?? {};
     const state = {
       player, time: this.sim?.time ?? m.time, weather: this.sim?.weather ?? m.weather, weatherTimer: 6000, spawn: kv('spawn') ?? null,
-      blockEntities, beChunks, mobs: [], fixtures: kv('fixtures'), end: m.end, dayCycle: m.dayCycle ?? true,
+      blockEntities, beChunks, mobs: [], fixtures: kv('fixtures'), claims: this.sim?.claims.size ? this.sim.claims.save() : kv('claims'), end: m.end, dayCycle: m.dayCycle ?? true,
       genBase: m.genBase, genPts: kv('genpts'), genLv: Object.fromEntries(Object.entries(genLv).map(([k, v]) => [k, v.join(';')])),
       rules, cheats: !!m.settings.cheats, datapacks: kv('datapacks'),
     };
-    const meta = { id: 'export', name: m.name, seed: m.seed, mode: m.mode, difficulty: m.difficulty, createdAt: m.createdAt, lastPlayed: Date.now(), version: SAVE_VERSION, playTime: 0, secret: this.oreSeed(), ...(m.climate === undefined ? {} : { climate: m.climate }), ...(m.realistic ? { realistic: true } : {}), ...(m.earth ? { earth: m.earth } : {}), ...(m.era ? { era: m.era } : {}), ...(m.rules?.border !== undefined ? { border: m.rules.border } : {}) };
+    const meta = { id: 'export', name: m.name, seed: m.seed, mode: m.mode, difficulty: m.difficulty, createdAt: m.createdAt, lastPlayed: Date.now(), version: SAVE_VERSION, playTime: 0, secret: this.oreSeed(), ...(m.climate === undefined ? {} : { climate: m.climate }), ...(m.realistic ? { realistic: true } : {}), ...(m.continuum ? { continuum: true } : {}), ...(m.earth ? { earth: m.earth } : {}), ...(m.era ? { era: m.era } : {}), ...(m.heritage ? { heritage: true } : {}), ...(m.rules?.border !== undefined ? { border: m.rules.border } : {}) };
     const { readable, writable } = new TransformStream<Uint8Array, Uint8Array>();
     const w = writable.getWriter();
     const enc = new TextEncoder();
@@ -1223,7 +1235,7 @@ export class WorldRoom extends DurableObject<Env> {
     const hv = this.hostNow();
     if (hv.phase === 'purge') { await this.purge(); this.sendErr(s, 'unavailable', 'This world was deleted after its hosting lapsed.'); return; }
     if (hv.phase === 'locked') { this.sendErr(s, (msg.v ?? 0) >= 41 ? 'unpaid' : 'unavailable', `${m.name} is frozen because its hosting lapsed. The owner can renew it ($3 a month) or export it from the world page. Unless renewed it will be deleted on ${fmtDay(hv.purgeAt)}.`); return; }
-    if (typeof msg.v !== 'number' || msg.v < MIN_PROTOCOL_VERSION || msg.v > PROTOCOL_VERSION) { this.sendErr(s, 'version', `Version mismatch: the world runs protocol ${PROTOCOL_VERSION}, your game uses ${msg.v}. Reload the page to update.`); return; }
+    if (typeof msg.v !== 'number' || msg.v < (m.heritage ? HERITAGE_PROTOCOL : m.continuum ? CONTINUUM_PROTOCOL : MIN_PROTOCOL_VERSION) || msg.v > PROTOCOL_VERSION) { this.sendErr(s, 'version', `Version mismatch: the world runs protocol ${PROTOCOL_VERSION}, your game uses ${msg.v}. Reload the page to update.`); return; }
     const id = String(msg.id ?? ''), secret = String(msg.secret ?? '');
     if (!/^[a-zA-Z0-9-]{8,64}$/.test(id) || secret.length < 16 || secret.length > 128) { this.sendErr(s, 'auth', 'Invalid player credentials.'); return; }
     const ban = m.bans[id];
@@ -1909,7 +1921,7 @@ export class WorldRoom extends DurableObject<Env> {
     this.pumpT = null;
     this.joinQueue = [];
     for (const t of ['chunks', 'be', 'genbe', 'genlv', 'gcache']) this.sql.exec(`DELETE FROM ${t}`);
-    for (const k of ['spawn', 'genpts', 'oreSeed', 'countdown', 'pmobs', 'fixtures']) this.sql.exec(`DELETE FROM kv WHERE k = ?`, k);
+    for (const k of ['spawn', 'genpts', 'oreSeed', 'countdown', 'pmobs', 'fixtures', 'claims']) this.sql.exec(`DELETE FROM kv WHERE k = ?`, k);
     m.end = undefined;
     for (const row of this.sql.exec(`SELECT id, data FROM players`).toArray()) {
       let d: Record<string, unknown>;

@@ -54,12 +54,14 @@ import { audio } from '../audio/AudioEngine';
 import { B, CB, getBlock, blockId, LIGHT_EMIT, isWaterLike, tix, bid, WIDE_BASE, ID_LIMIT, isReplaceable, isSignId, signKind, signWood, isShulker, BLOCKS } from '../core/blocks';
 import { openSignEditor } from '../ui/SignEditor';
 import { heldStack, equipmentOf } from '../core/inventory';
-import { attackCharge, attackStats } from '../core/sim/combat';
+import { attackCharge, attackStats, lanceStage } from '../core/sim/combat';
 import { MODE_TITLES, TICKS_PER_DAY, WORLD_HEIGHT, timeRate } from '../core/constants';
 import { biomeNameAt, WorldGenerator } from '../core/worldgen/WorldGenerator';
 import type { RoomMeta, PublicPlayer } from '../core/protocol';
+import { validCharter, CHARTER_INFO, type Charter } from '../core/charter';
+import type { BreachClient } from '../breach/BreachClient';
 import type { Weather } from '../core/sim/WorldSim';
-import { getItem, I, maxDurability } from '../core/items';
+import { getItem, I, maxDurability, spearIndex } from '../core/items';
 
 export interface AppHooks {
   exitToTitle(reason?: string): void;
@@ -117,6 +119,9 @@ export class Game {
   private frames = 0;
   private lastInput = performance.now();
   private rulesState: RuleSet = {};
+  private breach: BreachClient | null = null;
+  private breachWant = false;
+  private charterSeen: Charter | null = null;
   private borderToastAt = 0;
   private cru: CrucibleView | null = null;
   zoomHeld = false;
@@ -177,12 +182,13 @@ export class Game {
     const arr = this.renderer.uniforms.uDynLights.value;
     const out: [number, number, number, number][] = [];
     if (getSettings().dynamicLights) {
-      const held = heldStack(this.session.me.inv);
-      const e = held ? this.emitOf(held.id) : 0;
+      const inv = this.session.me.inv, held = heldStack(inv), off = inv.off?.[0] ?? null;
+      const e = Math.max(held ? this.emitOf(held.id) : 0, off ? this.emitOf(off.id) : 0);
       if (e > 0) out.push([this.player.x, this.player.eyeY - 0.4, this.player.z, e]);
       const items: [number, number, number, number, number][] = [];
       for (const v of this.renderer.entities.views.values()) {
         if (v.kind === 'item') { const em = this.emitOf(v.type); if (em > 0) items.push([Math.hypot(v.x - this.player.x, v.z - this.player.z), v.x, v.y + 0.3, v.z, em]); }
+        else if (v.kind === 'player' && v.id !== 'me') { const eq = this.renderer.entities.equipOf(v.id); const em = eq ? Math.max(this.emitOf(eq[0] ?? 0), this.emitOf(eq[1] ?? 0)) : 0; if (em > 0) items.push([Math.hypot(v.x - this.player.x, v.z - this.player.z), v.x, v.y + 1.2, v.z, em]); }
         else if (v.kind === 'mob' && (v.flags & 2)) items.push([Math.hypot(v.x - this.player.x, v.z - this.player.z), v.x, v.y + 0.8, v.z, 13]);
       }
       items.sort((a, b) => a[0] - b[0]);
@@ -300,6 +306,35 @@ export class Game {
     const bw = borderWidth(r.border);
     if (this.player) this.player.border = bw;
     this.renderer.setBorder(bw);
+    this.syncCharter();
+  }
+
+  get charter(): Charter { return validCharter(this.rulesState.charter); }
+
+  private syncCharter(): void {
+    if (!this.running || !this.session) return;
+    const c = this.session.info.arena ? 'frontier' : this.charter;
+    if (c !== this.charterSeen) {
+      if (this.charterSeen !== null || c !== 'frontier') this.chatUI?.add(null, c === 'haven' ? 'This world runs the Haven charter: no PvP, and land you claim is protected. Placing a chest claims its chunk; /claim and /trust manage the rest.' : c === 'breach' ? 'This world runs the Breach charter: full anarchy with a hacked client. Right Shift opens the ClickGUI, .help lists commands.' : `This world runs the ${CHARTER_INFO[c].name} charter.`, 'info', Date.now());
+      this.charterSeen = c;
+    }
+    const want = c === 'breach';
+    if (want === this.breachWant) return;
+    this.breachWant = want;
+    if (!want) { this.breach?.dispose(); this.breach = null; return; }
+    void import('../breach/BreachClient').then(({ BreachClient }) => {
+      if (!this.breachWant || this.breach || !this.running) return;
+      this.breach = new BreachClient({
+        session: this.session, player: this.player, world: this.chunks, renderer: this.renderer, interaction: this.interaction, input: this.input,
+        hudRoot: document.getElementById('hud-root')!,
+        isPlaying: () => this.state === 'playing',
+        setModal: (open) => { if (open) { this.desktop?.unlock(); this.setState('inventory'); } else if (this.state === 'inventory') this.setState('playing'); },
+        chatLine: (text, kind) => this.chatUI?.add(null, text, kind, Date.now()),
+        sendChat: (text) => this.session.chat(text),
+        swing: () => { this.renderer.handSwing = 1; },
+        touch: () => this.input.touchMode,
+      });
+    }, (e) => { this.breachWant = false; this.chatUI?.add(null, `The Breach client failed to load: ${(e as Error).message}`, 'error', Date.now()); });
   }
   private fpsT = 0;
   private fpsVal = 0;
@@ -329,14 +364,14 @@ export class Game {
     this.hurtEl = document.getElementById('hurt-flash')!;
   }
 
-  private setupCommon(seed: number, remote: boolean, arena: ArenaKind | null = null, climate?: number, studio = false, secret?: number, realistic = false, earth: EarthData | null = null, era?: Era): void {
+  private setupCommon(seed: number, remote: boolean, arena: ArenaKind | null = null, climate?: number, studio = false, secret?: number, realistic = false, earth: EarthData | null = null, era?: Era, continuum = false, heritage = false): void {
     this.earth = earth;
     const s = getSettings();
     const tint = document.getElementById('tint') as HTMLDivElement;
     this.renderer = new Renderer(this.canvas, this.atlas, (x, y, z) => Math.max(this.chunks?.lightProbe(x, y, z, this.renderer.skyState.day) ?? 1, this.dynLightAt(x, y, z)), tint);
-    const rf = { ...(realistic ? { realistic: true } : {}), ...(earth ? { earth } : {}), ...(era ? { era } : {}) };
-    this.gen = new WorldGenerator(seed, arena, remote ? { secret: null, climate, ...rf } : climate === undefined && !studio && secret === undefined && !realistic && !earth && !era ? undefined : { climate, studio, ...rf, ...(secret === undefined ? {} : { secret }) });
-    this.renderer.setLodWorld(seed, arena, climate, studio, realistic, earth?.spec ?? null);
+    const rf = { ...(realistic ? { realistic: true } : {}), ...(earth ? { earth } : {}), ...(era ? { era } : {}), ...(continuum ? { continuum: true } : {}), ...(heritage ? { heritage: true } : {}) };
+    this.gen = new WorldGenerator(seed, arena, remote ? { secret: null, climate, ...rf } : climate === undefined && !studio && secret === undefined && !realistic && !earth && !era && !continuum ? undefined : { climate, studio, ...rf, ...(secret === undefined ? {} : { secret }) });
+    this.renderer.setLodWorld(seed, arena, climate, studio, realistic, earth?.spec ?? null, continuum);
     this.renderer.setBorder(borderWidth(this.rulesState.border));
     this.renderer.moving.ctx = { atlas: this.atlas.data, gen: this.gen };
     this.renderer.ghost.ctx = { atlas: this.atlas.data, gen: this.gen };
@@ -369,7 +404,7 @@ export class Game {
       }
       return null;
     };
-    this.chunks = new ChunkManager(seed, arena, this.atlas.data, { climate, studio, secret, realistic, earth: earth?.spec ?? null, era }, {
+    this.chunks = new ChunkManager(seed, arena, this.atlas.data, { climate, studio, secret, realistic, earth: earth?.spec ?? null, era, continuum, heritage }, {
       loadStored: (cx, cz) => this.storedKeys?.has(`${cx},${cz}`) && this.worldMeta ? WorldStorage.loadChunk(this.worldMeta.id, cx, cz) : null,
       requestRemote: (cx, cz) => this.session?.requestChunk?.(cx, cz),
       onGenerated: (cx, cz, ents) => { if (this.session instanceof LocalSession) this.session.onGenerated(cx, cz, ents); },
@@ -480,7 +515,7 @@ export class Game {
     this.interaction.onDigParticles = (x, y, z, v) => this.breakParticles(x, y, z, v, false);
     this.interaction.onEatTick = () => { this.renderer.handEat += 1 / 60; if (Math.random() < 0.08) audio.play('player.eat', this.player.x, this.player.eyeY, this.player.z); };
     this.interaction.riding = () => !!this.riding;
-    this.interaction.pvpCheck = () => this.session?.info.kind === 'remote' && ((this.cru?.ph === 'fight' && this.cru.f.includes(this.session.me.id)) || ((this.session as unknown as { sim?: { settings: { pvp: boolean } } }).sim?.settings.pvp ?? !!this.room?.settings.pvp));
+    this.interaction.pvpCheck = () => this.session?.info.kind === 'remote' && ((this.cru?.ph === 'fight' && this.cru.f.includes(this.session.me.id)) || (this.charter !== 'haven' && (this.charter === 'breach' || ((this.session as unknown as { sim?: { settings: { pvp: boolean } } }).sim?.settings.pvp ?? !!this.room?.settings.pvp))));
     this.unsub = onSettings((st) => this.applySettings(st));
     this.applySettings(s);
     this.showLoading('Shaping the strata...');
@@ -513,7 +548,7 @@ export class Game {
     death: (m) => this.onDeath(m),
     respawn: (x, y, z) => this.onRespawn(x, y, z),
     teleport: (x, y, z, yaw) => this.onTeleport(x, y, z, yaw),
-    chat: (from, text, kind, ts) => this.chatUI?.add(from, text, kind, ts),
+    chat: (from, text, kind, ts) => { if (this.breach?.chatReceive(from ? `<${from.name}> ${text}` : text)) return; this.chatUI?.add(from, text, kind, ts); },
     time: (t, cycle) => { this.time = t; this.dayCycle = cycle; },
     weather: (w, d) => { this.weather = w; this.weatherEnd = d === undefined ? 0 : performance.now() / 1000 + d / 20; },
     lightning: (x, y, z) => this.onLightning(x, y, z),
@@ -524,7 +559,7 @@ export class Game {
     dark: (t) => { this.darkT = Math.max(this.darkT, t / 20); },
     travel: (phase, nether, end) => this.onTravel(phase, nether, end),
     effect: (k, t) => { if (k === 'levitation') this.player.levitateT = t; else if (k === 'nausea') this.nauseaT = t / 20; },
-    knock: (x, y, z, set) => { this.player.body.vx += x; this.player.body.vy = set ? y : Math.max(this.player.body.vy, y); this.player.body.vz += z; },
+    knock: (x, y, z, set) => this.player.push(x, y, z, !!set),
     boom: (x, y, z, r) => this.onBoom(x, y, z, r),
     player: (p) => this.onPlayer(p),
     playerLeft: (id) => this.onPlayerLeft(id),
@@ -555,7 +590,7 @@ export class Game {
     this.worldMeta = rec.meta;
     this.storedKeys = await WorldStorage.chunkKeys(meta.id);
     const earth = rec.meta.earth ? await Game.loadEarth(rec.meta.earth, rec.state?.player ?? null) : null;
-    this.setupCommon(rec.meta.seed, false, rec.meta.arena ?? null, rec.meta.climate, !!rec.meta.studio, rec.meta.secret, !!rec.meta.realistic, earth, rec.meta.era);
+    this.setupCommon(rec.meta.seed, false, rec.meta.arena ?? null, rec.meta.climate, !!rec.meta.studio, rec.meta.secret, !!rec.meta.realistic, earth, rec.meta.era, !!rec.meta.continuum, !!rec.meta.heritage);
     const s = getSettings();
     const local = new LocalSession(rec.meta, rec.state, this.chunks, this.ev, s.playerName || 'Wayfarer', s.appearance, earth);
     local.initLevels(rec.state, this.storedKeys ?? new Set());
@@ -589,7 +624,7 @@ export class Game {
     step('Loading the world...');
     if (room.earth) step('Downloading map data for this part of the world...');
     const earth = room.earth ? await Game.loadEarth(room.earth, remote.me) : null;
-    this.setupCommon(room.seed, true, room.arena ?? null, room.climate, false, undefined, !!room.realistic, earth, room.era);
+    this.setupCommon(room.seed, true, room.arena ?? null, room.climate, false, undefined, !!room.realistic, earth, room.era, !!room.continuum, !!room.heritage);
     this.session = remote;
     remote.attach(this.chunks, this.ev, welcome, earth);
     const p = remote.me;
@@ -608,6 +643,7 @@ export class Game {
       pos: () => ({ x: this.player.x, y: this.player.y, z: this.player.z, yaw: this.player.yaw }),
       getBlock: (x, y, z) => this.chunks.getBlock(x, y, z),
       isLoaded: (x, z) => this.chunks.isLoaded(x, z),
+      topAt: (x, z) => this.chunks.storedTop(x, z),
       players: () => (this.session.sharedPositions?.() ?? []).filter((o) => dimOf(o.x) === dimOf(this.player.x)).map((o) => ({ name: o.name, x: o.x, z: o.z })),
       roster: this.session.roster ? () => this.session.roster!() : undefined,
       shareState: this.session.shareState ? () => this.session.shareState!() : undefined,
@@ -621,6 +657,7 @@ export class Game {
     this.applyRules();
     this.chatUI.onWaypoint = (w) => { const nw = this.minimap?.add(w.name, w.x, w.y, w.z); toast(`Saved waypoint ${w.name}.`, 'info'); if (nw && this.minimap) { this.desktop?.unlock(); this.minimap.editWaypoint(nw, () => {}); } };
     this.running = true;
+    this.syncCharter();
     this.loadStart = performance.now();
     this.last = performance.now();
     this.setHeld();
@@ -884,6 +921,8 @@ export class Game {
   }
 
   private sendChat(t: string): void {
+    if (this.breach && /^\.(?!\.)/.test(t.trim())) { this.breach.command(t.trim()); return; }
+    if (this.breach?.chatSend(t)) return;
     const m = /^\/coords(?:\s+(on|off))?\s*$/i.exec(t.trim());
     if (m) {
       const on = m[1] ? m[1].toLowerCase() === 'on' : !getSettings().showCoords;
@@ -904,8 +943,8 @@ export class Game {
     this.renderer.particles.level = s.particles;
     this.renderer.sky.cloudsEnabled = s.clouds;
     this.renderer.uniforms.uBrightness.value = s.brightness;
-    const mo = { glass: s.connectedGlass !== false, grass: s.betterGrass ?? 'fancy' };
-    if (this.chunks.smooth !== s.smoothLighting || this.chunks.meshOpts.glass !== mo.glass || this.chunks.meshOpts.grass !== mo.grass) { this.chunks.smooth = s.smoothLighting; this.chunks.meshOpts = mo; this.chunks.setAtlas(this.atlas.data); }
+    const mo = { glass: s.connectedGlass !== false, grass: s.betterGrass ?? 'fancy', leaves: !!s.bushyLeaves };
+    if (this.chunks.smooth !== s.smoothLighting || this.chunks.meshOpts.glass !== mo.glass || this.chunks.meshOpts.grass !== mo.grass || this.chunks.meshOpts.leaves !== mo.leaves) { this.chunks.smooth = s.smoothLighting; this.chunks.meshOpts = mo; this.chunks.setAtlas(this.atlas.data); }
     this.renderer.particles.fallingLeaves = s.fallingLeaves !== false;
     if (this.hud) this.hud.foodStats = s.foodStats !== false;
     audio.soundPhysics = s.soundPhysics !== false;
@@ -1023,6 +1062,7 @@ export class Game {
   }
 
   private dispose(): void {
+    this.breach?.dispose(); this.breach = null; this.breachWant = false; this.charterSeen = null;
     try { sessionStorage.removeItem('strata.spectate'); } catch { /* ignore */ }
     setTooltipBook(BASE_BOOK);
     this.arena?.dispose();
@@ -1152,10 +1192,11 @@ export class Game {
 
   onVitals(v: Vitals): void {
     const wasMode = this.vitals.mode;
+    if (this.breach && v.health !== this.vitals.health) this.breach.health(v.health, this.vitals.health, v.food, v.sat);
     this.vitals = v;
     this.player.food = v.food;
     this.hud?.updateVitals(v, this.hurtShake > 0);
-    if (v.mode !== wasMode) { this.mobile?.refreshState(); if (v.mode === 'survival') this.player.flying = false; }
+    if (v.mode !== wasMode) { this.mobile?.refreshState(); if (v.mode === 'survival' && !this.breach) this.player.flying = false; }
   }
 
   onInventory(): void {
@@ -1243,6 +1284,7 @@ export class Game {
   }
 
   onDeath(msg: string): void {
+    this.breach?.died();
     if (this.minimap) { const p = this.player; this.minimap.addDeath(p.x, p.y, p.z); }
     this.inv?.close(true);
     this.closePause?.();
@@ -1293,6 +1335,19 @@ export class Game {
     const d = Math.hypot(x - this.player.x, z - this.player.z);
     this.flash = Math.max(this.flash, (1 - this.caveFx) * Math.max(0, 1 - d / 180));
     setTimeout(() => audio.play('thunder', x, y, z, 1), Math.min(4000, d * 3));
+  }
+
+  private lanceAt = 0;
+
+  private updateLance(): void {
+    const held = heldStack(this.session.me.inv);
+    const si = spearIndex(held?.id ?? 0);
+    if (si < 0 || !this.interaction.charging) { this.lanceAt = 0; this.renderer.lance = 0; this.renderer.lanceShake = 0; return; }
+    const now = performance.now();
+    if (!this.lanceAt) this.lanceAt = now;
+    const st = lanceStage(si, (now - this.lanceAt) / 1000);
+    this.renderer.lance = st.lower;
+    this.renderer.lanceShake = st.shake;
   }
 
   onPlayer(p: PublicPlayer): void {
@@ -1409,7 +1464,9 @@ export class Game {
       if (this.player.enteredWater) { audio.play('splash', this.player.x, this.player.y, this.player.z); this.onFx('splash', this.player.x, this.player.y + 0.5, this.player.z); }
       if (!this.player.frozen && !me.dead) {
         this.moveSendT -= dt;
-        s.move(this.player.x, this.player.y, this.player.z, this.player.yaw, this.player.pitch, this.player.flags() | (this.renderer.handSwing > 0.9 ? 1024 : 0) | (this.interaction?.charging ? MF.CHARGE : 0));
+        const fl = this.player.flags() | (this.renderer.handSwing > 0.9 ? 1024 : 0) | (this.interaction?.charging ? MF.CHARGE : 0);
+        const [my, mp, mf] = this.breach ? this.breach.moveOut(this.player.yaw, this.player.pitch, fl) : [this.player.yaw, this.player.pitch, fl];
+        s.move(this.player.x, this.player.y, this.player.z, my, mp, mf);
       }
       s.tick(dt, performance.now());
     } else if (!local || (this.dim && !frozen)) s.tick(dt, performance.now());
@@ -1484,8 +1541,12 @@ export class Game {
       }
       cam.position.copy(eye).addScaledVector(dir, -dist);
       this.renderer.entities.setEquipment('me', equipmentOf(me.inv));
-      this.renderer.entities.upsert('me', 'player', 0, this.player.x, this.player.y, this.player.z, this.player.yaw, this.player.pitch, this.player.flags() | (this.renderer.handSwing > 0.9 ? 1024 : 0) | (this.riding ? MF.RIDE : 0), 0, performance.now(), { name: me.name, appearance: me.appearance, skin: this.renderer.selfSkin });
-    } else cam.position.copy(eye);
+      this.renderer.entities.upsert('me', 'player', 0, this.player.x, this.player.y, this.player.z, this.player.yaw, this.player.pitch, this.player.flags() | (this.renderer.handSwing > 0.9 ? 1024 : 0) | (this.riding ? MF.RIDE : 0), 0, performance.now(), { name: me.name, appearance: me.appearance, skin: this.renderer.selfSkin, cos: this.players.get(me.id)?.cos });
+      if (this.interaction?.charging) { const sv = this.renderer.entities.views.get('me'); if (sv) sv.flags |= MF.CHARGE; }
+    } else {
+      cam.position.copy(eye);
+      if (this.state === 'playing') this.renderer.entities.firstPersonTrail(this.player.x, this.player.y, this.player.z, this.player.speedBps, this.player.flags(), this.players.get(me.id)?.cos, dt);
+    }
     const draw = Math.min(1, this.interaction.drawing);
     const zoom = this.zoomHeld && this.state === 'playing' ? this.zoomLevel : 1;
     const fovTarget = (this.nauseaT > 0 ? Math.sin(now * 0.0023) * 7 * Math.min(1, this.nauseaT / 2) : 0) + ((st.fov + this.player.fovBoost * 9 * (this.player.flying ? 1.4 : 1) + this.player.speedFov * 26 * (st.speedFov ?? 0.6)) * (1 - 0.15 * draw * draw)) / zoom;
@@ -1516,6 +1577,7 @@ export class Game {
       this.renderer.setBeams(beams);
     }
     this.renderer.entities.update(dt, performance.now());
+    this.breach?.frame();
     if (!this.contrails) this.contrails = new Contrails(this.renderer.scene);
     {
       const gl: Glider[] = this.renderer.entities.gliders();
@@ -1564,9 +1626,10 @@ export class Game {
     this.updateDim();
     this.updateBlueprint();
     if (this.darkT > 0) this.darkT = Math.max(0, this.darkT - dt);
-    const env: FrameEnv = { dark: this.darkT > 0 ? Math.min(1, this.darkT / 1.5) * (0.65 + 0.35 * Math.sin(performance.now() / 1000 * Math.PI * 2 / 3)) : 0, nether, end: inEnd, netherFog: this.nfCol, time: inEnd ? 6000 : this.time, rain: nether ? 0 : this.rain, thunder: nether ? 0 : this.thunder, underwater, inLava, renderDistance: st.renderDistance, flash: this.flash, cave: this.caveFx, lensRain: wetSky };
+    const env: FrameEnv = { dark: this.darkT > 0 ? Math.min(1, this.darkT / 1.5) * (0.65 + 0.35 * Math.sin(performance.now() / 1000 * Math.PI * 2 / 3)) : 0, nether, end: inEnd, netherFog: this.nfCol, time: inEnd ? 6000 : this.time, rain: nether ? 0 : this.rain, thunder: nether ? 0 : this.thunder, underwater, inLava, renderDistance: st.renderDistance, fog: st.fog !== false, flash: this.flash, cave: this.caveFx, lensRain: wetSky };
     const dl = this.updateDynLights();
     const pl = Math.max(this.chunks.lightProbe(this.player.x, this.player.eyeY, this.player.z, this.renderer.skyState.day), dl);
+    this.updateLance();
     if (this.interaction.eating > 0) this.renderer.handEat = this.interaction.eating; else if (this.renderer.handEat > 0 && this.interaction.eating === 0) this.renderer.handEat = 0;
     if (!loading && !(this.dim && performance.now() - this.dim.t0 > 300)) this.renderer.render(dt, env, pl);
 

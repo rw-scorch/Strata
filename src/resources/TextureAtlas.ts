@@ -1,3 +1,4 @@
+import { leafFringe } from './leafFringe';
 import { COLORS } from '../core/blocks';
 import { DRAGON_HEAD_PARTS, DRAGON_HEAD_UV, HEAD_TILE_KEYS, headBox, headLocalFace, headTileKey } from '../core/dragonHead';
 import * as THREE from 'three';
@@ -167,6 +168,20 @@ export class TextureAtlas {
         const c = this.tileCanvases[blockTiles[id * FACE_SLOTS]];
         if (c && !grayscaleLike(c)) tintTable[id * 2] = 0;
       }
+    }
+
+    const fringeOf = new Map<number, number[]>();
+    for (const b of BLOCKS) {
+      if (!b || b.render !== 'leaves') continue;
+      const t = blockTiles[b.id * FACE_SLOTS];
+      const c = t >= 0 ? this.tileCanvases[t] : null;
+      if (!c || c.height !== c.width) continue;
+      let q = fringeOf.get(t);
+      if (!q) {
+        q = leafFringe(c, t * 7919 + 17).map((part) => { const idx = this.tileCanvases.length; this.tileCanvases.push(part); return idx; });
+        fringeOf.set(t, q);
+      }
+      for (let k = 0; k < 4; k++) special[`lf${b.id}_${k}`] = q[k];
     }
 
     let tileSize = 16;

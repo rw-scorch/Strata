@@ -1,5 +1,6 @@
 import type { EarthSpec } from '../core/earth/projection';
 import type { Era } from '../core/worldgen/era';
+import type { Charter } from '../core/charter';
 import type { DataRecipes } from '../core/crafting';
 import type { ArenaKind } from '../core/labs/minigames/arena';
 import { dbGet, dbPut, dbDelete, dbKeys, dbAll, dbPutMany, prefixRange } from './db';
@@ -27,6 +28,9 @@ export interface WorldMeta {
   earth?: EarthSpec;
   era?: Era;
   border?: number;
+  charter?: Charter;
+  continuum?: boolean;
+  heritage?: boolean;
 }
 
 export interface SavedPlayer {
@@ -48,6 +52,7 @@ export interface WorldState {
   beChunks: string[];
   mobs: { type: MobType; x: number; y: number; z: number; health: number; att?: number; size?: number; cube?: number; name?: string }[];
   fixtures?: unknown[];
+  claims?: unknown;
   end?: EndState;
   dayCycle: boolean;
   populated?: number[];
@@ -86,8 +91,8 @@ export const WorldStorage = {
     return all.map((r) => migrate(r).meta).sort((a, b) => b.lastPlayed - a.lastPlayed);
   },
 
-  async create(name: string, seed: number, mode: GameMode, difficulty: Difficulty, arena: ArenaKind | null = null, climate?: number, studio = false, realistic = false, earth: EarthSpec | null = null, extra: { era?: Era; border?: number } = {}): Promise<WorldMeta> {
-    const meta: WorldMeta = { id: newId(), name: name.slice(0, 32) || 'New World', seed, mode, difficulty, createdAt: Date.now(), lastPlayed: Date.now(), version: SAVE_VERSION, playTime: 0, arena, ...(arena || climate === undefined || studio ? {} : { climate }), ...(studio && !arena ? { studio: true } : {}), ...(realistic && !arena && !studio && !earth ? { realistic: true } : {}), ...(earth && !arena && !studio ? { earth } : {}), ...(extra.era && extra.era !== 'medieval' && !arena && !studio ? { era: extra.era } : {}), ...(extra.border !== undefined ? { border: extra.border } : {}) };
+  async create(name: string, seed: number, mode: GameMode, difficulty: Difficulty, arena: ArenaKind | null = null, climate?: number, studio = false, realistic = false, earth: EarthSpec | null = null, extra: { era?: Era; border?: number; charter?: Charter; continuum?: boolean; heritage?: boolean } = {}): Promise<WorldMeta> {
+    const meta: WorldMeta = { id: newId(), name: name.slice(0, 32) || 'New World', seed, mode, difficulty, createdAt: Date.now(), lastPlayed: Date.now(), version: SAVE_VERSION, playTime: 0, arena, ...(arena || climate === undefined || studio ? {} : { climate }), ...(studio && !arena ? { studio: true } : {}), ...(realistic && !arena && !studio && !earth ? { realistic: true } : {}), ...(earth && !arena && !studio ? { earth } : {}), ...(extra.era && extra.era !== 'medieval' && !arena && !studio ? { era: extra.era } : {}), ...(extra.heritage && !arena && !studio ? { heritage: true } : {}), ...(extra.border !== undefined ? { border: extra.border } : {}), ...(extra.charter && extra.charter !== 'frontier' && !arena && !studio ? { charter: extra.charter } : {}), ...(extra.continuum && !arena && !studio && !realistic && !earth ? { continuum: true } : {}) };
     await dbPut('worlds', meta.id, { meta, state: null } satisfies WorldRecord);
     return meta;
   },

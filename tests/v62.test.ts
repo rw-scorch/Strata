@@ -111,9 +111,9 @@ describe('v62 world border', () => {
 describe('v62 era', () => {
   it('only accepts eras that are ready', () => {
     expect(validEra('modern')).toBe('modern');
-    expect(validEra('industrial')).toBe('medieval');
+    expect(validEra('bronze')).toBe('medieval');
     expect(validEra(42)).toBe('medieval');
-    expect(ERAS.filter((e) => ERA_INFO[e].ready)).toEqual(['medieval', 'modern']);
+    expect(ERAS.every((e) => ERA_INFO[e].ready)).toBe(true);
   });
 
   it('leaves Medieval villages exactly as before', () => {

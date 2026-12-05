@@ -6,7 +6,7 @@ import { WorldGenerator } from '../core/worldgen/WorldGenerator';
 import { LodMesher, LodTileReq } from '../rendering/lod/LodMesher';
 
 type InMsg =
-  | { t: 'init'; seed: number; arena?: ArenaKind | null; colors: Uint8Array; climate?: number; studio?: boolean; realistic?: boolean; earth?: EarthSpec | null }
+  | { t: 'init'; seed: number; arena?: ArenaKind | null; colors: Uint8Array; climate?: number; studio?: boolean; realistic?: boolean; earth?: EarthSpec | null; continuum?: boolean }
   | { t: 'colors'; colors: Uint8Array }
   | { t: 'surf'; cx: number; cz: number; h: Uint16Array; id: Uint16Array }
   | ({ t: 'tile'; id: number } & LodTileReq);
@@ -23,7 +23,7 @@ scope.onmessage = (e) => {
   if (m.t === 'init') {
     booting = (async () => {
       earth = m.earth ? await EarthData.load(m.earth, browserLoaders(), 64) : null;
-      gen = new WorldGenerator(m.seed, m.arena ?? null, m.climate === undefined && !m.studio && !m.realistic && !earth ? undefined : { climate: m.climate, studio: m.studio, ...(m.realistic ? { realistic: true } : {}), ...(earth ? { earth } : {}) });
+      gen = new WorldGenerator(m.seed, m.arena ?? null, m.climate === undefined && !m.studio && !m.realistic && !earth && !m.continuum ? undefined : { climate: m.climate, studio: m.studio, ...(m.realistic ? { realistic: true } : {}), ...(earth ? { earth } : {}), ...(m.continuum ? { continuum: true } : {}) });
       mesher = new LodMesher(gen, m.colors);
     })();
     booting.catch((err) => scope.postMessage({ t: 'error', id: -1, message: String((err as Error)?.message ?? err) }));
