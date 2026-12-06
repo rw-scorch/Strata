@@ -15,6 +15,7 @@ export function slotContent(atlas: TextureAtlas, s: ItemStack | null, size: numb
   if (!s) return [];
   const st = atlas.iconStyle(s.id, size);
   const out: Node[] = [h('div', { class: 'ico', style: st })];
+  if (s.tr) { const tst = atlas.trimIconStyle(s.id, s.tr); if (tst) out.push(h('div', { class: 'ico', style: tst })); }
   if (s.en && Object.keys(s.en).length) out.push(h('div', { class: 'ico glint', style: st.replace(/background-/g, '-webkit-mask-') + ';' + st.replace(/background-/g, 'mask-') }));
   if (s.count > 1) out.push(h('span', { class: 'cnt' }, String(s.count)));
   const max = maxDurability(s.id);

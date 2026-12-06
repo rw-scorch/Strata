@@ -13,6 +13,7 @@ import { crop, sprite, label, guiScale, guiURL, nineSlice, tooltip, itemDock, it
 import { getSettings } from '../storage/Settings';
 import { anvilResult, enchantLabel, type TableOffer } from '../core/enchants';
 import { smithResult } from '../core/smithing';
+import { isTrimTemplate, TRIM_ITEMS } from '../core/trims';
 import { maxDurability } from '../core/items';
 import { xpLevel } from '../core/sim/WorldSim';
 import { sellValue, money } from '../core/economy';
@@ -33,6 +34,8 @@ function templateOutline(): string {
 }
 const SMITH_BASES = [armorId(3, 0), toolId(4, 3), armorId(3, 1), toolId(4, 0), armorId(3, 2), toolId(4, 1), armorId(3, 3), toolId(4, 4), I.SPEAR + 4, toolId(4, 2)];
 const SMITH_ADDS = [I.CINDERITE_INGOT];
+const TRIM_BASES = [armorId(1, 0), armorId(1, 1), armorId(1, 2), armorId(1, 3)];
+const TRIM_ADDS = TRIM_ITEMS.filter((n): n is number => n !== null);
 
 export type InvScreen = 'player' | 'creative' | 'workbench' | 'chest' | 'furnace' | 'trade' | 'enchant' | 'anvil' | 'smith';
 type CTab = CreativeTab | 'search' | 'inventory';
@@ -49,7 +52,7 @@ const CTABS: { id: CTab; name: string; icon: number; top: boolean; col: number }
   { id: 'inventory', name: 'Survival Inventory', icon: B.CHEST, top: false, col: 6 },
 ];
 
-function stackSig(st: ItemStack): string { return `${st.id}:${st.count}:${st.dmg ?? 0}:${st.en ? JSON.stringify(st.en) : ''}:${st.nm ?? ''}:${st.ld ?? ''}:${st.box ? st.box.length + '/' + st.box.reduce((n, x) => n + (x?.count ?? 0), 0) : ''}:${st.wt ?? ''}`; }
+function stackSig(st: ItemStack): string { return `${st.id}:${st.count}:${st.dmg ?? 0}:${st.en ? JSON.stringify(st.en) : ''}:${st.nm ?? ''}:${st.ld ?? ''}:${st.box ? st.box.length + '/' + st.box.reduce((n, x) => n + (x?.count ?? 0), 0) : ''}:${st.wt ?? ''}:${st.tr ?? ''}`; }
 
 interface SlotEntry { el: HTMLElement; ref: SlotRef | null; get: () => ItemStack | null; ghost?: number; ghosts?: () => number[]; hint?: () => string; action?: (e: PointerEvent) => void; fixed?: boolean; sig?: string }
 
@@ -447,7 +450,8 @@ export class InventoryUI {
     if (this.smithErr) {
       const c = this.container?.items ?? [];
       const t = c[0] ?? null, b = c[1] ?? null, x = c[2] ?? null;
-      this.smithErr.style.display = t && b && (!smithResult(t, b, { id: I.CINDERITE_INGOT, count: 1 }) || (x && !smithResult(t, b, x))) ? 'block' : 'none';
+      const probes = isTrimTemplate(t?.id ?? 0) ? TRIM_ITEMS.filter((n): n is number => n !== null) : [I.CINDERITE_INGOT];
+      this.smithErr.style.display = t && b && (!probes.some((n) => smithResult(t, b, { id: n, count: 1 })) || (x && !smithResult(t, b, x))) ? 'block' : 'none';
       if (!this.smithTick) this.smithTick = window.setInterval(() => { if (!this.isOpen || this.screen !== 'smith') { clearInterval(this.smithTick); this.smithTick = 0; return; } this.refresh(); }, 500);
     }
     const cur = this.session.me.inv.cursor;
@@ -664,9 +668,10 @@ export class InventoryUI {
       const out = () => smithResult(this.container?.items[0] ?? null, this.container?.items[1] ?? null, this.container?.items[2] ?? null);
       const it = (i: number) => this.container?.items[i] ?? null;
       const hasT = () => it(0)?.id === I.UPGRADE_TEMPLATE;
+      const hasTrim = () => isTrimTemplate(it(0)?.id ?? 0);
       this.slot(win, ref('cont', 0), () => it(0), 8, 48, { ghosts: () => SMITH_TEMPLATES, hint: () => 'Add a Smithing Template' });
-      this.slot(win, ref('cont', 1), () => it(1), 26, 48, { ghosts: () => (hasT() ? SMITH_BASES : []), hint: () => (hasT() ? 'Add Diamond armor, a weapon or a tool' : '') });
-      this.slot(win, ref('cont', 2), () => it(2), 44, 48, { ghosts: () => (hasT() ? SMITH_ADDS : []), hint: () => (hasT() ? 'Add a Netherite Ingot' : '') });
+      this.slot(win, ref('cont', 1), () => it(1), 26, 48, { ghosts: () => (hasT() ? SMITH_BASES : hasTrim() ? TRIM_BASES : []), hint: () => (hasT() ? 'Add Diamond armor, a weapon or a tool' : hasTrim() ? 'Add a piece of armor' : '') });
+      this.slot(win, ref('cont', 2), () => it(2), 44, 48, { ghosts: () => (hasT() ? SMITH_ADDS : hasTrim() ? TRIM_ADDS : []), hint: () => (hasT() ? 'Add a Netherite Ingot' : hasTrim() ? 'Add an ingot or crystal' : '') });
       const err = sprite(A, 'gs:container/anvil/error', 28, 21, s, 63, 45);
       err.style.display = 'none';
       win.appendChild(err);

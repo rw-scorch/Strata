@@ -1,3 +1,4 @@
+import { TRIM_PATTERNS } from '../core/trimData';
 import { COLORS } from '../core/blocks';
 import { unzipSync } from 'fflate';
 import { BLOCKS, B, CAVE_TEX, SPRITE_BLOCKS } from '../core/blocks';
@@ -46,7 +47,7 @@ export interface PackManifest {
 }
 
 
-export const IMPORTER_VERSION = 33;
+export const IMPORTER_VERSION = 34;
 
 export const CATALOG = (() => {
   let h = 2166136261;
@@ -515,6 +516,10 @@ export async function importPack(fileName: string, data: Uint8Array): Promise<Im
     }
     ent.ent_armor_leather_1o = firstOf('entity/equipment/humanoid/leather_overlay', 'models/armor/leather_layer_1_overlay');
     ent.ent_armor_leather_2o = firstOf('entity/equipment/humanoid_leggings/leather_overlay', 'models/armor/leather_layer_2_overlay');
+    for (const t of TRIM_PATTERNS) {
+      ent[`ent_trim_${t}_1`] = firstOf(`trims/entity/humanoid/${t}`, `trims/models/armor/${t}`);
+      ent[`ent_trim_${t}_2`] = firstOf(`trims/entity/humanoid_leggings/${t}`, `trims/models/armor/${t}_leggings`);
+    }
     for (const [k, v] of Object.entries(ent)) if (v) special[k] = v;
     const altMoon = z.list('assets/minecraft/textures/environment/').find((n) => /moon/.test(n) && n.endsWith('.png'));
     if (!z.has(`assets/minecraft/textures/${special.moon}.png`) && altMoon) special.moon = altMoon.replace('assets/minecraft/textures/', '').replace(/\.png$/, '');

@@ -966,6 +966,7 @@ export class Game {
 
   setAtlas(a: TextureAtlas): void {
     this.atlas = a;
+    if (!this.renderer) return;
     this.renderer.setAtlas(a);
     this.chunks.setAtlas(a.data);
     this.hud.setAtlas(a);

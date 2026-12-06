@@ -1,3 +1,4 @@
+import { loadTrimArt } from './resources/trimArt';
 import { setPackNames, usePackNames } from './core/items';
 import './styles.css';
 import { installTouchGuard } from './ui/touchGuard';
@@ -112,6 +113,7 @@ class App {
     setPackNames(composed?.itemNames ?? null);
     usePackNames(getSettings().packNames !== false);
     const maxTile = isTouchDevice() ? 32 : 64;
+    await loadTrimArt();
     const next = new TextureAtlas(composed, maxTile);
     if (composed?.sounds.size) void audio.setPackSounds(composed.sounds);
     else void audio.setPackSounds(new Map());

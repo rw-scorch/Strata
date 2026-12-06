@@ -1,3 +1,4 @@
+import { TRIM_PATTERNS } from '../core/trimData';
 import { Rng, hashString } from '../core/rng';
 
 export type RGBA = [number, number, number, number];
@@ -1135,10 +1136,10 @@ const TOOL_SHAPES: Record<string, string[]> = {
 };
 
 const ARMOR_SHAPES: string[][] = [
-  ['................', '................', '................', '....bbbbbbbb....', '...bccccccccb...', '...bcbbbbbbcb...', '...bcb....bcb...', '...bb......bb...', '................', '................', '................', '................', '................', '................', '................', '................'],
-  ['................', '...bbb....bbb...', '..bccbbbbbbccb..', '..bcccccccccb...', '..bbcccccccbb...', '....bcccccb.....', '....bcccccb.....', '....bcccccb.....', '....bcccccb.....', '....bbbbbbb.....', '................', '................', '................', '................', '................', '................'],
-  ['................', '................', '....bbbbbbbb....', '....bccccccb....', '....bccbbccb....', '....bcb..bcb....', '....bcb..bcb....', '....bcb..bcb....', '....bcb..bcb....', '....bbb..bbb....', '................', '................', '................', '................', '................', '................'],
-  ['................', '................', '................', '................', '................', '...bbb....bbb...', '...bcb....bcb...', '...bcb....bcb...', '..bccb...bccb...', '..bbbb...bbbb...', '................', '................', '................', '................', '................', '................'],
+  ['................', '................', '....bbbbbbbb....', '...bhhhhhhhcb...', '..bhccccccccdb..', '..bhccccccccdb..', '..bcccccccccdb..', '..bccbbccbbcdb..', '..bcccb..bccdb..', '..bccb....bcdb..', '..bcb......bdb..', '..bbb......bbb..', '................', '................', '................', '................'],
+  ['................', 'bbbbbbb..bbbbbbb', 'bhhhhcb..bhcccdb', 'bhcccccbbcccccdb', 'bhcccccbbcccccdb', 'bhccccccccccccdb', 'bhccccccccccccdb', 'bhccccccccccccdb', 'bbbhccccccccdbbb', '..bhccccccccdb..', '..bhccccccccdb..', '..bhccccccccdb..', '..bhccccccccdb..', '..bbhccccccdbb..', '...bbccccccbb...', '.....bbbbbb.....'],
+  ['................', '...bbbbbbbbbb...', '..bhhhhhhhhhdb..', '..bhccccccccdb..', '..bhccccccccdb..', '..bhcccbbcccdb..', '..bhccccccccdb..', '..bhcccbbcccdb..', '..bhcccbbcccdb..', '..bhcccbbcccdb..', '..bhcccbbcccdb..', '..bhcccbbcccdb..', '..bhcccbbcccdb..', '..bhcccbbcccdb..', '..bbbbbbbbbbbb..', '................'],
+  ['................', '................', '..bbbbbbbbbbbb..', '..bhcccbbhccdb..', '..bhcccbbhccdb..', '..bhcccbbhccdb..', '..bhcccbbhccdb..', '..bhcccbbhccdb..', '..bhcccbbhccdb..', '.bhccccbbcccccb.', 'bhcccccbbcccccdb', 'bhcccccbbcccccdb', 'bhcccccbbcccccdb', 'bbbbbbbbbbbbbbbb', '................', '................'],
 ];
 
 const BOWL_ROWS = ['................', '................', '................', '................', '................', '................', '.aaaaaaaaaaaaaa.', '.acccccccccccca.', '.abbbbbbbbbbbba.', '..abbbbbbbbbba..', '..abbbbbbbbbba..', '...abbbbbbbba...', '....aaaaaaaa....', '................', '................', '................'];
@@ -1314,6 +1315,25 @@ const ITEM_MAP: Record<string, () => Px> = {
     cyan: [0x0a3a40, 0x18a0a8, 0x80e0e8], purple: [0x3a1058, 0x8a38c0, 0xc890f0], blue: [0x10144a, 0x3a44b8, 0x8a98f0], brown: [0x3a2210, 0x7a4c2a, 0xb08058],
     green: [0x223008, 0x5a7a20, 0x9ab860], black: [0x050505, 0x1e1e24, 0x4a4a52],
   };
+  const accents = [0x8fd0d8, 0xe0b060, 0x58a8e0, 0x78c050, 0x3ac8b8, 0xd8d070, 0xb0b8c0, 0x5ad0e8, 0xe08850, 0xd85848, 0xc890e8, 0xc89860, 0x7088d8, 0x40d8d0, 0xe89048, 0xb0d070, 0x90e0f0, 0xe8c040];
+  TRIM_PATTERNS.forEach((t, i) => {
+    ITEM_MAP[`${t}_armor_trim_smithing_template`] = () => {
+      const r = rngFor(`trim_${t}`);
+      const half: boolean[] = [];
+      for (let k = 0; k < 18; k++) half.push(r.next() < 0.5);
+      half[2] = half[8] = true;
+      const rows = ['................', '..aaaaaaaaaaaa..', '..abbbbbbbbbba..', '..abccccccccba..'];
+      for (let y = 0; y < 6; y++) {
+        let line = '..abc';
+        for (let x = 0; x < 6; x++) { const hx = x < 3 ? x : 5 - x; line += half[y * 3 + hx] ? (y === 0 || x === 0 || x === 5 ? 'd' : 'e') : 'c'; }
+        rows.push(line + 'cba..');
+      }
+      rows.push('..abccccccccba..', '..abbbbbbbbbba..', '..aaaaaaaaaaaa..', '................', '................', '................');
+      const e = accents[i];
+      const d = ((((e >> 16) & 255) * 0.6) << 16) | ((((e >> 8) & 255) * 0.6) << 8) | ((e & 255) * 0.6);
+      return drawSprite(rows, { a: 0x161c1f, b: 0x3a464c, c: 0x263034, d, e });
+    };
+  });
   for (const [c, [a, b, d]] of Object.entries(DYE)) ITEM_MAP[`${c}_dye`] = () => drawSprite(SPRITES.dye.rows, { a, b, c: d });
   ITEM_MAP.redstone = () => drawSprite(['................', '................', '................', '......aa........', '.....abba..a....', '....abbbba.ab...', '...abbccbba.....', '...abbbbbbba....', '....abbcbbba....', '.a...abbbba.....', 'aba...aaaa..a...', '.a.........aba..', '............a...', '................', '................', '................'], { a: 0x5a0808, b: 0xc01810, c: 0xff5a40 });
   ITEM_MAP.shears = () => drawSprite(['................', '................', '..........aa....', '.........abba...', '........abba....', '.......abba.....', '...cc.abba......', '..cddcaba.......', '..cd.dca........', '..cddcdc........', '...ccd.dc.......', '.....cddc.......', '......cc........', '................', '................', '................'], { a: 0x5a5a5a, b: 0xd8d8d8, c: 0x3a2010, d: 0xc04020 });
@@ -1388,7 +1408,8 @@ export function defaultItemTexture(key: string): Px | null {
   if (armor) {
     const [d, m] = MAT_PAL[armor[1]];
     const slot = ['helmet', 'chestplate', 'leggings', 'boots'].indexOf(armor[2]);
-    return drawSprite(ARMOR_SHAPES[slot], { b: d, c: m });
+    const l = MAT_PAL[armor[1]][2], sh = ((((d >> 16) & 255) + ((m >> 16) & 255)) >> 1 << 16) | ((((d >> 8) & 255) + ((m >> 8) & 255)) >> 1 << 8) | (((d & 255) + (m & 255)) >> 1);
+    return drawSprite(ARMOR_SHAPES[slot], { b: d, c: m, h: l, d: sh });
   }
   return null;
 }

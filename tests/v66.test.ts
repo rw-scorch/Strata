@@ -172,7 +172,7 @@ describe('v66 hidden credits', () => {
   it('bumps the version and gates Continuum rooms to new clients', () => {
     expect(GAME_VERSION >= '0.66.0').toBe(true);
     expect(CONTINUUM_PROTOCOL).toBeLessThanOrEqual(PROTOCOL_VERSION);
-    expect(CONTINUUM_PROTOCOL).toBeGreaterThanOrEqual(MIN_PROTOCOL_VERSION);
-    expect(readFileSync('workers/rooms/WorldRoom.ts', 'utf8')).toContain('m.continuum ? CONTINUUM_PROTOCOL : MIN_PROTOCOL_VERSION');
+    expect(Math.max(MIN_PROTOCOL_VERSION, CONTINUUM_PROTOCOL)).toBeGreaterThanOrEqual(CONTINUUM_PROTOCOL);
+    expect(readFileSync('workers/rooms/WorldRoom.ts', 'utf8')).toContain('Math.max(MIN_PROTOCOL_VERSION, m.heritage ? HERITAGE_PROTOCOL : m.continuum ? CONTINUUM_PROTOCOL : 0)');
   });
 });

@@ -1,3 +1,4 @@
+import { trimLines } from '../../core/trims';
 import { localX, dimOf, dimName } from '../../core/dimension';
 import { enchantLabel, ENCH } from '../../core/enchants';
 import { h } from '../dom';
@@ -69,6 +70,7 @@ export function itemTooltipLines(st: ItemStack, advanced = false): { text: strin
   if (!it) return [];
   const enchanted = !!st.en && Object.keys(st.en).length > 0;
   const out: { text: string; color: string }[] = [{ text: st.nm ? `"${st.nm}"` : st.lt ? 'Lodestone Compass' : it.name, color: st.nm ? '#55ffff' : enchanted || st.lt ? '#ffff55' : '#ffffff' }];
+  out.push(...trimLines(st));
   if (st.id === I.FIREWORK_ROCKET) out.push({ text: `Flight Duration: ${st.fl ?? 1}`, color: '#aaaaaa' });
   if (st.lt) out.push({ text: `Points to ${localX(st.lt[0])}, ${st.lt[1]}, ${st.lt[2]}${dimOf(st.lt[0]) !== 'overworld' ? ` (${dimName(st.lt[0])})` : ''}`, color: '#aaaaaa' });
   if (st.en) for (const [k, l] of Object.entries(st.en)) out.push({ text: enchantLabel(k, l), color: ENCH.get(k)?.curse ? '#ff5555' : '#aaaaaa' });

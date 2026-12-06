@@ -1,9 +1,10 @@
 import { ENCH } from './enchants';
+import { validTrim } from './trims';
 import { getItem, maxStack, fuelSeconds } from './items';
 import { CB, isShulker, shulkerId, COLORS } from './blocks';
 import { findRecipe, findSmelt, ingredientMatches, Recipe, RecipeBook, BASE_BOOK, Ingredient } from './crafting';
 
-export interface ItemStack { id: number; count: number; dmg?: number; ld?: number; en?: Record<string, number>; rc?: number; nm?: string; box?: (ItemStack | null)[]; lt?: number[]; fl?: number; wt?: number; cb?: number; }
+export interface ItemStack { id: number; count: number; dmg?: number; ld?: number; en?: Record<string, number>; rc?: number; nm?: string; box?: (ItemStack | null)[]; lt?: number[]; fl?: number; wt?: number; cb?: number; tr?: number; }
 
 export const INV_SIZE = 36;
 export const CHEST_SIZE = 27;
@@ -74,7 +75,13 @@ export function cloneStack(s: ItemStack | null): ItemStack | null {
   if (s.lt) c.lt = [...s.lt];
   if (s.fl) c.fl = s.fl;
   if (s.wt) c.wt = s.wt;
+  if (s.tr) c.tr = s.tr;
   return c;
+}
+
+export function equipTrim(e: number[] | undefined, slot: number): number {
+  if (!e || !(e[6] >= 64)) return 0;
+  return Math.floor(Math.floor(e[6] / 64) / 512 ** slot) % 512;
 }
 
 export function cloneInv(inv: PlayerInv): PlayerInv {
@@ -90,7 +97,7 @@ export function cloneInv(inv: PlayerInv): PlayerInv {
 }
 
 export function sameKind(a: ItemStack | null, b: ItemStack | null): boolean {
-  return !!a && !!b && a.id === b.id && (a.dmg ?? 0) === (b.dmg ?? 0) && (a.ld ?? 0) === (b.ld ?? 0) && enKey(a) === enKey(b) && (a.rc ?? 0) === (b.rc ?? 0) && (a.nm ?? '') === (b.nm ?? '') && !a.box && !b.box && (a.lt ?? []).join() === (b.lt ?? []).join() && (a.fl ?? 1) === (b.fl ?? 1) && (a.wt ?? 0) === (b.wt ?? 0);
+  return !!a && !!b && a.id === b.id && (a.dmg ?? 0) === (b.dmg ?? 0) && (a.ld ?? 0) === (b.ld ?? 0) && enKey(a) === enKey(b) && (a.rc ?? 0) === (b.rc ?? 0) && (a.nm ?? '') === (b.nm ?? '') && !a.box && !b.box && (a.lt ?? []).join() === (b.lt ?? []).join() && (a.fl ?? 1) === (b.fl ?? 1) && (a.wt ?? 0) === (b.wt ?? 0) && (a.tr ?? 0) === (b.tr ?? 0);
 }
 
 function enKey(s: ItemStack): string {
@@ -109,6 +116,7 @@ export function validStack(s: unknown): s is ItemStack {
     && (o.fl === undefined || (Number.isInteger(o.fl) && o.fl >= 1 && o.fl <= 3))
     && (o.wt === undefined || (Number.isInteger(o.wt) && o.wt >= 0 && o.wt <= 27))
     && (o.cb === undefined || (Number.isInteger(o.cb) && o.cb >= 0 && o.cb < 4096))
+    && (o.tr === undefined || validTrim(o.tr, o.id))
     && (o.lt === undefined || (Array.isArray(o.lt) && o.lt.length === 3 && o.lt.every((n: unknown) => typeof n === 'number' && Number.isInteger(n) && Math.abs(n) < 1e7)));
 }
 
@@ -565,13 +573,15 @@ export function equipmentOf(inv: PlayerInv): number[] {
     if (s.en && Object.keys(s.en).length) glint |= 1 << i;
     return s.id === 376 && s.ld ? 380 : s.id;
   });
-  return [...ids, glint];
+  let trims = 0;
+  for (let k = 3; k >= 0; k--) trims = trims * 512 + (inv.armor[k]?.tr && validTrim(inv.armor[k]!.tr, inv.armor[k]!.id) ? inv.armor[k]!.tr! : 0);
+  return [...ids, glint + trims * 64];
 }
 
 export function invHash(inv: PlayerInv): number {
   let h = 2166136261 >>> 0;
   const mixStack = (s: ItemStack | null) => {
-    const v = s ? (s.id * 131 + s.count * 7 + (s.dmg ?? 0) * 3 + 1 + (s.en ? enKey(s).length * 17 : 0) + (s.rc ?? 0) * 5) : 0;
+    const v = s ? (s.id * 131 + s.count * 7 + (s.dmg ?? 0) * 3 + 1 + (s.en ? enKey(s).length * 17 : 0) + (s.rc ?? 0) * 5 + (s.tr ?? 0) * 11) : 0;
     h ^= v;
     h = Math.imul(h, 16777619) >>> 0;
   };

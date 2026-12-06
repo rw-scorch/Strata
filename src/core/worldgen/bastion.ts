@@ -1,3 +1,4 @@
+import { addTemplates } from '../trims';
 import { Rng, hash2 } from '../rng';
 import { B, X, XV, makeBlock, FACING_DIRS } from '../blocks';
 import { I, toolId, armorId } from '../items';
@@ -37,13 +38,13 @@ function roll(r: Rng, table: Loot, rolls: number, guaranteed: ItemStack[] = []):
 
 export function bastionLoot(r: Rng, treasure: boolean, kind: BastionKind = 'housing'): (ItemStack | null)[] {
   if (treasure) {
-    return roll(r, [
+    return addTemplates(roll(r, [
       [6, () => ({ id: I.AETHERITE, count: 2 + r.int(5) })], [5, () => ({ id: 600 + XV.ANCIENT_DEBRIS, count: 1 + r.int(2) })],
       [8, () => ({ id: I.CINDERITE_SCRAP, count: 1 })], [4, () => ({ id: I.CINDERITE_INGOT, count: 1 })],
       [5, () => ({ id: B.GOLD_BLOCK, count: 2 + r.int(4) })], [6, () => ({ id: I.GOLD_INGOT, count: 3 + r.int(7) })],
       [5, () => ({ id: B.CRYING_OBSIDIAN, count: 3 + r.int(3) })], [5, () => ({ id: I.QUARTZ, count: 8 + r.int(16) })],
       [3, () => ({ id: toolId(4, 3), count: 1, dmg: r.int(800) })], [3, () => ({ id: armorId(3, 1), count: 1, dmg: r.int(300) })],
-    ], 3 + r.int(2), [{ id: I.UPGRADE_TEMPLATE, count: 1 }]);
+    ], 3 + r.int(2), [{ id: I.UPGRADE_TEMPLATE, count: 1 }]), [['snout', 0.083]]);
   }
   const table: Loot = [
     [12, () => ({ id: I.GOLD_INGOT, count: 2 + r.int(7) })], [6, () => ({ id: B.GOLD_BLOCK, count: 1 })], [12, () => ({ id: I.IRON_INGOT, count: 4 + r.int(6) })],
@@ -52,7 +53,7 @@ export function bastionLoot(r: Rng, treasure: boolean, kind: BastionKind = 'hous
     [12, () => ({ id: I.ARROW, count: 10 + r.int(19) })], [12, () => ({ id: GB, count: 1 + r.int(5) })], [8, () => ({ id: toolId(3, 3), count: 1, dmg: r.int(20) })],
   ];
   if (kind === 'stables') table.push([14, () => ({ id: I.LEATHER, count: 3 + r.int(5) })], [14, () => ({ id: I.RAW_PORK, count: 2 + r.int(4) })]);
-  return roll(r, table, 3 + r.int(3), r.chance(0.1) ? [{ id: I.UPGRADE_TEMPLATE, count: 1 }] : []);
+  return addTemplates(roll(r, table, 3 + r.int(3), r.chance(0.1) ? [{ id: I.UPGRADE_TEMPLATE, count: 1 }] : []), [['snout', 0.083]]);
 }
 
 type Get = (x: number, y: number, z: number) => number;

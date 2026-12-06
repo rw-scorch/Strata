@@ -1,3 +1,4 @@
+import { addTemplates } from '../trims';
 import { Rng, hash2 } from '../rng';
 import { B, X, XV, makeBlock, FACING_DIRS } from '../blocks';
 import { I, toolId, armorId } from '../items';
@@ -168,7 +169,7 @@ export function fortressLoot(r: Rng): (ItemStack | null)[] {
     let q = r.int(total);
     for (const [w, mk] of table) if ((q -= w) < 0) { let slot = r.int(27); for (let t = 0; t < 27 && items[slot]; t++) slot = (slot + 1) % 27; items[slot] = mk(); break; }
   }
-  return items;
+  return addTemplates(items, [['rib', 0.067]]);
 }
 
 type Get = (x: number, y: number, z: number) => number;

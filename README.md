@@ -371,6 +371,35 @@ WASD move · Space jump (double-tap to fly in Architect) · Shift crouch · Ctrl
   - Era-matched loot and trades: Prehistoric villagers trade flint, bone, packed mud and hay, with no metal tools, books, clocks or compasses; Ancient masons sell sandstone, mud brick and quartz pillars; Early modern librarians and cartographers sell compasses and clocks; Industrial toolsmiths sell rails, powered rails and minecarts; Modern masons sell concrete. Chests hold hut, temple, granary and factory loot to match.
   - Medieval villages and Modern towns are unchanged, and older parts of existing worlds generate exactly as before.
   - Protocol 52: players need v63 to join a v63 server.
+- **v70 Filigree (armor trims):**
+  - 18 Armor Trim Smithing Templates: Sentry, Dune, Coast, Wild, Ward, Eye, Vex, Tide, Snout, Rib, Spire, Wayfinder, Shaper, Silence, Raiser, Host, Flow and Bolt.
+  - At a Smithing Table, put a template, any armor piece and a trim material together to trim it. Materials: Quartz, Iron, Netherite, Redstone, Copper, Gold, Emerald, Diamond and Lapis. Amethyst and Resin are ready for when those items arrive.
+  - The trim keeps the armor's damage and enchantments, and stays through a Netherite upgrade. You can re-trim with a different pattern or material. A matching metal (iron on iron, for example) uses a darker shade, as in Minecraft.
+  - Trimmed armor shows "Upgrade: Coast Armor Trim, Redstone Material" in its tooltip.
+  - The Smithing Table shows armor and material outlines once a trim template is in, with hints and a red X when a piece can't be trimmed.
+  - Copy a template with 7 Diamonds, the template and its block (for example Cobblestone for Sentry, Sandstone for Dune, Prismarine for Tide, Netherrack for Rib, Purpur for Spire).
+  - Where to find them:
+    - Sentry and Vex: Pillager Outposts.
+    - Dune: Desert Pyramids.
+    - Coast: Shipwrecks.
+    - Wild: Jungle Temples.
+    - Eye: Strongholds.
+    - Snout: Bastion Remnants.
+    - Rib: Nether Fortresses.
+    - Spire: End Cities.
+    - Bolt and Flow: Trial Chamber vaults.
+    - Tide, Wayfinder, Shaper, Raiser and Host: Ocean Ruins.
+    - Ward and Silence: Dungeons.
+    - Strata has no Woodland Mansions, Ancient Cities, Trail Ruins or Elder Guardians yet, so those templates come from the nearest fitting structure.
+  - Inventory icons show the pattern on each piece, using the overlays from "Visual: Armor Trims" by Thanos (Thanos1716), CC BY-SA 4.0 (modrinth.com/resourcepack/visual-armor-trims). They are arranged into one sheet without editing any pixels. The sheet, src/resources/trims/visual_armor_trims.png, is shared under the same licence; see the LICENSE.txt beside it. The overlay is clipped to each icon, so it also works with resource packs.
+  - New built-in armor icons with fuller shapes for the trims to sit on, and built-in template icons.
+  - Worn trims show on other players and on you in third person:
+    - With a resource pack that has Minecraft's trim textures, those are used.
+    - Otherwise each pattern has its own built-in design on the armor texture.
+    - The simple armor look shows a band in the trim colour.
+  - Protocol 57: everyone needs v70 to join a v70 server.
+- **v69.1:**
+  - Fixed "Could not join" (this.renderer.setAtlas) when joining an online world whose textures differ from yours, such as a world set to default textures while you have a resource pack on.
 - **v69 Heritage:**
   - New Heritage switch under Era when making a Modern or Industrial world. Towns then look like they grew over time: an Early modern old town at the centre (timber houses, the market square and the church), an Industrial ring of brick terraces, townhouses and works around it, and the newest era's buildings out at the edge. Industrial towns get the Early modern core and an Industrial edge.
   - Each building keeps its own era's materials, interiors and chest loot. Villager trades follow the world's era.

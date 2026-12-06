@@ -731,7 +731,7 @@ export class WorldRoom extends DurableObject<Env> {
     const players = [...this.sessions.values()].filter((s) => s.pid).map((s) => ({ id: s.pid!, name: s.name }));
     const host = this.hostNow();
     if (host.phase === 'purge') { this.ctx.waitUntil(this.purge()); return { exists: false, code: '' }; }
-    return { exists: true, code: m.code, name: m.name, ownerName: m.ownerName, mode: m.mode, difficulty: m.difficulty, maxPlayers: m.maxPlayers, players, version: PROTOCOL_VERSION, min: m.heritage ? HERITAGE_PROTOCOL : m.continuum ? CONTINUUM_PROTOCOL : MIN_PROTOCOL_VERSION, pack: m.pack, arena: m.arena ?? null, ...(m.rules?.charter && m.rules.charter !== 'frontier' ? { charter: m.rules.charter } : {}), ...(host.phase === 'off' ? {} : { host }) };
+    return { exists: true, code: m.code, name: m.name, ownerName: m.ownerName, mode: m.mode, difficulty: m.difficulty, maxPlayers: m.maxPlayers, players, version: PROTOCOL_VERSION, min: Math.max(MIN_PROTOCOL_VERSION, m.heritage ? HERITAGE_PROTOCOL : m.continuum ? CONTINUUM_PROTOCOL : 0), pack: m.pack, arena: m.arena ?? null, ...(m.rules?.charter && m.rules.charter !== 'frontier' ? { charter: m.rules.charter } : {}), ...(host.phase === 'off' ? {} : { host }) };
   }
 
   private async handleInit(req: Request): Promise<Response> {
@@ -1235,7 +1235,7 @@ export class WorldRoom extends DurableObject<Env> {
     const hv = this.hostNow();
     if (hv.phase === 'purge') { await this.purge(); this.sendErr(s, 'unavailable', 'This world was deleted after its hosting lapsed.'); return; }
     if (hv.phase === 'locked') { this.sendErr(s, (msg.v ?? 0) >= 41 ? 'unpaid' : 'unavailable', `${m.name} is frozen because its hosting lapsed. The owner can renew it ($3 a month) or export it from the world page. Unless renewed it will be deleted on ${fmtDay(hv.purgeAt)}.`); return; }
-    if (typeof msg.v !== 'number' || msg.v < (m.heritage ? HERITAGE_PROTOCOL : m.continuum ? CONTINUUM_PROTOCOL : MIN_PROTOCOL_VERSION) || msg.v > PROTOCOL_VERSION) { this.sendErr(s, 'version', `Version mismatch: the world runs protocol ${PROTOCOL_VERSION}, your game uses ${msg.v}. Reload the page to update.`); return; }
+    if (typeof msg.v !== 'number' || msg.v < Math.max(MIN_PROTOCOL_VERSION, m.heritage ? HERITAGE_PROTOCOL : m.continuum ? CONTINUUM_PROTOCOL : 0) || msg.v > PROTOCOL_VERSION) { this.sendErr(s, 'version', `Version mismatch: the world runs protocol ${PROTOCOL_VERSION}, your game uses ${msg.v}. Reload the page to update.`); return; }
     const id = String(msg.id ?? ''), secret = String(msg.secret ?? '');
     if (!/^[a-zA-Z0-9-]{8,64}$/.test(id) || secret.length < 16 || secret.length > 128) { this.sendErr(s, 'auth', 'Invalid player credentials.'); return; }
     const ban = m.bans[id];

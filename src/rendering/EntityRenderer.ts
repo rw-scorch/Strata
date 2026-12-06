@@ -3,6 +3,8 @@ import * as THREE from 'three';
 import { MOB_BY_CODE, MobType, MOBS } from '../core/sim/mobs';
 import { PROFESSIONS } from '../core/trades';
 import { I, getItem, toolId, armorId, spearIndex } from '../core/items';
+import { decodeTrim, trimRGB, trimDarker } from '../core/trims';
+import { equipTrim } from '../core/inventory';
 import { BLOCKS, B, SB, customBoxes, CUSTOM_BOX, makeBlock } from '../core/blocks';
 import type { Appearance } from '../core/sim/WorldSim';
 import { COS_BY_ID, cleanEquipped, type CapeLook, type Equipped, type TitleLook, type TrailLook } from '../core/shop';
@@ -925,7 +927,7 @@ export class EntityRenderer {
       const g = !!(glint & (1 << (2 + s)));
       const layer: 1 | 2 = s === 2 ? 2 : 1;
       if (vanilla) {
-        const tex = this.atlas.armorTexture(mat, layer);
+        const tex = this.atlas.armorTexture(mat, layer, decodeTrim(equipTrim(e, s)) ? equipTrim(e, s) : 0);
         const inf = layer === 2 ? 0.5 : 1;
         const pieces: [string, VCube[]][] = s === 0 ? [['head', [{ o: [-4, -8, -4], s: [8, 8, 8], uv: [0, 0], inf }, { o: [-4, -8, -4], s: [8, 8, 8], uv: [32, 0], inf: inf + 0.5 }]]]
           : s === 1 ? [['body', [{ o: [-4, 0, -2], s: [8, 12, 4], uv: [16, 16], inf }]], ['right_arm', [{ o: [-3, -2, -2], s: [4, 12, 4], uv: [40, 16], inf }]], ['left_arm', [{ o: [-1, -2, -2], s: [4, 12, 4], uv: [40, 16], inf, mirror: true }]]]
@@ -943,6 +945,16 @@ export class EntityRenderer {
           mesh.position.set(...off);
           add(v.parts.get(part), mesh, [m], g);
         };
+        const tr = decodeTrim(equipTrim(e, s));
+        if (tr) {
+          const [r, gg, b] = trimRGB(tr.m, 176, trimDarker(id, tr.m));
+          const tc = (r << 16) | (gg << 8) | b;
+          const band = (part: string, size: [number, number, number], off: [number, number, number]) => { const m = this.material(); const mesh = new THREE.Mesh(boxGeo(size, tc), m); mesh.position.set(...off); add(v.parts.get(part), mesh, [m], g); };
+          if (s === 0) band('head', [0.54, 0.07, 0.54], [0, 0.06, 0]);
+          else if (s === 1) { band('body', [0.54, 0.07, 0.32], [0, -0.3, 0]); band('armL', [0.28, 0.06, 0.28], [0, 0.04, 0]); band('armR', [0.28, 0.06, 0.28], [0, 0.04, 0]); }
+          else if (s === 2) { band('legL', [0.29, 0.06, 0.29], [0, -0.04, 0]); band('legR', [0.29, 0.06, 0.29], [0, -0.04, 0]); }
+          else { band('legL', [0.3, 0.05, 0.32], [0, -0.52, -0.01]); band('legR', [0.3, 0.05, 0.32], [0, -0.52, -0.01]); }
+        }
         if (s === 0) box('head', [0.52, 0.5, 0.52], [0, 0.25, 0]);
         else if (s === 1) { box('body', [0.52, 0.72, 0.3], [0, 0, 0]); box('armL', [0.26, 0.4, 0.26], [0, -0.12, 0]); box('armR', [0.26, 0.4, 0.26], [0, -0.12, 0]); }
         else if (s === 2) { box('legL', [0.27, 0.5, 0.27], [0, -0.25, 0]); box('legR', [0.27, 0.5, 0.27], [0, -0.25, 0]); }

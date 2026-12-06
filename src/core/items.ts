@@ -1,3 +1,4 @@
+import { TRIM_PATTERNS, PATTERN_NAMES, TEMPLATE_BASE } from './trimData';
 import { BLOCKS, B, CB, ToolType, COLORS, COLOR_NAMES, DyeColor, SHAPE_MATS, slabItem, stairsItem, SLAB2, STAIRS2, SIGN_BASE, HANGING_SIGN_BASE, CHAIN, isShulker } from './blocks';
 
 export type ItemKind = 'block' | 'tool' | 'food' | 'armor' | 'material' | 'bucket' | 'placer';
@@ -158,6 +159,7 @@ mat(I.WITHER_SKULL, 'wither_skeleton_skull', 'Wither Skeleton Skull', 'A rare, b
 mat(I.CINDERITE_SCRAP, 'cinderite_scrap', 'Netherite Scrap', 'Smelted from Ancient Debris. Four of these and four gold make an ingot.');
 mat(I.CINDERITE_INGOT, 'cinderite_ingot', 'Netherite Ingot', 'The toughest metal there is. Upgrade Diamond gear with it at a Smithing Table.');
 mat(I.UPGRADE_TEMPLATE, 'cinderite_upgrade_smithing_template', 'Netherite Upgrade', 'A smithing template found in Bastion Remnants. Used up when you upgrade Diamond gear.');
+TRIM_PATTERNS.forEach((p, i) => mat(TEMPLATE_BASE + i, `${p}_armor_trim_smithing_template`, `${PATTERN_NAMES[i]} Armor Trim`, 'Smithing Template. Applies to armor: add an ingot or crystal at a Smithing Table to trim a piece.'));
 add({ id: I.SADDLE, key: 'saddle', name: 'Saddle', desc: 'Put it on a Strider to ride it across lava.', kind: 'material', texture: 'saddle', maxStack: 1, tab: 'tools' });
 add({ id: I.FUNGUS_STICK, key: 'warped_fungus_on_a_stick', name: 'Warped Fungus on a Stick', desc: 'Hold it while riding a Strider to steer where you look. Use it for a burst of speed.', kind: 'material', texture: 'warped_fungus_on_a_stick', maxStack: 1, durability: 100, tab: 'tools' });
 mat(I.GOLD_NUGGET, 'gold_nugget', 'Gold Nugget', 'A ninth of a gold ingot.');

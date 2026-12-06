@@ -1,0 +1,18 @@
+visual_armor_trims.png
+
+The armor trim item overlays in this file come from the resource pack
+"Visual: Armor Trims" (version 4.3) by Thanos (Thanos1716), published on Modrinth:
+https://modrinth.com/resourcepack/visual-armor-trims
+
+They are licensed under the Creative Commons Attribution-ShareAlike 4.0
+International licence (CC BY-SA 4.0):
+https://creativecommons.org/licenses/by-sa/4.0/
+
+Changes: the individual 16x16 overlay images were arranged into one sheet
+without editing any pixels. Columns are the 18 trim patterns in this order:
+sentry, dune, coast, wild, ward, eye, vex, tide, snout, rib, spire, wayfinder,
+shaper, silence, raiser, host, flow, bolt. Rows are helmet, chestplate,
+leggings, boots, netherite helmet, netherite boots.
+
+This sheet, as an adaptation, is shared under the same CC BY-SA 4.0 licence.
+The rest of Strata is not covered by this notice.

@@ -1,10 +1,10 @@
 export const GAME_NAME = 'Strata';
-export const GAME_VERSION = '0.69.0';
-export const PROTOCOL_VERSION = 56;
+export const GAME_VERSION = '0.70.0';
+export const PROTOCOL_VERSION = 57;
 export const CONTINUUM_PROTOCOL = 55;
 export const HERITAGE_PROTOCOL = 56;
 /** Oldest client protocol a server still accepts, so players on a cached page keep working after a deploy. */
-export const MIN_PROTOCOL_VERSION = 55;
+export const MIN_PROTOCOL_VERSION = 57;
 export const SAVE_VERSION = 2;
 
 export const CHUNK_SIZE = 16;

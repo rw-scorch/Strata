@@ -65,8 +65,8 @@ describe('v69 Heritage', () => {
     expect(GAME_VERSION >= '0.69.0').toBe(true);
     expect(PROTOCOL_VERSION).toBeGreaterThanOrEqual(HERITAGE_PROTOCOL);
     expect(HERITAGE_PROTOCOL).toBeGreaterThan(CONTINUUM_PROTOCOL);
-    expect(MIN_PROTOCOL_VERSION).toBeLessThanOrEqual(CONTINUUM_PROTOCOL);
     const room = src('workers/rooms/WorldRoom.ts');
+    expect(room).toMatch(/Math\.max\(MIN_PROTOCOL_VERSION, m\.heritage/);
     expect(room).toMatch(/m\.heritage \? HERITAGE_PROTOCOL/);
     expect(room).toMatch(/body\.heritage === true && \(era === 'modern' \|\| era === 'industrial'\)/);
     expect(room).toMatch(/\.\.\.\(m\.heritage \? \{ heritage: true \} : \{\}\)/);

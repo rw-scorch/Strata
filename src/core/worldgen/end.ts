@@ -1,3 +1,4 @@
+import { addTemplates } from '../trims';
 import { CHUNK_SIZE, CHUNK_VOLUME, LEGACY_HEIGHT, WORLD_HEIGHT } from '../constants';
 import { planCity, cityCell, type CityPlan } from './endCity';
 import { STRUCT3_LEVEL } from './genLevel';
@@ -366,7 +367,7 @@ export function cityLoot(r: Rng): (ItemStack | null)[] {
   ];
   const total = table.reduce((n, t) => n + t[0], 0);
   for (let i = 0, n = 2 + r.int(5); i < n; i++) { let q = r.int(total); for (const [w, mk] of table) if ((q -= w) < 0) { putIn(mk()); break; } }
-  return items;
+  return addTemplates(items, [['spire', 0.067]]);
 }
 
 

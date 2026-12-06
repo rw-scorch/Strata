@@ -1,3 +1,4 @@
+import { addTemplates, templateId } from '../trims';
 import { B, CB, NB, CHAIN, FRAME_EYE, makeBlock, FACING_DIRS, SHAPE_MATS, shapeBlock, SLAB_TOP, STAIRS_UP, sp, SPECIES, FENCE_BASE } from '../blocks';
 import { I, toolId, armorId } from '../items';
 import { Rng, hash2, mix32 } from '../rng';
@@ -199,6 +200,8 @@ export function vaultLoot(r: Rng): ItemStack[] {
     let pick = r.next() * total;
     for (const [id, a, b, w] of t) { if ((pick -= w) < 0) { out.push({ id, count: a + r.int(b - a + 1) }); break; } }
   }
+  if (r.chance(0.06)) out.push({ id: templateId('bolt'), count: 1 });
+  if (r.chance(0.02)) out.push({ id: templateId('flow'), count: 1 });
   if (r.chance(0.25)) {
     const books: [string, number][] = [['wind_burst', 1], ['mending', 1], ['density', 3], ['breach', 2], ['unbreaking', 3], ['efficiency', 4], ['protection', 3], ['sharpness', 4], ['feather_falling', 3], ['lunge', 2]];
     const [k, l] = books[r.int(books.length)];
@@ -222,8 +225,8 @@ function decorate(plan: StructurePlan, p: Piece, secret: number): void {
   const r = new Rng(mix32(p.seed ^ secret));
   const b = p.box;
   const cx = Math.floor((b.x0 + b.x1) / 2), cz = Math.floor((b.z0 + b.z1) / 2), fy = b.y0 + 1;
-  const chest = (x: number, y: number, z: number, table: [number, number, number, number][]) => { d.push([x, y, z, B.CHEST]); ents.push({ x, y, z, type: 'chest', items: lootFrom(r, table) }); };
   const st = plan.type === 'stronghold';
+  const chest = (x: number, y: number, z: number, table: [number, number, number, number][]) => { d.push([x, y, z, B.CHEST]); ents.push({ x, y, z, type: 'chest', items: st ? addTemplates(lootFrom(r, table), [['eye', 0.1]]) : lootFrom(r, table) }); };
   if (p.kind === 'corridor') {
     const len = p.axis === 'x' ? b.x1 - b.x0 : b.z1 - b.z0;
     for (let i = 2; i < len; i += 6) {
@@ -309,7 +312,7 @@ function decorate2(plan: StructurePlan, p: Piece, secret: number): boolean {
   const b = p.box;
   const cx = Math.floor((b.x0 + b.x1) / 2), cz = Math.floor((b.z0 + b.z1) / 2), fy = b.y0 + 1;
   const st = plan.type === 'stronghold';
-  const chest = (x: number, y: number, z: number, table: [number, number, number, number][], f = 0) => { d.push([x, y, z, makeBlock(B.CHEST, f)]); ents.push({ x, y, z, type: 'chest', items: lootFrom(r, table) }); };
+  const chest = (x: number, y: number, z: number, table: [number, number, number, number][], f = 0) => { d.push([x, y, z, makeBlock(B.CHEST, f)]); ents.push({ x, y, z, type: 'chest', items: st ? addTemplates(lootFrom(r, table), [['eye', 0.1]]) : lootFrom(r, table) }); };
   const barrel = (x: number, y: number, z: number, table: [number, number, number, number][]) => { d.push([x, y, z, B.BARREL]); ents.push({ x, y, z, type: 'chest', items: lootFrom(r, table) }); };
   const trial = (x: number, y: number, z: number, mob?: string) => { d.push([x, y, z, B.TRIAL_SPAWNER]); ents.push({ x, y, z, type: 'trial', items: [], mob: mob ?? (plan.v3 ? ['hollowed', 'rattlebone', 'duskweaver', 'breeze'][r.int(4)] : ['hollowed', 'rattlebone', 'duskweaver'][r.int(3)]) }); };
   const lane = (x: number, z: number) => Math.abs(x - cx) <= 1 || Math.abs(z - cz) <= 1;

@@ -9,6 +9,10 @@ import { BIOMES } from '../core/worldgen/biomes';
 import { defaultBlockTexture, defaultItemTexture, cloudTexture, hudIcon, Px } from './DefaultTextures';
 import type { ComposedPack, ImageSource } from './ResourcePackManager';
 import type { AnimInfo } from './ResourcePackImporter';
+import { decodeTrim, trimRGB, trimDarker, armorMaterialIndex, TRIM_PATTERNS } from '../core/trims';
+import { itemTrimCell, wornTrimMask } from './trimArt';
+
+const SAME_TRIM: Record<string, number> = { iron: 1, gold: 5, aetherite: 7, cinderite: 2 };
 
 export const FACE_SLOTS = 8;
 export const ATLAS_COLS = 32;
@@ -340,11 +344,8 @@ export class TextureAtlas {
     this.entityCanvases.set('shulker', c);
   }
 
-  armorTexture(mat: string, layer: 1 | 2): THREE.Texture {
-    const key = `${mat}_${layer}`;
-    const hit = this.armorTex.get(key);
-    if (hit) return hit;
-    let c = this.entityCanvases.get(`armor_${key}`) ?? null;
+  private armorCanvas(mat: string, layer: 1 | 2): HTMLCanvasElement {
+    let c = this.entityCanvases.get(`armor_${mat}_${layer}`) ?? null;
     if (c && mat === 'leather') {
       const out = document.createElement('canvas');
       out.width = c.width; out.height = c.height;
@@ -357,7 +358,43 @@ export class TextureAtlas {
       if (ov) g.drawImage(ov, 0, 0);
       c = out;
     }
-    if (!c) c = defaultArmorCanvas(mat, layer);
+    return c ?? defaultArmorCanvas(mat, layer);
+  }
+
+  private trimmedArmorCanvas(mat: string, layer: 1 | 2, code: number): HTMLCanvasElement {
+    const base = this.armorCanvas(mat, layer);
+    const t = decodeTrim(code);
+    if (!t) return base;
+    const out = document.createElement('canvas');
+    out.width = base.width; out.height = base.height;
+    const g = out.getContext('2d', { willReadFrequently: true })!;
+    g.drawImage(base, 0, 0);
+    const W = out.width, H = out.height, sx = W / 64, sy = H / 32;
+    const packMask = this.entityCanvases.get(`trim_${TRIM_PATTERNS[t.p]}_${layer}`);
+    const darker = SAME_TRIM[mat] === t.m;
+    const d = g.getImageData(0, 0, W, H);
+    let src: Uint8ClampedArray | null = null, mw = 64, mh = 32;
+    if (packMask) { mw = packMask.width; mh = packMask.height; src = packMask.getContext('2d', { willReadFrequently: true })!.getImageData(0, 0, mw, mh).data; }
+    const mask = src ? null : wornTrimMask(t.p, layer);
+    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+      const i = (y * W + x) * 4;
+      if (d.data[i + 3] === 0) continue;
+      let gray = 255;
+      if (src) { const mx = Math.floor(x * mw / W), my = Math.floor(y * mh / H), j = (my * mw + mx) * 4; if (src[j + 3] > 127) gray = src[j]; }
+      else gray = mask![Math.floor(y / sy) * 64 + Math.floor(x / sx)];
+      if (gray === 255) continue;
+      const [r, gg, b] = trimRGB(t.m, gray, darker);
+      d.data[i] = r; d.data[i + 1] = gg; d.data[i + 2] = b;
+    }
+    g.putImageData(d, 0, 0);
+    return out;
+  }
+
+  armorTexture(mat: string, layer: 1 | 2, trim = 0): THREE.Texture {
+    const key = `${mat}_${layer}_${trim}`;
+    const hit = this.armorTex.get(key);
+    if (hit) return hit;
+    const c = trim ? this.trimmedArmorCanvas(mat, layer, trim) : this.armorCanvas(mat, layer);
     const t = new THREE.CanvasTexture(c);
     t.magFilter = THREE.NearestFilter;
     t.minFilter = THREE.NearestFilter;
@@ -366,6 +403,36 @@ export class TextureAtlas {
     t.colorSpace = THREE.NoColorSpace;
     this.armorTex.set(key, t);
     return t;
+  }
+
+  private trimIcons = new Map<string, string>();
+  trimIconStyle(id: number, code: number): string {
+    const t = decodeTrim(code);
+    const it = ITEMS[id];
+    if (!t || !it?.armor) return '';
+    const key = `${id}:${code}`;
+    let url = this.trimIcons.get(key);
+    if (url === undefined) {
+      const cell = itemTrimCell(it.armor.slot, t.p, !!this.pack && armorMaterialIndex(id) === 4);
+      if (!cell) return '';
+      const c = document.createElement('canvas');
+      c.width = c.height = ICON_SIZE;
+      const g = c.getContext('2d')!;
+      const k = ICON_SIZE / 16, darker = trimDarker(id, t.m);
+      for (let y = 0; y < 16; y++) for (let x = 0; x < 16; x++) {
+        const gray = cell[y * 16 + x];
+        if (gray === 255) continue;
+        const [r, gg, b] = trimRGB(t.m, gray, darker);
+        g.fillStyle = `rgb(${r},${gg},${b})`;
+        g.fillRect(x * k, y * k, k, k);
+      }
+      const p = this.iconPos(id);
+      g.globalCompositeOperation = 'destination-in';
+      g.drawImage(this.iconCanvas, p.x, p.y, ICON_SIZE, ICON_SIZE, 0, 0, ICON_SIZE, ICON_SIZE);
+      url = c.toDataURL('image/png');
+      this.trimIcons.set(key, url);
+    }
+    return `background-image:url(${url});background-size:100% 100%;background-position:0 0`;
   }
 
   get playerSkinCount(): number { let n = 0; while (this.entityTextures.has(`player${n}`)) n++; return n; }

@@ -1,3 +1,4 @@
+import { addTemplates, type TrimPattern } from '../trims';
 import { SEA_LEVEL, CHUNK_SIZE } from '../constants';
 import { GH } from './genLevel';
 import { B, CB, NB, BLOCKS, SHAPE_MATS, FACING_DIRS, FENCE_BASE, STAIRS2, SLAB_TOP, STAIRS_UP, makeBlock, bid, sp, shapeBlock, terracottaId, woolId, trapdoorMeta, isWaterLike, isDoorBlock, isGate, LANTERN_HANGING, CAMPFIRE_LIT, SPECIES } from '../blocks';
@@ -214,7 +215,7 @@ class Build {
   found(u: number, y: number, w: number, v: number): void { this.fills.set(this.k(u, this.p.y + y, w), v); }
   chest(u: number, y: number, w: number, f: number, table: Table, id: number = B.CHEST, slots = 27): void {
     this.set(u, y, w, makeBlock(id, f));
-    this.ents.push({ x: u - this.ou, y: this.p.y + y, z: w - this.ow, type: 'chest', items: loot(this.r, table, slots) });
+    this.ents.push({ x: u - this.ou, y: this.p.y + y, z: w - this.ow, type: 'chest', items: addTemplates(loot(this.r, table, slots), TRIM_LOOT.get(table) ?? []) });
   }
   spawner(u: number, y: number, w: number, mob: string): void {
     this.set(u, y, w, B.SPAWNER);
@@ -255,6 +256,11 @@ const SHIP_TREASURE: Table = [[I.IRON_INGOT, 1, 5, 0.8], [I.GOLD_INGOT, 1, 5, 0.
 const RUIN: Table = [[I.COAL, 1, 4, 0.6], [I.WHEAT, 2, 3, 0.5], [I.ROTTEN_FLESH, 1, 3, 0.4], [I.GOLD_NUGGET, 1, 3, 0.5], [I.EMERALD, 1, 1, 0.25], [armorId(0, 3), 1, 1, 0.2], [toolId(1, 1), 1, 1, 0.2], [I.GOLDEN_APPLE, 1, 1, 0.06], [I.ENCHANTED_BOOK, 1, 1, 0.12]];
 const DUNGEON: Table = [[I.SADDLE, 1, 1, 0.3], [I.BONE, 1, 8, 0.6], [I.ROTTEN_FLESH, 1, 8, 0.5], [I.GUNPOWDER, 1, 8, 0.45], [I.STRING, 1, 8, 0.45], [I.BREAD, 1, 1, 0.4], [I.WHEAT, 1, 4, 0.4], [I.COAL, 1, 4, 0.35], [I.REDSTONE, 1, 4, 0.3], [I.IRON_INGOT, 1, 4, 0.3], [I.GOLD_INGOT, 1, 4, 0.2], [I.GOLDEN_APPLE, 1, 1, 0.12], [I.NAME_TAG, 1, 1, 0.2], [I.ENCHANTED_BOOK, 1, 1, 0.12], [I.BUCKET, 1, 1, 0.12]];
 const MINESHAFT: Table = [[I.BREAD, 1, 3, 0.5], [I.COAL, 3, 8, 0.5], [I.IRON_INGOT, 1, 5, 0.45], [I.GOLD_INGOT, 1, 3, 0.25], [I.REDSTONE, 4, 9, 0.3], [I.LAPIS, 4, 9, 0.25], [I.AETHERITE, 1, 2, 0.1], [B.RAIL, 4, 8, 0.4], [B.POWERED_RAIL, 1, 4, 0.2], [B.TORCH, 1, 16, 0.3], [I.GOLDEN_APPLE, 1, 1, 0.06], [I.NAME_TAG, 1, 1, 0.1], [I.ENCHANTED_BOOK, 1, 1, 0.1], [toolId(2, 0), 1, 1, 0.06], [I.BEETROOT_SEEDS, 2, 4, 0.2]];
+const TRIM_LOOT = new Map<Table, [TrimPattern | TrimPattern[], number][]>([
+  [OUTPOST, [['sentry', 0.25], ['vex', 0.1]]], [PYRAMID, [['dune', 0.143]]], [JUNGLE, [['wild', 0.333]]],
+  [SHIP_SUPPLY, [['coast', 0.167]]], [SHIP_MAP, [['coast', 0.167]]], [SHIP_TREASURE, [['coast', 0.167]]],
+  [RUIN, [['tide', 0.08], [['wayfinder', 'shaper', 'raiser', 'host'], 0.12]]], [DUNGEON, [['ward', 0.06], ['silence', 0.015]]],
+]);
 function DARK_OAK_LOG_ITEM(): number { return 880 + 5; }
 
 function noise(seed: number, u: number, y: number, w: number): number { return (hash2(u * 73 + y * 19, w * 31 - y * 7, seed) & 1023) / 1024; }

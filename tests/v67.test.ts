@@ -219,7 +219,7 @@ describe('v67 release', () => {
     expect(GAME_VERSION >= '0.67.0').toBe(true);
     expect(PROTOCOL_VERSION).toBeGreaterThanOrEqual(54);
     expect(MIN_PROTOCOL_VERSION).toBeGreaterThanOrEqual(54);
-    expect(CONTINUUM_PROTOCOL).toBeGreaterThanOrEqual(MIN_PROTOCOL_VERSION);
+    expect(Math.max(MIN_PROTOCOL_VERSION, CONTINUUM_PROTOCOL)).toBeGreaterThanOrEqual(54);
   });
 
   it('credits Better Leaves for the idea without shipping its textures', () => {

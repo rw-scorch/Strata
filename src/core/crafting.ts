@@ -1,3 +1,4 @@
+import { TRIM_PATTERNS, TEMPLATE_BASE, TEMPLATE_COPY } from './trims';
 import { XB, XV, SB, B, BLOCKS, COLORS, DyeColor, woolId, terracottaId, powderId, stainedGlassId, SHAPE_MATS, slabItem, stairsItem, TRAPDOOR_WOODS, CB, NB, WOODS, WALL_MATS, FENCE_BASE, GATE_BASE, WALL_BASE, GLASS_PANE, STAINED_PANE_BASE, WOOD_KINDS, STRIPPED_LOG_BASE, WOOD_BASE, STRIPPED_WOOD_BASE, DEEPSLATE_ORE_BASE, STARSHARD_BLOCK, shulkerId, PB, SU, wallId, carpetId } from './blocks';
 import { I, toolId, armorId, dyeId, SPEAR_MATS, getItem } from './items';
 import type { ItemStack } from './inventory';
@@ -197,6 +198,7 @@ shaped('cinderite_block', 'building', XB + XV.CINDERITE_BLOCK, 1, ['III', 'III',
 shapeless('cinderite_from_block', 'basics', I.CINDERITE_INGOT, 9, [XB + XV.CINDERITE_BLOCK]);
 shaped('smithing_table', 'decor', B.SMITHING_TABLE, 1, ['II', 'PP', 'PP'], { I: I.IRON_INGOT, P: 'planks' });
 shaped('cinderite_upgrade_copy', 'basics', I.UPGRADE_TEMPLATE, 2, ['DTD', 'DND', 'DDD'], { D: I.AETHERITE, T: I.UPGRADE_TEMPLATE, N: XB + XV.NETHERRACK });
+TRIM_PATTERNS.forEach((p, i) => shaped(`${p}_armor_trim_copy`, 'basics', TEMPLATE_BASE + i, 2, ['DTD', 'DMD', 'DDD'], { D: I.AETHERITE, T: TEMPLATE_BASE + i, M: TEMPLATE_COPY[i] }));
 shaped('chiseled_polished_blackstone', 'building', XB + XV.CHISELED_POLISHED_BLACKSTONE, 1, ['S', 'S'], { S: slabItem(19) });
 shaped('saddle', 'tools', I.SADDLE, 1, [' L ', 'LIL'], { L: I.LEATHER, I: I.IRON_INGOT });
 shaped('warped_fungus_on_a_stick', 'tools', I.FUNGUS_STICK, 1, ['  S', ' SX', 'S F'], { S: 4, X: I.STRING, F: B.WARPED_FUNGUS });

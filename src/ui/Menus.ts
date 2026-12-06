@@ -908,7 +908,7 @@ export class Menus {
     this.show(card('Credits', () => this.title(),
       h('p', { style: 'margin:0' }, h('b', {}, 'Strata'), ' is an original voxel sandbox for the browser, built with TypeScript, Three.js and Cloudflare Durable Objects.'),
       h('div', { class: 'section-title' }, 'Art and sound'),
-      h('p', { class: 'small', style: 'margin:0' }, 'Every built-in texture, creature, icon, sound effect and music phrase is generated procedurally by the game itself. No third-party art or audio is bundled.'),
+      h('p', { class: 'small', style: 'margin:0' }, 'Every built-in texture, creature, icon, sound effect and music phrase is generated procedurally by the game itself, except the armor trim icon overlays credited below. No other third-party art or audio is bundled.'),
       h('div', { class: 'section-title' }, 'Resource packs'),
       h('p', { class: 'small', style: 'margin:0' }, 'Imported resource packs stay on your device and remain the property of their creators. Use them in line with their licences and, for official Minecraft packs, the Minecraft EULA and usage guidelines.'),
       h('div', { class: 'section-title' }, 'Terra map data'),
@@ -916,6 +916,7 @@ export class Menus {
       h('div', { class: 'section-title' }, 'Open-source libraries'),
       h('p', { class: 'small', style: 'margin:0' }, 'three.js (MIT licence) · fflate (MIT licence) · QuickJS and quickjs-emscripten (MIT licence), used for Breach scripts'),
       h('p', { class: 'small', style: 'margin:0' }, 'Bushy Leaves is our own take on the idea behind Motschen\'s Better Leaves (MIT licence); the leaf edges are drawn from the game\'s own textures.'),
+      h('p', { class: 'small', style: 'margin:0' }, 'Armor trim item icons: "Visual: Armor Trims" by Thanos (Thanos1716), CC BY-SA 4.0. Arranged into one sheet, pixels unchanged; the sheet is shared under the same licence. modrinth.com/resourcepack/visual-armor-trims'),
       h('div', { class: 'section-title' }, 'Notice'),
       h('p', { class: 'small muted', style: 'margin:0' }, 'Strata is not an official Minecraft product and is not approved by or associated with Mojang or Microsoft. Minecraft is a trademark of Mojang Synergies AB.'),
     ));
