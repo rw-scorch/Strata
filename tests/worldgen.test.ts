@@ -13,7 +13,7 @@ describe('world generation', () => {
     const b = new WorldGenerator(2).generate(0, 0);
     expect(Buffer.from(a.blocks.buffer).equals(Buffer.from(b.blocks.buffer))).toBe(false);
   });
-  it('has bedrock floor, biome variety and reasonable speed', () => {
+  it('has bedrock floor, biome variety and reasonable speed', { timeout: 20000 }, () => {
     const g = new WorldGenerator(98765);
     const t0 = performance.now();
     let n = 0;

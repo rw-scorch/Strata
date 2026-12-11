@@ -1,10 +1,13 @@
+import { isBundle, bundleInsert, bundleTake, validBundle } from './bundle';
 import { ENCH } from './enchants';
 import { validTrim } from './trims';
-import { getItem, maxStack, fuelSeconds } from './items';
-import { CB, isShulker, shulkerId, COLORS } from './blocks';
+import { getItem, maxStack, fuelSeconds, I, isMapItem } from './items';
+const TIPPED_ARROW = I.TIPPED_ARROW, LINGERING_POTION = I.LINGERING_POTION, I_FILLED_MAP = I.FILLED_MAP, I_EMPTY_MAP = I.EMPTY_MAP, I_PAPER = I.PAPER, I_GLASS_PANE = GLASS_PANE;
+import { CB, isShulker, shulkerId, COLORS, GLASS_PANE } from './blocks';
 import { findRecipe, findSmelt, ingredientMatches, Recipe, RecipeBook, BASE_BOOK, Ingredient } from './crafting';
+import { validPt, hasPotion, isPotionItem, isBrewIngredient } from './brewing';
 
-export interface ItemStack { id: number; count: number; dmg?: number; ld?: number; en?: Record<string, number>; rc?: number; nm?: string; box?: (ItemStack | null)[]; lt?: number[]; fl?: number; wt?: number; cb?: number; tr?: number; }
+export interface ItemStack { id: number; count: number; dmg?: number; ld?: number; en?: Record<string, number>; rc?: number; nm?: string; box?: (ItemStack | null)[]; bd?: ItemStack[]; lt?: number[]; fl?: number; wt?: number; cb?: number; tr?: number; tv?: number; bp?: number[]; sh?: number[]; pt?: number; mp?: number; }
 
 export const INV_SIZE = 36;
 export const CHEST_SIZE = 27;
@@ -21,7 +24,7 @@ export interface PlayerInv {
   ender?: (ItemStack | null)[];
 }
 
-export type ContainerKind = 'chest' | 'furnace' | 'enchant' | 'anvil' | 'smith';
+export type ContainerKind = 'chest' | 'furnace' | 'enchant' | 'anvil' | 'smith' | 'loom' | 'crafter' | 'beacon' | 'brew' | 'carto';
 export type SlotGroup = 'inv' | 'armor' | 'craft' | 'out' | 'cont' | 'off';
 export interface SlotRef { c: SlotGroup; i: number; }
 
@@ -43,9 +46,11 @@ export interface InvContext {
   inv: PlayerInv;
   container: (ItemStack | null)[] | null;
   containerKind: ContainerKind | null;
+  locked?: number;
   creative: boolean;
   drop: (stack: ItemStack) => void;
   crafted?: (recipe: Recipe, times: number) => void;
+  finish?: (recipe: Recipe, stack: ItemStack) => ItemStack | null;
   split?: ((joined: (ItemStack | null)[]) => void) | null;
   book?: RecipeBook;
   sealed?: boolean;
@@ -72,10 +77,16 @@ export function cloneStack(s: ItemStack | null): ItemStack | null {
   if (s.rc) c.rc = s.rc;
   if (s.nm) c.nm = s.nm;
   if (s.box) c.box = s.box.map(cloneStack);
+  if (s.bd?.length) c.bd = s.bd.map((x) => cloneStack(x)!);
   if (s.lt) c.lt = [...s.lt];
   if (s.fl) c.fl = s.fl;
   if (s.wt) c.wt = s.wt;
   if (s.tr) c.tr = s.tr;
+  if (s.tv !== undefined) c.tv = s.tv;
+  if (s.bp?.length) c.bp = [...s.bp];
+  if (s.sh?.length) c.sh = [...s.sh];
+  if (s.pt) c.pt = s.pt;
+  if (s.mp !== undefined) c.mp = s.mp;
   return c;
 }
 
@@ -97,7 +108,7 @@ export function cloneInv(inv: PlayerInv): PlayerInv {
 }
 
 export function sameKind(a: ItemStack | null, b: ItemStack | null): boolean {
-  return !!a && !!b && a.id === b.id && (a.dmg ?? 0) === (b.dmg ?? 0) && (a.ld ?? 0) === (b.ld ?? 0) && enKey(a) === enKey(b) && (a.rc ?? 0) === (b.rc ?? 0) && (a.nm ?? '') === (b.nm ?? '') && !a.box && !b.box && (a.lt ?? []).join() === (b.lt ?? []).join() && (a.fl ?? 1) === (b.fl ?? 1) && (a.wt ?? 0) === (b.wt ?? 0) && (a.tr ?? 0) === (b.tr ?? 0);
+  return !!a && !!b && a.id === b.id && (a.dmg ?? 0) === (b.dmg ?? 0) && (a.ld ?? 0) === (b.ld ?? 0) && enKey(a) === enKey(b) && (a.rc ?? 0) === (b.rc ?? 0) && (a.nm ?? '') === (b.nm ?? '') && !a.box && !b.box && !a.bd && !b.bd && (a.lt ?? []).join() === (b.lt ?? []).join() && (a.fl ?? 1) === (b.fl ?? 1) && (a.wt ?? 0) === (b.wt ?? 0) && (a.tr ?? 0) === (b.tr ?? 0) && (a.tv ?? 0) === (b.tv ?? 0) && (a.bp ?? []).join() === (b.bp ?? []).join() && (a.sh ?? []).join() === (b.sh ?? []).join() && (a.pt ?? 0) === (b.pt ?? 0) && (a.mp ?? -1) === (b.mp ?? -1);
 }
 
 function enKey(s: ItemStack): string {
@@ -113,10 +124,16 @@ export function validStack(s: unknown): s is ItemStack {
     && (o.en === undefined || validEn(o.en)) && (o.rc === undefined || (Number.isInteger(o.rc) && o.rc >= 0 && o.rc < 1 << 20))
     && (o.nm === undefined || (typeof o.nm === 'string' && o.nm.length > 0 && o.nm.length <= 50 && !/[\u0000-\u001f<>]/.test(o.nm)))
     && (o.box === undefined || validBox(o.box))
+    && (o.bd === undefined || (isBundle(o.id) && validBundle(o.bd, validStack)))
     && (o.fl === undefined || (Number.isInteger(o.fl) && o.fl >= 1 && o.fl <= 3))
     && (o.wt === undefined || (Number.isInteger(o.wt) && o.wt >= 0 && o.wt <= 27))
     && (o.cb === undefined || (Number.isInteger(o.cb) && o.cb >= 0 && o.cb < 4096))
     && (o.tr === undefined || validTrim(o.tr, o.id))
+    && (o.tv === undefined || (Number.isInteger(o.tv) && o.tv >= 0 && o.tv < 1 << 24))
+    && (o.bp === undefined || (Array.isArray(o.bp) && o.bp.length <= 6 && o.bp.every((n: unknown) => Number.isInteger(n) && (n as number) >= 16 && (n as number) < 38 * 16)))
+    && (o.sh === undefined || (Array.isArray(o.sh) && o.sh.length === 4 && o.sh.every((n: unknown) => Number.isInteger(n) && (n as number) >= 0 && (n as number) <= 13)))
+    && (o.pt === undefined || (validPt(o.pt) && hasPotion(o.id)))
+    && (o.mp === undefined || (Number.isInteger(o.mp) && o.mp >= 0 && o.mp < 1 << 20))
     && (o.lt === undefined || (Array.isArray(o.lt) && o.lt.length === 3 && o.lt.every((n: unknown) => typeof n === 'number' && Number.isInteger(n) && Math.abs(n) < 1e7)));
 }
 
@@ -175,6 +192,9 @@ export function canPlaceIn(ctx: InvContext, s: SlotRef, stack: ItemStack): boole
   if (s.c === 'cont' && ctx.sealed && (isShulker(stack.id) || stack.box)) return false;
   if (s.c === 'armor') return getItem(stack.id)?.armor?.slot === s.i;
   if (s.c === 'cont' && ctx.containerKind === 'enchant' && s.i === 1) return stack.id === 389;
+  if (s.c === 'cont' && ctx.containerKind === 'crafter' && ((ctx.locked ?? 0) >> s.i) & 1) return false;
+  if (s.c === 'cont' && ctx.containerKind === 'beacon') return [262, 264, 265, 295, 422].includes(stack.id);
+  if (s.c === 'cont' && ctx.containerKind === 'brew') return s.i < 3 ? isPotionItem(stack.id) || stack.id === 439 : s.i === 3 ? isBrewIngredient(stack.id) : stack.id === 397;
   if (s.c === 'cont' && ctx.containerKind === 'furnace') {
     if (s.i === 2) return false;
     if (s.i === 1) return fuelSeconds(stack.id) > 0;
@@ -186,6 +206,7 @@ function slotLimit(s: SlotRef, id: number, ctx?: InvContext): number {
   if (s.c === 'armor') return 1;
   if (s.c === 'cont' && s.i === 0 && ctx?.containerKind === 'enchant') return 1;
   if (s.c === 'cont' && s.i === 1 && ctx?.containerKind === 'smith') return 1;
+  if (s.c === 'cont' && s.i < 3 && ctx?.containerKind === 'brew') return 1;
   return maxStack(id);
 }
 
@@ -193,7 +214,22 @@ export function craftGrid(inv: PlayerInv): (ItemStack | null)[] {
   return inv.craft.slice(0, inv.craftSize * inv.craftSize);
 }
 
+export const MAP_CLONING: Recipe = { id: 'map_cloning', group: 'basics', result: I_FILLED_MAP, count: 1, shapeless: [] };
+export const MAP_EXTENDING: Recipe = { id: 'map_extending', group: 'basics', result: I_FILLED_MAP, count: 1, shapeless: [] };
+function mapRecipe(g: (ItemStack | null)[], size: number): { recipe: Recipe; stack: ItemStack } | null {
+  const cells = g.filter((s): s is ItemStack => !!s);
+  const filled = cells.filter((s) => isMapItem(s.id));
+  if (filled.length !== 1 || filled[0].mp === undefined) return null;
+  const mp = filled[0].mp, kind = filled[0].id;
+  const empty = cells.filter((s) => s.id === I_EMPTY_MAP).length;
+  if (empty > 0 && empty + 1 === cells.length) return { recipe: MAP_CLONING, stack: { id: kind, count: empty + 1, mp } };
+  if (size === 3 && g[4]?.id === I_FILLED_MAP && cells.length === 9 && g.every((s, i) => i === 4 || s?.id === I_PAPER)) return { recipe: MAP_EXTENDING, stack: { id: I_FILLED_MAP, count: 1, mp } };
+  return null;
+}
+
 export function craftResult(inv: PlayerInv, book: RecipeBook = BASE_BOOK): { recipe: Recipe; stack: ItemStack } | null {
+  const special = mapRecipe(craftGrid(inv), inv.craftSize);
+  if (special) return special;
   const r = findRecipe(craftGrid(inv), inv.craftSize, book);
   if (!r) return null;
   const stack: ItemStack = r.fl ? { id: r.result, count: r.count, fl: r.fl } : { id: r.result, count: r.count };
@@ -201,6 +237,17 @@ export function craftResult(inv: PlayerInv, book: RecipeBook = BASE_BOOK): { rec
     const src = craftGrid(inv).find((s) => s && isShulker(s.id));
     if (src?.box) stack.box = src.box.map((x) => (x ? cloneStack(x) : null));
     if (src?.nm) stack.nm = src.nm;
+  }
+  if (isBundle(r.result)) {
+    const src = craftGrid(inv).find((s) => s && isBundle(s.id));
+    if (src?.bd) stack.bd = src.bd.map((x) => cloneStack(x)!);
+    if (src?.nm) stack.nm = src.nm;
+  }
+  if (r.result === TIPPED_ARROW) { const pt = craftGrid(inv).find((s) => s?.id === LINGERING_POTION)?.pt; if (pt) stack.pt = pt; }
+  if (r.result === 1400 && inv.craftSize === 3) {
+    const g = craftGrid(inv), face = (s: ItemStack | null) => (s && s.id >= 972 && s.id < 985 ? s.id - 971 : 0);
+    const sh = [face(g[7]), face(g[5]), face(g[1]), face(g[3])];
+    if (sh.some(Boolean)) stack.sh = sh;
   }
   return { recipe: r, stack };
 }
@@ -275,25 +322,57 @@ function takeOutput(ctx: InvContext, toInventory: boolean): boolean {
     for (let guard = 0; guard < 64; guard++) {
       const cur = craftResult(inv, ctx.book);
       if (!cur || cur.recipe.id !== res.recipe.id) break;
+      const done = ctx.finish ? ctx.finish(cur.recipe, { ...cur.stack }) : { ...cur.stack };
+      if (!done) break;
       const probe = inv.slots.map(cloneStack);
-      if (addToSlots(probe, { ...cur.stack }, MAIN_FIRST) > 0) break;
-      addToSlots(inv.slots, { ...cur.stack }, MAIN_FIRST);
+      if (addToSlots(probe, { ...done }, MAIN_FIRST) > 0) break;
+      addToSlots(inv.slots, done, MAIN_FIRST);
       consumeCraft(inv);
       times++;
     }
     if (times > 0) ctx.crafted?.(res.recipe, times);
     return times > 0;
   }
+  const out = ctx.finish ? ctx.finish(res.recipe, { ...res.stack }) : { ...res.stack };
+  if (!out) return false;
   const c = inv.cursor;
   if (c) {
-    if (!sameKind(c, res.stack) || c.count + res.stack.count > maxStack(c.id)) return false;
-    c.count += res.stack.count;
+    if (!sameKind(c, out) || c.count + out.count > maxStack(c.id)) return false;
+    c.count += out.count;
   } else {
-    inv.cursor = { ...res.stack };
+    inv.cursor = out;
   }
   consumeCraft(inv);
   ctx.crafted?.(res.recipe, 1);
   return true;
+}
+
+function bundleClick(ctx: InvContext, arr: (ItemStack | null)[], i: number, s: SlotRef): boolean | null {
+  const inv = ctx.inv, cur = inv.cursor, slot = arr[i];
+  if (cur && isBundle(cur.id) && cur.count === 1) {
+    if (slot) {
+      const n = bundleInsert(cur, slot);
+      if (n > 0) { slot.count -= n; if (slot.count <= 0) arr[i] = null; }
+      return true;
+    }
+    const out = bundleTake(cur);
+    if (!out) return null;
+    if (!canPlaceIn(ctx, s, out)) { (cur.bd ??= []).unshift(out); return false; }
+    arr[i] = out;
+    return true;
+  }
+  if (slot && isBundle(slot.id) && slot.count === 1) {
+    if (cur) {
+      const n = bundleInsert(slot, cur);
+      if (n > 0) { cur.count -= n; if (cur.count <= 0) inv.cursor = null; }
+      return true;
+    }
+    const out = bundleTake(slot);
+    if (!out) return null;
+    inv.cursor = out;
+    return true;
+  }
+  return null;
 }
 
 function click(ctx: InvContext, s: SlotRef, button: 0 | 1): boolean {
@@ -303,6 +382,7 @@ function click(ctx: InvContext, s: SlotRef, button: 0 | 1): boolean {
   const inv = ctx.inv;
   const slot = arr[s.i];
   const cur = inv.cursor;
+  if (button === 1) { const r = bundleClick(ctx, arr, s.i, s); if (r !== null) return r; }
   if (!cur && !slot) return true;
   if (!cur && slot) {
     if (button === 0) { inv.cursor = slot; arr[s.i] = null; }
@@ -371,6 +451,12 @@ function quickMove(ctx: InvContext, s: SlotRef, one = false): boolean {
         const target = findSmelt(moving.id, ctx.book) ? 0 : fuelSeconds(moving.id) > 0 ? 1 : -1;
         if (target < 0) return false;
         left = addToSlots(ctx.container, moving, [target]);
+      } else if (ctx.containerKind === 'brew') {
+        const bottle = isPotionItem(moving.id) || moving.id === 439;
+        const target = moving.id === 397 ? [4, 3] : bottle ? [0, 1, 2] : isBrewIngredient(moving.id) ? [3] : [];
+        if (!target.length) return false;
+        if (bottle) { let n = moving.count; for (const i of target) if (n > 0 && !ctx.container[i]) { ctx.container[i] = { ...moving, count: 1 }; n--; } left = n; }
+        else left = addToSlots(ctx.container, moving, target);
       } else {
         left = addToSlots(ctx.container, moving);
       }
@@ -581,7 +667,7 @@ export function equipmentOf(inv: PlayerInv): number[] {
 export function invHash(inv: PlayerInv): number {
   let h = 2166136261 >>> 0;
   const mixStack = (s: ItemStack | null) => {
-    const v = s ? (s.id * 131 + s.count * 7 + (s.dmg ?? 0) * 3 + 1 + (s.en ? enKey(s).length * 17 : 0) + (s.rc ?? 0) * 5 + (s.tr ?? 0) * 11) : 0;
+    const v = s ? (s.id * 131 + s.count * 7 + (s.dmg ?? 0) * 3 + 1 + (s.en ? enKey(s).length * 17 : 0) + (s.rc ?? 0) * 5 + (s.tr ?? 0) * 11 + (s.mp ?? 0) * 13 + (s.bd ? s.bd.reduce((a, x) => a * 31 + x.id * 7 + x.count, 1) % 1000003 : 0)) : 0;
     h ^= v;
     h = Math.imul(h, 16777619) >>> 0;
   };
@@ -652,4 +738,12 @@ export function allStacks(inv: PlayerInv): ItemStack[] {
   const out: ItemStack[] = [];
   for (const s of [...inv.slots, ...inv.armor, ...inv.craft, inv.cursor, ...(inv.off ?? [])]) if (s) out.push(cloneStack(s)!);
   return out;
+}
+
+export function cartoResult(map: ItemStack | null, extra: ItemStack | null): ItemStack | null {
+  if (!map || !isMapItem(map.id) || map.mp === undefined || !extra) return null;
+  if (extra.id === I_PAPER && map.id === I_FILLED_MAP) return { id: I_FILLED_MAP, count: 1, mp: map.mp };
+  if (extra.id === I_GLASS_PANE) return { id: map.id, count: 1, mp: map.mp };
+  if (extra.id === I_EMPTY_MAP) return { id: map.id, count: 2, mp: map.mp };
+  return null;
 }

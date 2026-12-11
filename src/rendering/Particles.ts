@@ -1,13 +1,15 @@
 import * as THREE from 'three';
 import type { WorldUniforms } from './ChunkMaterial';
 import type { BlockReader } from '../core/physics';
-import { isSolid, BLOCKS, blockId, isBaseId, ID_LIMIT, CB, DRIP_DOWN, B, isSoulSand, CAMPFIRE_LIT } from '../core/blocks';
+import { isSolid, BLOCKS, blockId, isBaseId, ID_LIMIT, CB, DRIP_DOWN, B, isSoulSand, CAMPFIRE_LIT, SU, OB } from '../core/blocks';
+import { geyserAt, eruptionLeft, geyserHeight, type Geyser } from '../core/geyser';
+import { SPARK_FRICTION, SPARK_GRAVITY, SWEEP_LIFE, type HitSpark } from '../core/sim/hitFx';
 
 const MAX = 1400;
 
-interface P { x: number; y: number; z: number; vx: number; vy: number; vz: number; life: number; max: number; tile: number; su: number; sv: number; size: number; r: number; g: number; b: number; grav: number; bright: number; wander?: number; glow?: number; leaf?: boolean; }
+interface P { x: number; y: number; z: number; vx: number; vy: number; vz: number; life: number; max: number; tile: number; su: number; sv: number; size: number; r: number; g: number; b: number; grav: number; bright: number; wander?: number; glow?: number; leaf?: boolean; anim?: number[]; whole?: boolean; drag?: number; }
 
-export interface AmbientEnv { night: number; cave: number; rain: number; underwater: boolean; fx?: string | null; fxAmt?: number; day?: number; dust?: [number, number, number]; }
+export interface AmbientEnv { tick?: number; night: number; cave: number; rain: number; underwater: boolean; fx?: string | null; fxAmt?: number; day?: number; dust?: [number, number, number]; }
 const LEAVES = new Uint8Array(ID_LIMIT);
 const LEAF_FALL: [number, number, number][] = [[0.86, 0.42, 0.12], [0.95, 0.66, 0.2], [0.72, 0.2, 0.16], [0.9, 0.55, 0.18]];
 for (const b of BLOCKS) if (b && isBaseId(b.id) && b.render === "leaves") LEAVES[b.id] = 1;
@@ -21,6 +23,11 @@ export class Particles {
   private geo: THREE.BufferGeometry;
   level: 'off' | 'low' | 'high' = 'high';
   fallingLeaves = true;
+  tex: Record<string, number[]> = {};
+  private sprite(name: string, r: number, g: number, b: number): Partial<P> {
+    const a = this.tex[name];
+    return a?.length ? { anim: a, tile: a[0], su: 4, r: 1, g: 1, b: 1 } : { r, g, b };
+  }
   leafLook: ((id: number) => { tile: number; r: number; g: number; b: number }) | null = null;
   private leafT = 0;
 
@@ -38,9 +45,9 @@ export class Particles {
         varying vec4 vData; varying vec4 vCol; varying float vFog;
         void main(){ vec4 c;
           if (vData.x >= 0.0) { float col = mod(vData.x, uAtlasGrid.x); float row = floor(vData.x / uAtlasGrid.x + 0.0001);
-            vec2 f = vec2(vData.y, vData.z) + gl_PointCoord * 0.25; c = texture2D(uAtlas, (vec2(col,row) + clamp(f, 0.02, 0.98)) / uAtlasGrid);
+            vec2 f = vData.y > 3.5 ? gl_PointCoord : vec2(vData.y, vData.z) + gl_PointCoord * 0.25; c = texture2D(uAtlas, (vec2(col,row) + clamp(f, 0.02, 0.98)) / uAtlasGrid);
             if (c.a < 0.5) discard; c.rgb *= vCol.rgb; }
-          else { c = vec4(vCol.rgb, 1.0); if (vData.y > 1.5) { float r = length(gl_PointCoord - 0.5); float a = (1.0 - r * 2.0) * 0.6; if (fract(sin(dot(floor(gl_FragCoord.xy * 0.5), vec2(12.9898, 78.233))) * 43758.5453) > a) discard; } else if (vData.y > 0.5) { float r = length(gl_PointCoord - 0.5); if (r > 0.5) discard; c.rgb *= 1.0 - r * 1.4; } }
+          else { c = vec4(vCol.rgb, 1.0); if (vData.y > 2.5) { vec2 cell = floor(gl_PointCoord * 8.0); vec2 q = (cell + 0.5) / 8.0; float r = length(q - 0.5); float n = fract(sin(dot(cell + vData.z, vec2(12.9898, 78.233))) * 43758.5453); if (r > 0.38 + n * 0.12) discard; c.rgb *= 0.8 + 0.2 * (1.0 - q.y) + n * 0.04; } else if (vData.y > 1.5) { float r = length(gl_PointCoord - 0.5); float a = (1.0 - r * 2.0) * 0.6; if (fract(sin(dot(floor(gl_FragCoord.xy * 0.5), vec2(12.9898, 78.233))) * 43758.5453) > a) discard; } else if (vData.y > 0.5) { float r = length(gl_PointCoord - 0.5); if (r > 0.5) discard; c.rgb *= 1.0 - r * 1.4; } }
           c.rgb *= vCol.a;
           gl_FragColor = vec4(mix(c.rgb, uFogColor, smoothstep(uFogNear, uFogFar, vFog)), 1.0); }`,
       depthWrite: true,
@@ -65,12 +72,48 @@ export class Particles {
   private caveScanT = 9;
   private spores: number[] = [];
   private drips: number[] = [];
-  private springs: number[] = [];
-  private springT = 0;
+  private springs: Geyser[] = [];
+  private geyserScanT = 9;
+  private geyserAcc = new Map<string, number>();
   private sporeT = 0;
   private dripT = 0;
   private camps: number[] = [];
+  private flies: number[] = [];
+  private flyT = 0;
   private campT = 0;
+
+  private geyserFx(dt: number, tick: number): void {
+    const k = this.level === 'low' ? 0.35 : 1;
+    for (const g of this.springs) {
+      const key = `${g.x},${g.y},${g.z}`;
+      let acc = (this.geyserAcc.get(key) ?? 0) + dt;
+      const left = eruptionLeft(g, tick), H = geyserHeight(g), x0 = g.x + 0.5, z0 = g.z + 0.5;
+      const rate = (left > 0 ? 70 : g.heat ? 3 : 4) * k;
+      while (acc * rate >= 1) {
+        acc -= 1 / rate;
+        const ox = (Math.random() - 0.5) * 0.7, oz = (Math.random() - 0.5) * 0.7;
+        if (left > 0) {
+          const r = Math.random();
+          if (r < 0.62) {
+            const t = 0.9 + Math.random() * 0.5, up = Math.max(0.5, H - 0.5 - Math.random() * 2) / t;
+            this.add({ x: x0 + ox * 1.1, y: g.top - 0.4, z: z0 + oz * 1.1, vx: ox * 0.45, vy: up, vz: oz * 0.3, life: 0, max: t, tile: -1, su: 3, sv: Math.random() * 64, size: 0.48 + Math.random() * 0.36 + g.n * 0.06, grav: 0, bright: 1.05, wander: 0.25, ...this.sprite('geyser_plume', 0.96, 0.97, 0.98) } as P);
+          } else if (r < 0.84) {
+            this.add({ x: x0 + ox * 1.4, y: g.top + H - 1 - Math.random() * 2, z: z0 + oz * 1.4, vx: ox * 2, vy: 0.3 + Math.random() * 0.4, vz: oz * 2, life: 0, max: 1.4 + Math.random(), tile: -1, su: 3, sv: Math.random() * 64, size: 0.8 + Math.random() * 0.6 + g.n * 0.1, grav: 0, bright: 1.05, wander: 0.5, ...this.sprite('geyser_poof', 0.97, 0.97, 0.98) } as P);
+          } else {
+            const a = Math.random() * Math.PI * 2, sp = 1 + Math.random() * 1.2 * g.n;
+            this.add({ x: x0, y: g.top + 0.05, z: z0, vx: Math.cos(a) * sp, vy: 0.2 + Math.random() * 0.3, vz: Math.sin(a) * sp, life: 0, max: 0.8 + Math.random() * 0.5, tile: -1, su: 3, sv: Math.random() * 64, size: 0.35 + Math.random() * 0.25, grav: 0, bright: 1, wander: 0.3, ...this.sprite('geyser_base', 0.93, 0.95, 0.96) } as P);
+          }
+        } else if (!g.heat && Math.random() < 0.5) {
+          const a = Math.random() * Math.PI * 2, d = Math.random() * 3;
+          this.add({ x: x0 + Math.cos(a) * d, y: g.top + 0.05, z: z0 + Math.sin(a) * d, vx: (Math.random() - 0.5) * 0.2, vy: 0.08 + Math.random() * 0.12, vz: (Math.random() - 0.5) * 0.2, life: 0, max: 3 + Math.random() * 2.5, tile: -1, su: 3, sv: Math.random() * 64, size: 0.26 + Math.random() * 0.2, grav: -0.02, bright: 0.85, wander: 0.4, ...this.sprite('noxious_gas', 0.8, 0.84, 0.42) } as P);
+        } else {
+          this.add({ x: x0 + ox, y: g.y + 1.05, z: z0 + oz, vx: 0, vy: 1.4 + Math.random(), vz: 0, life: 0, max: Math.max(0.3, (g.top - g.y - 1) / 2), tile: -1, su: 1, sv: 0, size: 0.06, grav: 0, bright: 1, wander: 0.15, ...this.sprite('bubble', 0.85, 0.95, 1) } as P);
+        }
+      }
+      this.geyserAcc.set(key, acc);
+    }
+    if (this.geyserAcc.size > 64) this.geyserAcc.clear();
+  }
 
   ambient(dt: number, cx: number, cy: number, cz: number, env: AmbientEnv, world: BlockReader): void {
     if (this.level === 'off') return;
@@ -101,20 +144,26 @@ export class Particles {
     this.caveScanT += dt;
     if (this.caveScanT > 1.5) {
       this.caveScanT = 0;
-      const sp: number[] = [], dr: number[] = [], cf: number[] = [], ss: number[] = [];
+      const sp: number[] = [], dr: number[] = [], cf: number[] = [], ff: number[] = [];
       const bx = Math.floor(cx), by = Math.floor(cy), bz = Math.floor(cz);
       for (let dz = -10; dz <= 10; dz++) for (let dx = -10; dx <= 10; dx++) for (let dy = -6; dy <= 10; dy++) {
         const v = world.getBlock(bx + dx, by + dy, bz + dz), id = blockId(v);
         if (id === CB.SPORE_BLOSSOM && sp.length < 60) sp.push(bx + dx, by + dy, bz + dz);
         else if (id === CB.POINTED_DRIPSTONE && (v >>> 8 & DRIP_DOWN) && ((v >>> 8) & 7) === 1 && dr.length < 90) dr.push(bx + dx, by + dy, bz + dz);
         else if ((id === CB.CAMPFIRE || id === CB.SOUL_CAMPFIRE) && ((v >>> 8) & CAMPFIRE_LIT) && cf.length < 48) cf.push(bx + dx, by + dy, bz + dz);
-        else if (id === 1259 && ss.length < 160 && blockId(world.getBlock(bx + dx, by + dy + 1, bz + dz)) === 12) {
-          let top = by + dy + 1;
-          while (top < by + dy + 12 && blockId(world.getBlock(bx + dx, top + 1, bz + dz)) === 12) top++;
-          ss.push(bx + dx, by + dy + 1, bz + dz, top + 1);
-        }
+        else if (id === OB.FIREFLY_BUSH && ff.length < 60) ff.push(bx + dx, by + dy, bz + dz);
       }
-      this.spores = sp; this.drips = dr; this.camps = cf; this.springs = ss;
+      this.spores = sp; this.drips = dr; this.camps = cf; this.flies = ff;
+    }
+    if (this.flies.length && (env.night > 0.5 || env.cave > 0.5)) {
+      this.flyT += dt * (this.flies.length / 3) * (this.level === 'low' ? 2 : 6);
+      while (this.flyT >= 1) {
+        this.flyT -= 1;
+        const i = Math.floor(Math.random() * this.flies.length / 3) * 3;
+        const fx = this.flies[i] + 0.5 + (Math.random() - 0.5) * 10, fy = this.flies[i + 1] + Math.random() * 5, fz = this.flies[i + 2] + 0.5 + (Math.random() - 0.5) * 10;
+        if (blockId(world.getBlock(Math.floor(fx), Math.floor(fy), Math.floor(fz))) !== 0) continue;
+        this.add({ x: fx, y: fy, z: fz, vx: 0, vy: 0, vz: 0, life: 0, max: 1.8 + Math.random() * 7, tile: -1, su: 1, sv: 0, size: 0.06, r: 0.75, g: 1, b: 0.35, grav: 0, bright: 1.8, wander: 0.8, glow: Math.random() * 6 });
+      }
     }
     if (this.camps.length) {
       this.campT += dt * (this.camps.length / 3) * (this.level === 'low' ? 1.2 : 3);
@@ -122,19 +171,22 @@ export class Particles {
         this.campT -= 1;
         const i = Math.floor(Math.random() * this.camps.length / 3) * 3;
         const g = 0.62 + Math.random() * 0.12;
-        this.add({ x: this.camps[i] + 0.3 + Math.random() * 0.4, y: this.camps[i + 1] + 0.6, z: this.camps[i + 2] + 0.3 + Math.random() * 0.4, vx: (Math.random() - 0.5) * 0.15, vy: 1.4 + Math.random() * 0.6, vz: (Math.random() - 0.5) * 0.15, life: 0, max: 4 + Math.random() * 3, tile: -1, su: 2, sv: 0, size: 0.22 + Math.random() * 0.14, r: g, g, b: g, grav: -0.05, bright: 0.85, wander: 0.35 });
+        this.add({ x: this.camps[i] + 0.3 + Math.random() * 0.4, y: this.camps[i + 1] + 0.6, z: this.camps[i + 2] + 0.3 + Math.random() * 0.4, vx: (Math.random() - 0.5) * 0.15, vy: 1.4 + Math.random() * 0.6, vz: (Math.random() - 0.5) * 0.15, life: 0, max: 4 + Math.random() * 3, tile: -1, su: 2, sv: 0, size: 0.22 + Math.random() * 0.14, r: g, g, b: g, grav: -0.05, bright: 0.85, wander: 0.35, ...this.sprite('campfire_cosy_smoke', g, g, g) } as P);
       }
     }
-    if (this.springs.length) {
-      this.springT += dt * (this.springs.length / 4) * (this.level === 'low' ? 0.8 : 2.2);
-      while (this.springT >= 1) {
-        this.springT -= 1;
-        const i = Math.floor(Math.random() * this.springs.length / 4) * 4;
-        const x0 = this.springs[i] + 0.2 + Math.random() * 0.6, z0 = this.springs[i + 2] + 0.2 + Math.random() * 0.6, y0 = this.springs[i + 1], ys = this.springs[i + 3];
-        if (Math.random() < 0.6) this.add({ x: x0, y: y0 + 0.05, z: z0, vx: 0, vy: 1.6 + Math.random(), vz: 0, life: 0, max: Math.max(0.3, (ys - y0) / 2.2), tile: -1, su: 1, sv: 0, size: 0.05, r: 0.85, g: 0.95, b: 0.8, grav: 0, bright: 1, wander: 0.15 });
-        else this.add({ x: x0, y: ys + 0.1, z: z0, vx: (Math.random() - 0.5) * 0.3, vy: 0.12 + Math.random() * 0.15, vz: (Math.random() - 0.5) * 0.3, life: 0, max: 3.5 + Math.random() * 2.5, tile: -1, su: 2, sv: 0, size: 0.22 + Math.random() * 0.18, r: 0.78, g: 0.86, b: 0.36, grav: -0.02, bright: 0.9, wander: 0.4 });
+    this.geyserScanT += dt;
+    if (this.geyserScanT > 3) {
+      this.geyserScanT = 0;
+      const gs: Geyser[] = [];
+      const bx = Math.floor(cx), by = Math.floor(cy), bz = Math.floor(cz);
+      for (let dz = -24; dz <= 24; dz++) for (let dx = -24; dx <= 24; dx++) for (let dy = -20; dy <= 12 && gs.length < 24; dy++) {
+        if (blockId(world.getBlock(bx + dx, by + dy, bz + dz)) !== SU.POTENT_SULFUR) continue;
+        const g = geyserAt(world, bx + dx, by + dy, bz + dz);
+        if (g) gs.push(g);
       }
+      this.springs = gs;
     }
+    if (this.springs.length) this.geyserFx(dt, env.tick ?? 0);
     if (this.spores.length && !env.underwater) {
       this.sporeT += dt * this.spores.length / 3 * (this.level === 'low' ? 1.5 : 5);
       while (this.sporeT >= 1) {
@@ -148,7 +200,7 @@ export class Particles {
       while (this.dripT >= 1) {
         this.dripT -= 1;
         const i = Math.floor(Math.random() * this.drips.length / 3) * 3;
-        this.add({ x: this.drips[i] + 0.5, y: this.drips[i + 1] + 0.3, z: this.drips[i + 2] + 0.5, vx: 0, vy: -0.2, vz: 0, life: 0, max: 2.2, tile: -1, su: 1, sv: 0, size: 0.035, r: 0.55, g: 0.7, b: 1, grav: 9, bright: 0.9 });
+        this.add({ x: this.drips[i] + 0.5, y: this.drips[i + 1] + 0.3, z: this.drips[i + 2] + 0.5, vx: 0, vy: -0.2, vz: 0, life: 0, max: 2.2, tile: -1, su: 1, sv: 0, size: 0.035, r: 0.55, g: 0.7, b: 1, grav: 9, bright: 0.9 , ...this.sprite('falling_water', 0.55, 0.7, 1) } as P);
       }
     }
     this.mistScanT += dt;
@@ -284,9 +336,10 @@ export class Particles {
         for (let y = by - 14; y <= by + 4; y++) {
           const bv = world.getBlock(bx + dx, y, bz + dz), id = blockId(bv);
           if (!isSoulSand(bv) && id !== B.MAGMA_BLOCK) continue;
-          if (blockId(world.getBlock(bx + dx, y + 1, bz + dz)) !== B.WATER) continue;
+          const src = (w: number) => blockId(w) === B.WATER && ((w >>> 8) & 255) === 0;
+          if (!src(world.getBlock(bx + dx, y + 1, bz + dz))) continue;
           let top = y + 1;
-          while (top < y + 48 && blockId(world.getBlock(bx + dx, top + 1, bz + dz)) === B.WATER) top++;
+          while (top < y + 48 && src(world.getBlock(bx + dx, top + 1, bz + dz))) top++;
           this.cols.push([bx + dx, y + 1, bz + dz, top + 1, id === B.MAGMA_BLOCK ? -1 : 1]);
           break;
         }
@@ -300,21 +353,43 @@ export class Particles {
       const h = y1 - y0;
       const sy = dir > 0 ? y0 + Math.random() * h * 0.5 : y0 + h * (0.5 + Math.random() * 0.5);
       const vy = dir > 0 ? 2.5 + Math.random() : -1.2 - Math.random() * 0.6;
-      this.add({ x: x + 0.2 + Math.random() * 0.6, y: sy, z: z + 0.2 + Math.random() * 0.6, vx: 0, vy, vz: 0, life: 0, max: Math.min(2.5, Math.max(0.3, dir > 0 ? (y1 - sy) / vy : (sy - y0) / -vy)), tile: -1, su: 0, sv: 0, size: 0.05 + Math.random() * 0.04, r: 0.85, g: 0.95, b: 1, grav: 0, bright: 1.2, wander: 0.4 });
+      this.add({ x: x + 0.2 + Math.random() * 0.6, y: sy, z: z + 0.2 + Math.random() * 0.6, vx: 0, vy, vz: 0, life: 0, max: Math.min(2.5, Math.max(0.3, dir > 0 ? (y1 - sy) / vy : (sy - y0) / -vy)), tile: -1, su: 0, sv: 0, size: 0.05 + Math.random() * 0.04, r: 0.85, g: 0.95, b: 1, grav: 0, bright: 1.2, wander: 0.4 , ...this.sprite('bubble', 0.8, 0.9, 1) } as P);
     }
   }
 
-  puff(x: number, y: number, z: number, r: number, g: number, b: number, n: number, speed = 1.5, grav = -1, size = 0.12, life = 0.9): void {
+  puff(x: number, y: number, z: number, r: number, g: number, b: number, n: number, speed = 1.5, grav = -1, size = 0.12, life = 0.9, sprite?: string): void {
     if (this.level === 'off') return;
+    const spr = sprite && this.tex[sprite]?.length ? this.sprite(sprite, r, g, b) : null;
+    if (spr) size *= 1.8;
     const count = this.level === 'low' ? Math.ceil(n / 3) : n;
     for (let i = 0; i < count; i++) {
       this.add({
         x: x + (Math.random() - 0.5) * 0.5, y: y + (Math.random() - 0.5) * 0.5, z: z + (Math.random() - 0.5) * 0.5,
         vx: (Math.random() - 0.5) * speed, vy: (Math.random() - 0.2) * speed, vz: (Math.random() - 0.5) * speed,
         life: 0, max: life * (0.6 + Math.random() * 0.6), tile: -1, su: 0, sv: 0, size: size * (0.7 + Math.random() * 0.6),
-        r, g, b, grav, bright: 1,
+        r, g, b, grav, bright: 1, ...spr,
       });
     }
+  }
+
+  sparks(kind: 'crit' | 'magic' | 'dmg', list: HitSpark[]): void {
+    if (this.level === 'off') return;
+    const name = kind === 'crit' ? 'crit' : kind === 'magic' ? 'enchanted_hit' : 'damage_indicator';
+    const tiles = this.tex[name];
+    const step = this.level === 'low' ? 3 : 1;
+    for (let i = 0; i < list.length; i += step) {
+      const q = list[i], f = q.tint;
+      const [r, g, b] = kind === 'magic' ? [f * 0.3, f * 0.8, f] : kind === 'dmg' ? [1, 1, 1] : [f, f, f];
+      const size = (0.1 * (Math.random() * 0.5 + 0.5) * 2 * 0.75 * 2) / 1.27;
+      this.add({ x: q.x, y: q.y, z: q.z, vx: q.vx, vy: q.vy, vz: q.vz, life: 0, max: q.life, tile: tiles?.length ? tiles[Math.floor(Math.random() * tiles.length)] : -1, su: tiles?.length ? 4 : 0, sv: 0, size: tiles?.length ? size : size * 0.6, r, g, b, grav: SPARK_GRAVITY, bright: 1.15, drag: SPARK_FRICTION });
+    }
+  }
+
+  sweep(x: number, y: number, z: number, quad: number): void {
+    if (this.level === 'off') return;
+    const tiles = this.tex.sweep_attack, f = Math.random() * 0.6 + 0.4;
+    if (!tiles?.length) { this.puff(x, y, z, f, f, f, 14, 1.5, 1, 0.08, 0.35); return; }
+    this.add({ x, y, z, vx: 0, vy: 0, vz: 0, life: 0, max: SWEEP_LIFE, tile: tiles[0], su: 4, sv: 0, anim: tiles, size: (quad * 2) / 1.27, r: f, g: f, b: f, grav: 0, bright: 1.2 });
   }
 
   update(dt: number, world: BlockReader): void {
@@ -322,7 +397,7 @@ export class Particles {
     const ps = this.ps;
     for (let i = 0; i < ps.length; i++) {
       const p = ps[i];
-      p.life += dt;
+      p.life = p.life === 0 ? Math.min(dt, p.max * 0.5) : p.life + dt;
       if (p.life >= p.max) continue;
       if (p.wander) {
         p.vx += (Math.random() - 0.5) * p.wander * dt * 6; p.vz += (Math.random() - 0.5) * p.wander * dt * 6; p.vy += (Math.random() - 0.5) * p.wander * dt * 3;
@@ -330,6 +405,7 @@ export class Particles {
         if (p.leaf) { p.vy = Math.max(-0.9, Math.min(-0.25, p.vy)); p.vx += Math.sin(p.life * 2.3 + p.max) * dt * 0.8; }
       }
       p.vy -= p.grav * dt;
+      if (p.drag !== undefined) { const k = Math.pow(p.drag, dt * 20); p.vx *= k; p.vy *= k; p.vz *= k; }
       const nx = p.x + p.vx * dt, ny = p.y + p.vy * dt, nz = p.z + p.vz * dt;
       if ((p.grav > 0 || p.wander) && isSolid(world.getBlock(Math.floor(nx), Math.floor(ny), Math.floor(nz)))) {
         p.vx *= 0.3; p.vz *= 0.3; p.vy = 0;
@@ -338,7 +414,8 @@ export class Particles {
       ps[n] = p;
       const fade = p.glow !== undefined ? Math.max(0, Math.sin(p.life * 2.2 + p.glow)) * Math.min(1, (p.max - p.life) * 2, p.life * 2) : 1;
       this.pos[n * 3] = p.x; this.pos[n * 3 + 1] = p.y; this.pos[n * 3 + 2] = p.z;
-      this.data[n * 4] = p.tile; this.data[n * 4 + 1] = p.su; this.data[n * 4 + 2] = p.sv; this.data[n * 4 + 3] = p.size * (p.tile < 0 && !p.wander ? 1 - p.life / p.max * 0.5 : 1);
+      if (p.anim) { this.data[n * 4] = p.anim[Math.min(p.anim.length - 1, Math.floor(p.life / p.max * p.anim.length))]; this.data[n * 4 + 1] = 4; this.data[n * 4 + 2] = 0; this.data[n * 4 + 3] = p.size; }
+      else { this.data[n * 4] = p.tile; this.data[n * 4 + 1] = p.su; this.data[n * 4 + 2] = p.sv; this.data[n * 4 + 3] = p.size * (p.tile < 0 && !p.wander ? 1 - p.life / p.max * 0.5 : 1); }
       this.col[n * 4] = p.r; this.col[n * 4 + 1] = p.g; this.col[n * 4 + 2] = p.b; this.col[n * 4 + 3] = p.bright * fade;
       n++;
     }

@@ -110,7 +110,7 @@ export const XV = {
   ANCIENT_DEBRIS: 21, CINDERITE_BLOCK: 22, GILDED_BLACKSTONE: 23, CRACKED_POLISHED_BLACKSTONE_BRICKS: 24, CHISELED_POLISHED_BLACKSTONE: 25,
   GRANITE: 26, POLISHED_GRANITE: 27, DIORITE: 28, POLISHED_DIORITE: 29, ANDESITE: 30, POLISHED_ANDESITE: 31, DRIPSTONE_BLOCK: 32, QUARTZ_PILLAR: 33, DRIED_KELP_BLOCK: 34, GLAZED_TERRACOTTA: 35,
   TUBE_CORAL_BLOCK: 51, BRAIN_CORAL_BLOCK: 52, BUBBLE_CORAL_BLOCK: 53, FIRE_CORAL_BLOCK: 54, HORN_CORAL_BLOCK: 55,
-  RED_MUSHROOM_BLOCK: 56, BROWN_MUSHROOM_BLOCK: 57, MUSHROOM_STEM: 58, MYCELIUM: 59,
+  RED_MUSHROOM_BLOCK: 56, BROWN_MUSHROOM_BLOCK: 57, MUSHROOM_STEM: 58, MYCELIUM: 59, BLUE_ICE: 60,
 } as const;
 export function X(variant: number): number { return 218 | (variant << 8); }
 export const SPB = 880;
@@ -140,6 +140,7 @@ function ext(variant: number, key: string, name: string, desc: string, p: Partia
 }
 
 function def(id: number, key: string, name: string, desc: string, p: Partial2): void {
+  if (defs[id]) throw new Error(`block id ${id} is taken by ${defs[id].key}, wanted for ${key}`);
   defs[id] = {
     id, key, name, desc,
     render: 'cube', solid: true, opaque: true, lightEmit: 0, lightFilter: 15,
@@ -189,7 +190,7 @@ def(24, 'gold_ore', 'Gold Ore', 'Glints of soft, bright metal.', { faces: ALL('g
 def(25, 'aetherite_ore', 'Diamond Ore', 'Deep crystal that hums faintly. Needs iron to mine.', { faces: ALL('aetherite_ore'), hardness: 3, tool: 'pickaxe', tier: 3, drops: [{ item: 264 }], xp: [3, 7], category: 'ore' });
 def(26, 'sandstone', 'Sandstone', 'Compressed desert sand.', { faces: COL('sandstone', 'sandstone_top', 'sandstone_bottom'), hardness: 0.8, tool: 'pickaxe', tier: 1, category: 'nature' });
 def(27, 'cactus', 'Cactus', 'Prickly. Hurts to touch.', { faces: COL('cactus_side', 'cactus_top', 'cactus_bottom'), render: 'cactus', opaque: false, lightFilter: 0, hardness: 0.4, sound: 'cloth', needsSupport: 'cactus', category: 'plants', cullSelf: false });
-def(28, 'tall_grass', 'Tall Grass', 'Wild grass. Occasionally hides seeds.', { faces: ALL('short_grass'), ...PLANT, tint: 'grass', replaceable: true, drops: [{ item: 276, chance: 0.125 }] });
+def(28, 'tall_grass', 'Short Grass', 'Wild grass. Occasionally hides seeds. Bone meal grows it tall.', { faces: ALL('short_grass'), ...PLANT, tint: 'grass', replaceable: true, drops: [{ item: 276, chance: 0.125 }] });
 def(29, 'dandelion', 'Dandelion', 'A cheerful yellow bloom.', { faces: ALL('dandelion'), ...PLANT });
 def(30, 'poppy', 'Poppy', 'A vivid red flower.', { faces: ALL('poppy'), ...PLANT });
 def(31, 'dead_bush', 'Dead Bush', 'Brittle desert scrub.', { faces: ALL('dead_bush'), ...PLANT, needsSupport: 'sand', replaceable: true, drops: [{ item: 256, min: 0, max: 2 }] });
@@ -262,9 +263,9 @@ def(168, 'tuff', 'Tuff', 'Grey volcanic stone from the deep.', { faces: ALL('tuf
 def(169, 'tuff_bricks', 'Tuff Bricks', 'Neat courses of cut tuff.', { faces: COL('tuff_bricks', 'tuff_bricks'), hardness: 1.5, tool: 'pickaxe', tier: 1 });
 def(170, 'chiseled_tuff', 'Chiseled Tuff', 'Carved with an old geometric pattern.', { faces: COL('chiseled_tuff', 'chiseled_tuff_top'), hardness: 1.5, tool: 'pickaxe', tier: 1 });
 def(171, 'polished_tuff', 'Polished Tuff', 'Tuff ground smooth.', { faces: ALL('polished_tuff'), hardness: 1.5, tool: 'pickaxe', tier: 1 });
-def(172, 'copper_block', 'Block of Copper', 'Warm metal that gleams like a new coin.', { faces: ALL('copper_block'), hardness: 3, tool: 'pickaxe', tier: 1, sound: 'metal' });
-def(173, 'cut_copper', 'Cut Copper', 'Copper plates set in a grid.', { faces: ALL('cut_copper'), hardness: 3, tool: 'pickaxe', tier: 1, sound: 'metal' });
-def(174, 'copper_lamp', 'Copper Lamp', 'A copper cage around a steady glow.', { faces: ALL('copper_lamp'), lightEmit: 15, hardness: 3, tool: 'pickaxe', tier: 1, sound: 'metal', category: 'functional' });
+def(172, 'copper_block', 'Block of Copper', 'Warm metal that gleams like a new coin.', { faces: ALL('copper_block'), hardness: 3, tool: 'pickaxe', tier: 2, sound: 'metal' });
+def(173, 'cut_copper', 'Cut Copper', 'Copper plates set in a grid.', { faces: ALL('cut_copper'), hardness: 3, tool: 'pickaxe', tier: 2, sound: 'metal' });
+def(174, 'copper_lamp', 'Copper Bulb', 'Flips on or off with each redstone pulse. Shines less as it weathers.', { faces: ALL('copper_lamp'), render: 'cave', lightEmit: 15, hardness: 3, tool: 'pickaxe', tier: 2, sound: 'metal', category: 'functional' });
 def(175, 'copper_ore', 'Copper Ore', 'Green-flecked stone with copper inside. Smelt for copper.', { faces: ALL('copper_ore'), hardness: 3, tool: 'pickaxe', tier: 2, category: 'ore' });
 def(176, 'spawner', 'Monster Cage', 'A cage of black iron that calls creatures out of the dark.', { faces: ALL('spawner'), render: 'glass', opaque: false, lightFilter: 0, hardness: 5, tool: 'pickaxe', tier: 1, drops: [], xp: [15, 43], sound: 'metal', category: 'functional' });
 def(177, 'trial_spawner', 'Trial Cage', 'Wakes when players come near, releases a wave, and rewards whoever clears it.', { faces: COL('trial_spawner_side', 'trial_spawner_top', 'trial_spawner_bottom'), render: 'glass', opaque: false, lightFilter: 0, lightEmit: 4, hardness: 50, tool: 'pickaxe', tier: 1, drops: [], sound: 'metal', category: 'functional' });
@@ -384,21 +385,22 @@ ext(31, 'polished_andesite', 'Polished Andesite', 'Andesite ground smooth.', { f
 ext(32, 'dripstone_block', 'Dripstone Block', 'Brown limestone built up by dripping water.', { faces: ALL('dripstone_block'), hardness: 1.5, tool: 'pickaxe', tier: 1, category: 'nature' });
 ext(33, 'quartz_pillar', 'Quartz Pillar', 'A tall column of polished quartz.', { faces: { ...ALL('quartz_pillar'), py: 'quartz_pillar_top', ny: 'quartz_pillar_top' }, hardness: 0.8, tool: 'pickaxe', tier: 1 });
 ext(34, 'dried_kelp_block', 'Dried Kelp Block', 'Nine bundles of dried kelp. Burns for a long time.', { faces: { ...ALL('dried_kelp_side'), py: 'dried_kelp_top', ny: 'dried_kelp_bottom' }, hardness: 0.5, tool: 'hoe', sound: 'grass' });
-const CORALS = ['tube', 'brain', 'bubble', 'fire', 'horn'];
+export const CORALS = ['tube', 'brain', 'bubble', 'fire', 'horn'] as const;
 CORALS.forEach((c, i) => ext(51 + i, `${c}_coral_block`, `${c[0].toUpperCase()}${c.slice(1)} Coral Block`, 'Living reef rock from warm seas.', { faces: ALL(`${c}_coral_block`), hardness: 1.5, tool: 'pickaxe', tier: 1, category: 'nature' }));
 ext(56, 'red_mushroom_block', 'Red Mushroom Block', 'The spotted cap of a huge mushroom.', { faces: ALL('red_mushroom_block'), hardness: 0.2, tool: 'axe', sound: 'wood', category: 'nature' });
 ext(57, 'brown_mushroom_block', 'Brown Mushroom Block', 'The flat cap of a huge mushroom.', { faces: ALL('brown_mushroom_block'), hardness: 0.2, tool: 'axe', sound: 'wood', category: 'nature' });
 ext(58, 'mushroom_stem', 'Mushroom Stem', 'The pale stalk of a huge mushroom.', { faces: ALL('mushroom_stem'), hardness: 0.2, tool: 'axe', sound: 'wood', category: 'nature' });
 ext(59, 'mycelium', 'Mycelium', 'Fungal turf. Mushrooms grow here in any light.', { faces: { ...ALL('mycelium_side'), py: 'mycelium_top', ny: 'dirt' }, hardness: 0.6, tool: 'shovel', sound: 'grass', drops: [{ item: 3 }], category: 'nature' });
 COLORS.forEach((c, i) => ext(35 + i, `${c}_glazed_terracotta`, `${COLOR_NAMES[c]} Glazed Terracotta`, 'Fired clay with a bold glazed pattern.', { faces: ALL(`${c}_glazed_terracotta`), hardness: 1.4, tool: 'pickaxe', tier: 1 }));
+ext(60, 'blue_ice', 'Blue Ice', 'Ice packed so hard it never melts. The slipperiest block there is, and lava running over soul soil beside it hardens into basalt.', { faces: ALL('blue_ice'), hardness: 2.8, tool: 'pickaxe', sound: 'glass', drops: [], category: 'nature' });
 ext(20, 'smooth_basalt', 'Smooth Basalt', 'Basalt smoothed by heat.', { faces: ALL('smooth_basalt'), hardness: 1.25, tool: 'pickaxe', tier: 1 });
 def(214, 'enchanting_table', 'Enchanting Table', 'Spend levels and lapis to enchant gear. Bookshelves two blocks away make it stronger.', { faces: { ...ALL('enchanting_table_side'), py: 'enchanting_table_top', ny: 'enchanting_table_bottom' }, render: 'boxes', opaque: false, lightFilter: 0, lightEmit: 7, hardness: 5, tool: 'pickaxe', tier: 1, interactive: true, sound: 'stone', category: 'functional' });
 def(215, 'lapis_ore', 'Lapis Ore', 'Deep blue stone. Drops lapis for enchanting.', { faces: ALL('lapis_ore'), hardness: 3, tool: 'pickaxe', tier: 2, drops: [{ item: 389, min: 4, max: 9 }], xp: [2, 5], category: 'ore' });
 def(216, 'lapis_block', 'Block of Lapis', 'Nine lapis packed together.', { faces: ALL('lapis_block'), hardness: 3, tool: 'pickaxe', tier: 2, category: 'building' });
 def(217, 'anvil', 'Anvil', 'Repair, rename and combine enchanted gear for levels.', { faces: { ...ALL('anvil'), py: 'anvil_top' }, render: 'boxes', opaque: false, lightFilter: 0, hardness: 5, tool: 'pickaxe', tier: 1, interactive: true, sound: 'metal', category: 'functional' });
 
-export function isWaterPlant(id: number): boolean { return id === 179 || id === 180 || id === 181; }
-export function isWaterLike(v: number): boolean { const id = bid(v); return id === 12 || id === 179 || id === 180 || id === 181; }
+export function isWaterPlant(id: number): boolean { return id === 179 || id === 180 || id === 181 || (id >= 1331 && id <= 1335) || (id >= 1550 && id <= 1554); }
+export function isWaterLike(v: number): boolean { const id = bid(v); return id === 12 || isWaterPlant(id); }
 
 export const SB = {
   ACACIA_PLANKS: SPB, ACACIA_LOG: SPB + 1, ACACIA_LEAVES: SPB + 2, ACACIA_SAPLING: SPB + 3,
@@ -412,8 +414,14 @@ export const SB = {
 } as const;
 export const TRAPDOOR_WOODS = ['oak', 'spruce', 'birch', 'jungle', 'acacia', 'dark_oak', 'cherry', 'mangrove'] as const;
 export const TD_TOP = 1, TD_OPEN = 2, TD_SPECIES_MIN = 7;
-export function isTrapdoor(v: number): boolean { return bid(v) === 42 && ((v >>> 12) & 15) >= TD_SPECIES_MIN; }
-export function isDoorBlock(v: number): boolean { return bid(v) === 42 && ((v >>> 12) & 15) < TD_SPECIES_MIN; }
+export const DOOR_KIND = new Uint8Array(ID_LIMIT);
+export function isTrapdoorId(id: number): boolean { return DOOR_KIND[id] === 2; }
+export function isTrapdoor(v: number): boolean { const id = bid(v); return id === 42 ? ((v >>> 12) & 15) >= TD_SPECIES_MIN : DOOR_KIND[id] === 2; }
+export const DOOR_KINDS = ['spruce', 'birch', 'jungle', 'acacia', 'dark_oak', 'cherry', 'mangrove', 'crimson', 'warped', 'pale_oak', 'bamboo', 'poplar', 'iron'] as const;
+export const DOOR_BASE = 1463;
+export function doorId(kind: typeof DOOR_KINDS[number]): number { return DOOR_BASE + DOOR_KINDS.indexOf(kind); }
+export function isDoorId(id: number): boolean { return id === 42 || DOOR_KIND[id] === 1; }
+export function isDoorBlock(v: number): boolean { const id = bid(v); return id === 42 ? ((v >>> 12) & 15) < TD_SPECIES_MIN : DOOR_KIND[id] === 1; }
 export function trapdoorMeta(species: number, hinge: number, top: boolean, open: boolean): number {
   return ((species & 15) << 4) | ((hinge & 3) << 2) | (top ? TD_TOP : 0) | (open ? TD_OPEN : 0);
 }
@@ -573,7 +581,7 @@ export const WALL_MATS: [string, string, number][] = [
   ['sulfur', 'Sulfur', 1258], ['polished_sulfur', 'Polished Sulfur', 1260], ['sulfur_brick', 'Sulfur Brick', 1261],
   ['cinnabar', 'Cinnabar', 1263], ['polished_cinnabar', 'Polished Cinnabar', 1264], ['cinnabar_brick', 'Cinnabar Brick', 1265],
 ];
-export function wallId(i: number): number { return i < 25 ? WALL_BASE + i : 1268 + i - 25; }
+export function wallId(i: number): number { return i < 25 ? WALL_BASE + i : i < 31 ? 1268 + i - 25 : i === 31 ? 1440 : 1455 + i - 32; }
 function defWall(i: number): void {
   const [k, n, src] = WALL_MATS[i];
   const d = defs[src];
@@ -593,15 +601,17 @@ COLORS.forEach((c, i) => {
   def(STAIRS2, 'stairs2', 'Stairs', 'Climb without jumping.', { ...stairs, category: 'hidden' });
 }
 
-export function isWoodFence(id: number): boolean { return (id >= FENCE_BASE && id < FENCE_BASE + 10) || id === 1253; }
-export function isGate(id: number): boolean { return (id >= GATE_BASE && id < GATE_BASE + 10) || id === 1254; }
-export function isWall(id: number): boolean { return (id >= WALL_BASE && id < WALL_BASE + 25) || (id >= 1268 && id < 1274); }
+export function isWoodFence(id: number): boolean { return (id >= FENCE_BASE && id < FENCE_BASE + 10) || id === 1253 || id === 1353 || id === 1428; }
+export function isGate(id: number): boolean { return (id >= GATE_BASE && id < GATE_BASE + 10) || id === 1254 || id === 1354 || id === 1429; }
+export function isWall(id: number): boolean { return (id >= WALL_BASE && id < WALL_BASE + 25) || (id >= 1268 && id < 1274) || id === 1440 || (id >= 1455 && id <= 1459); }
 export function isPane(id: number): boolean { return id === B.IRON_BARS || id === GLASS_PANE || (id >= STAINED_PANE_BASE && id < STAINED_PANE_BASE + 16); }
 export function isStainedPane(id: number): boolean { return id >= STAINED_PANE_BASE && id < STAINED_PANE_BASE + 16; }
 export function isConnecting(id: number): boolean { return isWoodFence(id) || id === B.NETHER_BRICK_FENCE || isWall(id) || isPane(id); }
-export function isSlabId(id: number): boolean { return id === B.SLAB || id === SLAB2; }
-export function isStairsId(id: number): boolean { return id === B.STAIRS || id === STAIRS2; }
-export function shapeMatIndex(v: number): number { const id = bid(v); return ((v >>> 8) & 31) + (id === SLAB2 || id === STAIRS2 ? 32 : 0); }
+export function isSlabId(id: number): boolean { return id === B.SLAB || id === SLAB2 || id === 1460; }
+export function isStairsId(id: number): boolean { return id === B.STAIRS || id === STAIRS2 || id === 1461; }
+export function shapeOffset(id: number): number { return id === SLAB2 || id === STAIRS2 ? 32 : id === 1460 || id === 1461 ? 64 : 0; }
+export function shapeBase(i: number, stairs: boolean): number { return i < 32 ? (stairs ? B.STAIRS : B.SLAB) : i < 64 ? (stairs ? STAIRS2 : SLAB2) : (stairs ? 1461 : 1460); }
+export function shapeMatIndex(v: number): number { return ((v >>> 8) & 31) + shapeOffset(bid(v)); }
 
 let faceTable: Uint8Array | null = null;
 function solidFace(id: number): boolean {
@@ -698,13 +708,27 @@ export function gateCollision(meta: number): CBox[] {
   return meta & GATE_OPEN ? [] : [gateRot([0, 0, 6, 16, 24, 10], meta & 3)];
 }
 
+export const BED_FACES = ['head_up', 'head_east', 'head_west', 'foot_up', 'foot_east', 'foot_west', 'foot_south'];
 export const CAVE_TEX = [
+  'icicle_tip_merge', 'icicle_tip', 'icicle_frustum', 'icicle_middle', 'icicle_base', 'icicle_side', 'icicle_top', 'brittle_ice_1', 'brittle_ice_2', 'brittle_ice_3', 'frosted_ice_1', 'frosted_ice_2', 'frosted_ice_3',
   ...['up', 'down'].flatMap((d) => DRIP_THICK.map((t) => `pointed_dripstone_${d}_${t}`)),
   ...['up', 'down'].flatMap((d) => DRIP_THICK.map((t) => `sulfur_spike_${d}_${t}`)),
   'cave_vines', 'cave_vines_lit', 'cave_vines_plant', 'cave_vines_plant_lit', 'spore_blossom', 'spore_blossom_base',
   'weeping_vines', 'weeping_vines_plant', 'twisting_vines', 'twisting_vines_plant',
   'big_dripleaf_top', 'big_dripleaf_side', 'big_dripleaf_stem', 'small_dripleaf_top', 'small_dripleaf_side', 'small_dripleaf_stem_top', 'small_dripleaf_stem_bottom',
-  'shelf_mushroom_stage0', 'shelf_mushroom_stage1',
+  ...['', 'exposed_', 'weathered_', 'oxidized_'].flatMap((p) => ['', '_lit', '_powered', '_lit_powered'].map((t) => `${p}copper_bulb${t}`)),
+  ...COLORS.flatMap((c) => BED_FACES.map((f) => `${c}_bed_${f}`)), 'bed_down', 'bed_head_north',
+  'shelf_mushroom_stage0', 'shelf_mushroom_stage1', 'cocoa_stage0', 'cocoa_stage1', 'cocoa_stage2', 'firefly_bush_emissive',
+  'sunflower_top', 'sunflower_bottom', 'sunflower_front', 'sunflower_back', 'lilac_top', 'lilac_bottom', 'rose_bush_top', 'rose_bush_bottom', 'peony_top', 'peony_bottom', 'tall_grass_top', 'tall_grass_bottom', 'large_fern_top', 'large_fern_bottom',
+  'sweet_berry_bush_stage0', 'sweet_berry_bush_stage1', 'sweet_berry_bush_stage2', 'sweet_berry_bush_stage3',
+  'tall_seagrass_top', 'tall_seagrass_bottom', 'turtle_egg_slightly_cracked', 'turtle_egg_very_cracked',
+  'bamboo_small_leaves', 'bamboo_large_leaves', 'torchflower_crop_stage0', 'torchflower_crop_stage1', 'pitcher_crop_bottom_stage_1', 'pitcher_crop_bottom_stage_2', 'pitcher_crop_bottom_stage_3', 'pitcher_crop_bottom_stage_4', 'pitcher_plant_top', 'pitcher_plant_bottom',
+  ...['not_cracked', 'slightly_cracked', 'very_cracked'].flatMap((s) => ['north', 'south', 'east', 'west', 'top', 'bottom'].map((d) => `sniffer_egg_${s}_${d}`)),
+  'candle_lit', ...COLORS.map((c) => `${c}_candle_lit`), 'lightning_rod_on',
+  'pale_hanging_moss_tip', 'creaking_heart_dormant', 'creaking_heart_top_dormant', 'creaking_heart_awake', 'creaking_heart_top_awake', 'pale_moss_carpet_side_small', 'open_eyeblossom_emissive',
+  ...[0, 1, 2, 3].flatMap((n) => ['top', 'bottom', 'north', 'south', 'east', 'west', 'tentacles'].map((f) => `dried_ghast_hydration_${n}_${f}`)),
+  ...['north', 'east', 'south', 'west', 'top'].flatMap((d) => [`crafter_${d}`, `crafter_${d}_crafting`, `crafter_${d}_triggered`]), 'crafter_bottom',
+  'flower_pot', 'crimson_roots_pot', 'warped_roots_pot', 'bamboo_singleleaf', 'potted_azalea_bush_plant', 'potted_azalea_bush_side', 'potted_azalea_bush_top', 'potted_flowering_azalea_bush_plant', 'potted_flowering_azalea_bush_side', 'potted_flowering_azalea_bush_top',
   'sculk_vein', 'sculk_sensor_tendril_inactive', 'sculk_sensor_tendril_active', 'sculk_shrieker_inner_top', 'sculk_shrieker_can_summon_inner_top', 'azalea_top', 'flowering_azalea_top', 'azalea_plant',
 ];
 
@@ -792,7 +816,388 @@ COLORS.forEach((c) => def(carpetId(c), `${c}_carpet`, `${COLOR_NAMES[c]} Carpet`
 def(DIRT_PATH, 'dirt_path', 'Dirt Path', 'Packed earth worn smooth by feet and wheels. Use a shovel on grass to make it.', { faces: { px: 'dirt_path_side', nx: 'dirt_path_side', pz: 'dirt_path_side', nz: 'dirt_path_side', py: 'dirt_path_top', ny: 'dirt' }, render: 'boxes', opaque: false, lightFilter: 0, hardness: 0.65, tool: 'shovel', sound: 'gravel', drops: [{ item: B.DIRT }], category: 'nature' });
 def(EMERALD_ORE, 'emerald_ore', 'Emerald Ore', 'Green crystal veined through mountain stone. It only forms in high country.', { faces: ALL('emerald_ore'), hardness: 3, tool: 'pickaxe', tier: 3, drops: [{ item: 295 }], xp: [3, 7], category: 'ore' });
 def(DEEPSLATE_EMERALD_ORE, 'deepslate_emerald_ore', 'Deepslate Emerald Ore', 'Emerald caught in deepslate, very rare this far down.', { faces: ALL('deepslate_emerald_ore'), hardness: 4.5, tool: 'pickaxe', tier: 3, drops: [{ item: 295 }], xp: [3, 7], category: 'ore' });
-export function isSpike(id: number): boolean { return id === 1039 || id === SU.SULFUR_SPIKE; }
+export const BED_BASE = 1293;
+export const FB = { SUNFLOWER: 1309, LILAC: 1310, ROSE_BUSH: 1311, PEONY: 1312, TALL_GRASS: 1313, LARGE_FERN: 1314, SWEET_BERRY_BUSH: 1315, CARVED_PUMPKIN: 1316, JACK_O_LANTERN: 1317 } as const;
+export const BED_HEAD = 4, BED_OCCUPIED = 8, DOUBLE_UPPER = 1;
+export const DOUBLE_TEX: Record<number, string> = { [FB.SUNFLOWER]: 'sunflower', [FB.LILAC]: 'lilac', [FB.ROSE_BUSH]: 'rose_bush', [FB.PEONY]: 'peony', [FB.TALL_GRASS]: 'tall_grass', [FB.LARGE_FERN]: 'large_fern', 1335: 'tall_seagrass', 1360: 'pitcher_plant' };
+export function bedId(c: DyeColor): number { return BED_BASE + COLORS.indexOf(c); }
+export const STRAW_BED = 1462;
+export function isBed(id: number): boolean { return (id >= BED_BASE && id < BED_BASE + 16) || id === STRAW_BED; }
+export function bedColor(id: number): DyeColor { return COLORS[id - BED_BASE]; }
+export function isDoublePlant(id: number): boolean { return (id >= FB.SUNFLOWER && id <= FB.LARGE_FERN) || id === 1335 || id === 1360; }
+export function isCarvedPumpkin(id: number): boolean { return id === FB.CARVED_PUMPKIN || id === FB.JACK_O_LANTERN; }
+export function bedPartner(x: number, y: number, z: number, v: number): [number, number, number] {
+  const m = (v >>> 8) & 0xff, [dx, dz] = FACING_DIRS[m & 3], s = m & BED_HEAD ? 1 : -1;
+  return [x + dx * s, y, z + dz * s];
+}
+COLORS.forEach((c) => def(bedId(c), `${c}_bed`, `${COLOR_NAMES[c]} Bed`, 'Sleep through the night and wake where you last slept. Only works in the Overworld.', { faces: ALL(`${c}_wool`), render: 'boxes', opaque: false, lightFilter: 0, hardness: 0.2, sound: 'wood', interactive: true, orientable: true, cullSelf: false, category: 'functional' }));
+const DOUBLE: Partial<BlockDef> = { ...PLANT, replaceable: false };
+def(FB.SUNFLOWER, 'sunflower', 'Sunflower', 'A tall bloom that always faces the sunrise. Bone meal grows another.', { faces: ALL('sunflower_front'), ...DOUBLE });
+def(FB.LILAC, 'lilac', 'Lilac', 'A tall shrub heavy with mauve blossom.', { faces: ALL('lilac_top'), ...DOUBLE });
+def(FB.ROSE_BUSH, 'rose_bush', 'Rose Bush', 'Thorny stems crowned with deep red roses.', { faces: ALL('rose_bush_top'), ...DOUBLE });
+def(FB.PEONY, 'peony', 'Peony', 'Big ruffled pink flowers on a tall stem.', { faces: ALL('peony_top'), ...DOUBLE });
+def(FB.TALL_GRASS, 'double_grass', 'Tall Grass', 'Grass gone to seed, two blocks high. Bone meal on short grass grows it.', { faces: ALL('tall_grass_top'), ...DOUBLE, tint: 'grass', replaceable: true, drops: [{ item: 276, chance: 0.125 }] });
+def(FB.LARGE_FERN, 'large_fern', 'Large Fern', 'A fern grown taller than a person. Bone meal on a fern grows it.', { faces: ALL('large_fern_top'), ...DOUBLE, tint: 'grass', replaceable: true, drops: [{ item: 276, chance: 0.125 }] });
+def(FB.SWEET_BERRY_BUSH, 'sweet_berry_bush', 'Sweet Berry Bush', 'A prickly taiga bush. Pick the berries when they redden. Walking through it stings.', { faces: ALL('sweet_berry_bush_stage3'), ...PLANT, interactive: true, drops: [], category: 'hidden' });
+def(FB.CARVED_PUMPKIN, 'carved_pumpkin', 'Carved Pumpkin', 'A pumpkin with a face cut into it. Crown a stack of iron or snow with one and it wakes up.', { faces: COL('pumpkin_side', 'pumpkin_top'), front: 'carved_pumpkin', orientable: true, hardness: 1, tool: 'axe', sound: 'wood', category: 'plants' });
+def(FB.JACK_O_LANTERN, 'jack_o_lantern', "Jack o'Lantern", 'A carved pumpkin with a torch inside. Glows as bright as a torch and works on golems too.', { faces: COL('pumpkin_side', 'pumpkin_top'), front: 'jack_o_lantern', orientable: true, lightEmit: 15, hardness: 1, tool: 'axe', sound: 'wood', category: 'functional' });
+export const DB = {
+  INFESTED_STONE: 1318, INFESTED_COBBLESTONE: 1319, INFESTED_STONE_BRICKS: 1320, INFESTED_MOSSY_STONE_BRICKS: 1321, INFESTED_CRACKED_STONE_BRICKS: 1322, INFESTED_CHISELED_STONE_BRICKS: 1323, INFESTED_DEEPSLATE: 1324,
+  NOTE_BLOCK: 1325, JUKEBOX: 1326, TARGET: 1327, TRAPPED_CHEST: 1328, DAYLIGHT_DETECTOR: 1329, DAYLIGHT_INVERTED: 1330,
+} as const;
+export const NOTE_POWERED = 32, JUKEBOX_DISC = 1;
+export function isDaylight(id: number): boolean { return id === DB.DAYLIGHT_DETECTOR || id === DB.DAYLIGHT_INVERTED; }
+export const INFESTED: [number, number, string, string][] = [
+  [DB.INFESTED_STONE, B.STONE, 'stone', 'Stone'], [DB.INFESTED_COBBLESTONE, B.COBBLESTONE, 'cobblestone', 'Cobblestone'], [DB.INFESTED_STONE_BRICKS, B.STONE_BRICKS, 'stone_bricks', 'Stone Bricks'],
+  [DB.INFESTED_MOSSY_STONE_BRICKS, B.MOSSY_STONE_BRICKS, 'mossy_stone_bricks', 'Mossy Stone Bricks'], [DB.INFESTED_CRACKED_STONE_BRICKS, B.CRACKED_STONE_BRICKS, 'cracked_stone_bricks', 'Cracked Stone Bricks'],
+  [DB.INFESTED_CHISELED_STONE_BRICKS, B.CHISELED_STONE_BRICKS, 'chiseled_stone_bricks', 'Chiseled Stone Bricks'], [DB.INFESTED_DEEPSLATE, CB.DEEPSLATE, 'deepslate', 'Deepslate'],
+];
+export function isInfested(id: number): boolean { return id >= DB.INFESTED_STONE && id <= DB.INFESTED_DEEPSLATE; }
+export function infestedHost(id: number): number { return INFESTED.find((r) => r[0] === id)?.[1] ?? B.STONE; }
+export function infestedOf(id: number): number { return INFESTED.find((r) => r[1] === id)?.[0] ?? 0; }
+export function isChestId(id: number): boolean { return id === B.CHEST || id === DB.TRAPPED_CHEST || id === 1419 || (id >= 1585 && id <= 1591); }
+for (const [id, host, key, name] of INFESTED) {
+  const h = defs[host];
+  def(id, `infested_${key}`, `Infested ${name}`, `Looks exactly like ${name.toLowerCase()}, but crumbles at a tap and lets out a silverfish.`, { faces: { ...h.faces }, hardness: h.hardness / 2, tool: null, sound: 'stone', drops: [], category: 'nature' });
+}
+def(DB.NOTE_BLOCK, 'note_block', 'Note Block', 'Use it to raise the note, hit it to hear it. A signal plays it too. The block underneath picks the instrument.', { faces: ALL('note_block'), hardness: 0.8, tool: 'axe', sound: 'wood', interactive: true, category: 'functional' });
+def(DB.JUKEBOX, 'jukebox', 'Jukebox', 'Put a music disc in and it plays. Use it again to take the disc back out.', { faces: COL('jukebox_side', 'jukebox_top'), hardness: 2, tool: 'axe', sound: 'wood', interactive: true, category: 'functional' });
+def(DB.TARGET, 'target', 'Target', 'Gives off a signal when a projectile hits it. The closer to the bullseye, the stronger.', { faces: COL('target_side', 'target_top'), hardness: 0.5, tool: 'hoe', sound: 'grass', category: 'functional' });
+def(DB.TRAPPED_CHEST, 'trapped_chest', 'Trapped Chest', 'A chest that sends out a signal while someone has it open.', { faces: COL('chest_side', 'chest_top'), front: 'trapped_chest_front', render: 'chest', opaque: false, lightFilter: 0, hardness: 2.5, tool: 'axe', sound: 'wood', orientable: true, interactive: true, category: 'functional' });
+const DAY_SIDES = { px: 'daylight_detector_side', nx: 'daylight_detector_side', pz: 'daylight_detector_side', nz: 'daylight_detector_side', ny: 'daylight_detector_side' };
+def(DB.DAYLIGHT_DETECTOR, 'daylight_detector', 'Daylight Detector', 'Signals how strong the daylight is. Use it to flip it into a night sensor.', { faces: { ...DAY_SIDES, py: 'daylight_detector_top' }, render: 'boxes', opaque: false, lightFilter: 0, hardness: 0.2, tool: 'axe', sound: 'wood', interactive: true, category: 'functional' });
+def(DB.DAYLIGHT_INVERTED, 'daylight_detector_inverted', 'Inverted Daylight Detector', 'A daylight detector flipped to signal the dark instead.', { faces: { ...DAY_SIDES, py: 'daylight_detector_inverted_top' }, render: 'boxes', opaque: false, lightFilter: 0, hardness: 0.2, tool: 'axe', sound: 'wood', interactive: true, drops: [{ item: DB.DAYLIGHT_DETECTOR }], category: 'hidden' });
+
+export const TB = {
+  SEA_PICKLE: 1331, SEA_PICKLE_2: 1332, SEA_PICKLE_3: 1333, SEA_PICKLE_4: 1334, TALL_SEAGRASS: 1335,
+  SPONGE: 1336, WET_SPONGE: 1337, CONDUIT: 1338, OCHRE_FROGLIGHT: 1339, VERDANT_FROGLIGHT: 1340, PEARLESCENT_FROGLIGHT: 1341,
+  FROGSPAWN: 1342, TURTLE_EGG: 1343,
+} as const;
+export const EGG_CRACK_SHIFT = 2;
+export function isSeaPickle(id: number): boolean { return id >= TB.SEA_PICKLE && id <= TB.SEA_PICKLE_4; }
+export function eggCount(v: number): number { return (((v >>> 8) & 0xff) & 3) + 1; }
+export function eggCracks(v: number): number { return (((v >>> 8) & 0xff) >> EGG_CRACK_SHIFT) & 3; }
+export function isPrismarine(id: number): boolean { return id === NB.PRISMARINE || id === NB.PRISMARINE_BRICKS || id === NB.DARK_PRISMARINE || id === NB.SEA_LANTERN; }
+export const FROGLIGHTS = [TB.OCHRE_FROGLIGHT, TB.PEARLESCENT_FROGLIGHT, TB.VERDANT_FROGLIGHT] as const;
+for (let n = 1; n <= 4; n++) def(TB.SEA_PICKLE + n - 1, n === 1 ? 'sea_pickle' : `sea_pickle_${n}`, 'Sea Pickle', 'A glowing sea creature. Up to four share a block and each one makes it brighter. Bone meal spreads them over coral.', { faces: ALL('sea_pickle'), render: 'boxes', solid: false, opaque: false, lightFilter: 0, lightEmit: 3 + n * 3, hardness: 0, sound: 'grass', needsSupport: 'water-plant', drops: [{ item: TB.SEA_PICKLE, min: n, max: n }], category: n === 1 ? 'plants' : 'hidden', cullSelf: false });
+def(TB.TALL_SEAGRASS, 'tall_seagrass', 'Tall Seagrass', 'Seagrass two blocks high. Bone meal on seagrass grows it, and shears collect it.', { faces: ALL('tall_seagrass_top'), ...PLANT, needsSupport: 'water-plant', replaceable: true, drops: [], category: 'hidden' });
+def(TB.SPONGE, 'sponge', 'Sponge', 'Soaks up the water around it and turns wet. Dry a wet one in a furnace.', { faces: ALL('sponge'), hardness: 0.6, tool: 'hoe', sound: 'grass' });
+def(TB.WET_SPONGE, 'wet_sponge', 'Wet Sponge', 'A sponge full of water. Smelt it dry, or carry it to the Nether where it dries at once.', { faces: ALL('wet_sponge'), hardness: 0.6, tool: 'hoe', sound: 'grass' });
+def(TB.CONDUIT, 'conduit', 'Conduit', 'Set it in water inside a frame of prismarine and everyone nearby breathes and digs freely underwater. A full frame strikes at monsters too.', { faces: ALL('conduit'), render: 'boxes', opaque: false, lightFilter: 0, lightEmit: 15, hardness: 3, tool: 'pickaxe', sound: 'glass', category: 'functional', cullSelf: false });
+([[TB.OCHRE_FROGLIGHT, 'ochre', 'Ochre'], [TB.VERDANT_FROGLIGHT, 'verdant', 'Verdant'], [TB.PEARLESCENT_FROGLIGHT, 'pearlescent', 'Pearlescent']] as const).forEach(([id, key, name]) =>
+  def(id, `${key}_froglight`, `${name} Froglight`, 'A soft lamp left behind when a frog eats a tiny magma cube. The colour depends on the frog.', { faces: COL(`${key}_froglight_side`, `${key}_froglight_top`), lightEmit: 15, hardness: 0.3, sound: 'grass', category: 'functional' }));
+def(TB.FROGSPAWN, 'frogspawn', 'Frogspawn', 'Frog eggs floating on water. Leave them and tadpoles hatch.', { faces: ALL('frogspawn'), ...PLANT, render: 'ladder', needsSupport: null, drops: [], category: 'hidden' });
+def(TB.TURTLE_EGG, 'turtle_egg', 'Turtle Egg', 'Laid on sand by a turtle that has come home. Hatches slowly, faster at night. Zombies trample them.', { faces: ALL('turtle_egg'), render: 'boxes', solid: false, opaque: false, lightFilter: 0, hardness: 0.5, sound: 'stone', needsSupport: 'solid', drops: [], category: 'plants', cullSelf: false });
+export const WB = {
+  BEE_NEST: 1344, BEEHIVE: 1345, HONEYCOMB_BLOCK: 1346, BAMBOO: 1347, BAMBOO_SHOOT: 1348, BAMBOO_BLOCK: 1349, STRIPPED_BAMBOO_BLOCK: 1350,
+  BAMBOO_PLANKS: 1351, BAMBOO_MOSAIC: 1352, BAMBOO_FENCE: 1353, BAMBOO_FENCE_GATE: 1354, SCAFFOLDING: 1355, POWDER_SNOW: 1356,
+  TORCHFLOWER: 1357, TORCHFLOWER_CROP: 1358, PITCHER_CROP: 1359, PITCHER_PLANT: 1360, SNIFFER_EGG: 1361, BEE_NEST_FULL: 1362, BEEHIVE_FULL: 1363,
+} as const;
+export const RB = {
+  CANDLE: 1364, CANDLE_CAKE: 1381, BANNER: 1398, WALL_BANNER: 1399, DECORATED_POT: 1400, SUSPICIOUS_SAND: 1401, SUSPICIOUS_GRAVEL: 1402,
+} as const;
+export const candleId = (c: DyeColor | null): number => RB.CANDLE + (c ? 1 + COLORS.indexOf(c) : 0);
+export const candleCakeId = (c: DyeColor | null): number => RB.CANDLE_CAKE + (c ? 1 + COLORS.indexOf(c) : 0);
+export const isCandle = (id: number): boolean => id >= RB.CANDLE && id < RB.CANDLE + 17;
+export const isCandleCake = (id: number): boolean => id >= RB.CANDLE_CAKE && id < RB.CANDLE_CAKE + 17;
+export const candleColor = (id: number): DyeColor | null => { const i = isCandle(id) ? id - RB.CANDLE : isCandleCake(id) ? id - RB.CANDLE_CAKE : 0; return i ? COLORS[i - 1] : null; };
+export const isBanner = (id: number): boolean => id === RB.BANNER || id === RB.WALL_BANNER;
+export const bannerColor = (v: number): DyeColor => COLORS[(((v >>> 8) & 0xff) >> 4) & 15];
+export const isSuspicious = (id: number): boolean => id === RB.SUSPICIOUS_SAND || id === RB.SUSPICIOUS_GRAVEL;
+export const CANDLE_LIT_BIT = 4;
+def(RB.CANDLE, 'candle', 'Candle', 'A small wax candle. Up to four fit in one block. Light it with flint and steel; use it with an empty hand to snuff it out.', { faces: ALL('candle'), render: 'boxes', solid: false, opaque: false, lightFilter: 0, lightEmit: 12, hardness: 0.1, sound: 'cloth', needsSupport: 'solid', interactive: true, category: 'functional', cullSelf: false, drops: [] });
+COLORS.forEach((c) => def(candleId(c), `${c}_candle`, `${COLOR_NAMES[c]} Candle`, 'A dyed wax candle. Up to four of the same colour fit in one block.', { faces: ALL(`${c}_candle`), render: 'boxes', solid: false, opaque: false, lightFilter: 0, lightEmit: 12, hardness: 0.1, sound: 'cloth', needsSupport: 'solid', interactive: true, category: 'functional', cullSelf: false, drops: [] }));
+def(RB.CANDLE_CAKE, 'candle_cake', 'Cake with Candle', '', { faces: { ...ALL('cake_side'), py: 'cake_top', ny: 'cake_bottom' }, render: 'boxes', opaque: false, lightFilter: 0, lightEmit: 3, hardness: 0.5, sound: 'cloth', interactive: true, drops: [{ item: RB.CANDLE }], category: 'hidden', cullSelf: false });
+COLORS.forEach((c) => def(candleCakeId(c), `${c}_candle_cake`, 'Cake with Candle', '', { faces: { ...ALL('cake_side'), py: 'cake_top', ny: 'cake_bottom' }, render: 'boxes', opaque: false, lightFilter: 0, lightEmit: 3, hardness: 0.5, sound: 'cloth', interactive: true, drops: [{ item: candleId(c) }], category: 'hidden', cullSelf: false }));
+def(RB.BANNER, 'banner', 'Banner', '', { faces: ALL('white_wool'), render: 'sign', solid: false, opaque: false, lightFilter: 0, hardness: 1, tool: 'axe', sound: 'wood', drops: [], category: 'hidden' });
+def(RB.WALL_BANNER, 'wall_banner', 'Banner', '', { faces: ALL('white_wool'), render: 'sign', solid: false, opaque: false, lightFilter: 0, hardness: 1, tool: 'axe', sound: 'wood', drops: [], category: 'hidden' });
+def(RB.DECORATED_POT, 'decorated_pot', 'Decorated Pot', 'A clay pot with four faces of brick or pottery sherds. It holds one stack of one item. A tool or an arrow shatters it into its sherds; a bare hand lifts it whole.', { faces: ALL('decorated_pot_side'), render: 'sign', opaque: false, lightFilter: 0, hardness: 0, sound: 'stone', interactive: true, orientable: true, drops: [], category: 'functional' });
+def(RB.SUSPICIOUS_SAND, 'suspicious_sand', 'Suspicious Sand', 'Sand that hides something. Brush it carefully to uncover what is inside; breaking it any other way loses the find.', { faces: ALL('suspicious_sand_0'), hardness: 0.25, tool: 'shovel', sound: 'sand', drops: [], category: 'nature' });
+def(RB.SUSPICIOUS_GRAVEL, 'suspicious_gravel', 'Suspicious Gravel', 'Gravel that hides something. Brush it carefully to uncover what is inside; breaking it any other way loses the find.', { faces: ALL('suspicious_gravel_0'), hardness: 0.25, tool: 'shovel', sound: 'gravel', drops: [], category: 'nature' });
+for (let n = 1; n <= 3; n++) {
+  species(1402 + n, RB.SUSPICIOUS_SAND, n, `suspicious_sand_${n}`, 'Suspicious Sand', '', { faces: ALL(`suspicious_sand_${n}`), category: 'hidden', drops: [] });
+  species(1405 + n, RB.SUSPICIOUS_GRAVEL, n, `suspicious_gravel_${n}`, 'Suspicious Gravel', '', { faces: ALL(`suspicious_gravel_${n}`), category: 'hidden', drops: [] });
+}
+export const EB = {
+  AMETHYST_BLOCK: 1409, BUDDING_AMETHYST: 1410, SMALL_AMETHYST_BUD: 1411, MEDIUM_AMETHYST_BUD: 1412, LARGE_AMETHYST_BUD: 1413, AMETHYST_CLUSTER: 1414,
+  TINTED_GLASS: 1415, CALCITE: 1416, LIGHTNING_ROD: 1417, CRAFTER: 1418, COPPER_CHEST: 1419, REINFORCED_DEEPSLATE: 1420,
+} as const;
+export const ROD_POWERED = 8, CRAFTER_TRIG = 8, CRAFTER_BUSY = 16;
+export const BUD_STAGES = [EB.SMALL_AMETHYST_BUD, EB.MEDIUM_AMETHYST_BUD, EB.LARGE_AMETHYST_BUD, EB.AMETHYST_CLUSTER] as const;
+export const isBud = (id: number): boolean => id >= EB.SMALL_AMETHYST_BUD && id <= EB.AMETHYST_CLUSTER;
+const AMETHYST_P: Partial<BlockDef> = { hardness: 1.5, tool: 'pickaxe', sound: 'glass', category: 'nature' };
+def(EB.AMETHYST_BLOCK, 'amethyst_block', 'Block of Amethyst', 'Purple crystal that chimes when it is struck or walked on.', { faces: ALL('amethyst_block'), ...AMETHYST_P, category: 'building' });
+def(EB.BUDDING_AMETHYST, 'budding_amethyst', 'Budding Amethyst', 'Amethyst that grows crystal buds on its faces. It cannot be moved, even with Silk Touch.', { faces: ALL('budding_amethyst'), ...AMETHYST_P, drops: [] });
+const BUD = (light: number): Partial<BlockDef> => ({ render: 'boxes', solid: false, opaque: false, lightFilter: 0, lightEmit: light, hardness: 1.5, tool: 'pickaxe', sound: 'glass', category: 'nature', cullSelf: false, needsSupport: null, drops: [] });
+def(EB.SMALL_AMETHYST_BUD, 'small_amethyst_bud', 'Small Amethyst Bud', 'The first stage of an amethyst crystal growing on budding amethyst.', { faces: ALL('small_amethyst_bud'), ...BUD(1) });
+def(EB.MEDIUM_AMETHYST_BUD, 'medium_amethyst_bud', 'Medium Amethyst Bud', 'A growing amethyst crystal.', { faces: ALL('medium_amethyst_bud'), ...BUD(2) });
+def(EB.LARGE_AMETHYST_BUD, 'large_amethyst_bud', 'Large Amethyst Bud', 'Almost a full cluster. Leave it to finish growing.', { faces: ALL('large_amethyst_bud'), ...BUD(4) });
+def(EB.AMETHYST_CLUSTER, 'amethyst_cluster', 'Amethyst Cluster', 'A full-grown crystal. Mine it with a pickaxe for four amethyst shards.', { faces: ALL('amethyst_cluster'), ...BUD(5) });
+def(EB.TINTED_GLASS, 'tinted_glass', 'Tinted Glass', 'Dark glass that lets you see through but keeps all light out.', { faces: ALL('tinted_glass'), render: 'translucent', opaque: false, lightFilter: 15, hardness: 0.3, sound: 'glass', cullSelf: true });
+def(EB.CALCITE, 'calcite', 'Calcite', 'Soft white stone from the shell of an amethyst geode.', { faces: ALL('calcite'), hardness: 0.75, tool: 'pickaxe', tier: 1, category: 'nature' });
+def(EB.LIGHTNING_ROD, 'lightning_rod', 'Lightning Rod', 'Draws lightning to itself from a wide area during storms, sparing what is around it, and gives off a redstone pulse when struck.', { faces: ALL('lightning_rod'), render: 'boxes', solid: true, opaque: false, lightFilter: 0, hardness: 3, tool: 'pickaxe', tier: 1, sound: 'metal', category: 'functional', cullSelf: false });
+def(EB.CRAFTER, 'crafter', 'Crafter', 'Crafts the recipe laid out in its grid each time it gets a redstone pulse, and puts the result out of its front. Click an empty slot to lock it.', { faces: { ...ALL('crafter_east'), py: 'crafter_top', ny: 'crafter_bottom' }, front: 'crafter_north', render: 'rs6', solid: true, opaque: false, lightFilter: 15, hardness: 1.5, tool: 'pickaxe', sound: 'stone', interactive: true, category: 'functional', cullSelf: false });
+def(EB.COPPER_CHEST, 'copper_chest', 'Copper Chest', 'A chest of copper. Copper golems take items out of it and sort them into nearby chests that already hold the same thing.', { faces: COL('copper_chest_side', 'copper_chest_top'), front: 'copper_chest_front', render: 'chest', opaque: false, lightFilter: 0, hardness: 3, tool: 'pickaxe', sound: 'metal', orientable: true, interactive: true, category: 'functional' });
+def(EB.REINFORCED_DEEPSLATE, 'reinforced_deepslate', 'Reinforced Deepslate', 'The frame of the ancient portals in the deep dark. It cannot be broken.', { faces: COL('reinforced_deepslate_side', 'reinforced_deepslate_top', 'reinforced_deepslate_bottom'), hardness: -1, drops: [], category: 'hidden' });
+export const VB = {
+  PALE_OAK_LOG: 1421, PALE_OAK_WOOD: 1422, STRIPPED_PALE_OAK_LOG: 1423, STRIPPED_PALE_OAK_WOOD: 1424, PALE_OAK_PLANKS: 1425,
+  PALE_OAK_LEAVES: 1426, PALE_OAK_SAPLING: 1427, PALE_OAK_FENCE: 1428, PALE_OAK_FENCE_GATE: 1429,
+  PALE_MOSS_BLOCK: 1430, PALE_MOSS_CARPET: 1431, PALE_HANGING_MOSS: 1432, OPEN_EYEBLOSSOM: 1433, CLOSED_EYEBLOSSOM: 1434,
+  CREAKING_HEART: 1435, RESIN_CLUMP: 1436, RESIN_BLOCK: 1437, RESIN_BRICKS: 1438, CHISELED_RESIN_BRICKS: 1439, RESIN_BRICK_WALL: 1440,
+  DRIED_GHAST: 1441, BEACON: 1442, WITHER_SKELETON_SKULL: 1443,
+} as const;
+export const MOSS_TIP = 1;
+export const HEART_UPROOTED = 0, HEART_DORMANT = 1, HEART_AWAKE = 2, HEART_STATE_SHIFT = 2, HEART_NATURAL = 16;
+export function heartState(v: number): number { return ((v >>> 8) >> HEART_STATE_SHIFT) & 3; }
+export function heartMeta(axis: number, state: number, natural: boolean): number { return (axis & 3) | ((state & 3) << HEART_STATE_SHIFT) | (natural ? HEART_NATURAL : 0); }
+export const GHAST_WET_SHIFT = 2;
+export function ghastHydration(v: number): number { return ((v >>> 8) >> GHAST_WET_SHIFT) & 3; }
+export const SKULL_WALL = 4;
+export function isPaleLog(id: number): boolean { return id >= VB.PALE_OAK_LOG && id <= VB.STRIPPED_PALE_OAK_WOOD; }
+def(VB.PALE_OAK_LOG, 'pale_oak_log', 'Pale Oak Log', 'Ash-grey bark from the Pale Garden.', { faces: COL('pale_oak_log', 'pale_oak_log_top'), ...LOG });
+def(VB.PALE_OAK_WOOD, 'pale_oak_wood', 'Pale Oak Wood', 'Bark on every side, for pillars and beams.', { faces: ALL('pale_oak_log'), ...LOG });
+def(VB.STRIPPED_PALE_OAK_LOG, 'stripped_pale_oak_log', 'Stripped Pale Oak Log', 'A log with its bark shaved off by an axe.', { faces: COL('stripped_pale_oak_log', 'stripped_pale_oak_log_top'), ...LOG });
+def(VB.STRIPPED_PALE_OAK_WOOD, 'stripped_pale_oak_wood', 'Stripped Pale Oak Wood', 'Smooth bare timber on every side.', { faces: ALL('stripped_pale_oak_log'), ...LOG });
+def(VB.PALE_OAK_PLANKS, 'pale_oak_planks', 'Pale Oak Planks', 'Near-white timber with a faint grey grain.', { faces: ALL('pale_oak_planks'), ...PLANK });
+def(VB.PALE_OAK_LEAVES, 'pale_oak_leaves', 'Pale Oak Leaves', 'A grey-green canopy that lets little light through.', { faces: ALL('pale_oak_leaves'), ...LEAVES, tint: null, drops: [{ item: VB.PALE_OAK_SAPLING, chance: 0.05 }, { item: 256, chance: 0.02 }] });
+def(VB.PALE_OAK_SAPLING, 'pale_oak_sapling', 'Pale Oak Sapling', 'Plant four in a square to grow a pale oak.', { faces: ALL('pale_oak_sapling'), ...PLANT });
+def(VB.PALE_OAK_FENCE, 'pale_oak_fence', 'Pale Oak Fence', 'Links to fences, gates and solid blocks. Too tall to jump.', { faces: ALL('pale_oak_planks'), render: 'fence', hardness: 2, tool: 'axe', sound: 'wood', opaque: false, lightFilter: 0, cullSelf: false, category: 'building' });
+def(VB.PALE_OAK_FENCE_GATE, 'pale_oak_fence_gate', 'Pale Oak Fence Gate', 'A gate for fences and walls. Use it to swing it open; redstone works too.', { faces: ALL('pale_oak_planks'), render: 'gate', hardness: 2, tool: 'axe', sound: 'wood', interactive: true, opaque: false, lightFilter: 0, cullSelf: false, category: 'building' });
+def(VB.PALE_MOSS_BLOCK, 'pale_moss_block', 'Pale Moss Block', 'Dry grey moss from the Pale Garden. Bone meal spreads it.', { faces: ALL('pale_moss_block'), hardness: 0.1, tool: 'hoe', sound: 'grass', category: 'nature' });
+def(VB.PALE_MOSS_CARPET, 'pale_moss_carpet', 'Pale Moss Carpet', 'A thin layer of pale moss.', { faces: ALL('pale_moss_carpet'), render: 'boxes', solid: false, opaque: false, lightFilter: 0, hardness: 0.1, tool: 'hoe', sound: 'grass', needsSupport: 'solid', replaceable: true, category: 'nature' });
+def(VB.PALE_HANGING_MOSS, 'pale_hanging_moss', 'Pale Hanging Moss', 'Grey strands hanging from pale oak leaves.', { faces: ALL('pale_hanging_moss'), render: 'cross', solid: false, opaque: false, lightFilter: 0, hardness: 0, sound: 'grass', needsSupport: 'hang', replaceable: true, drops: null, category: 'nature' });
+def(VB.OPEN_EYEBLOSSOM, 'open_eyeblossom', 'Open Eyeblossom', 'A flower that opens at night and watches with a glowing orange eye. It closes again at dawn.', { faces: ALL('open_eyeblossom'), ...PLANT, lightEmit: 3 });
+def(VB.CLOSED_EYEBLOSSOM, 'closed_eyeblossom', 'Closed Eyeblossom', 'A grey bud that opens at night in the Pale Garden.', { faces: ALL('closed_eyeblossom'), ...PLANT });
+def(VB.CREAKING_HEART, 'creaking_heart', 'Creaking Heart', 'A beating heart grown into a pale oak. Between two pale oak logs it wakes at night and calls a Creaking to guard it. Break it and its Creaking crumbles.', { faces: COL('creaking_heart', 'creaking_heart_top'), render: 'boxes', opaque: false, lightFilter: 0, hardness: 10, tool: 'axe', sound: 'wood', drops: [{ item: VB.RESIN_CLUMP, min: 1, max: 3 }], category: 'nature' });
+def(VB.RESIN_CLUMP, 'resin_clump', 'Resin Clump', 'Sticky orange resin bled from a creaking heart. Smelts into a resin brick.', { faces: ALL('resin_clump'), render: 'ladder', solid: false, opaque: false, lightFilter: 0, hardness: 0, sound: 'stone', replaceable: true, category: 'nature' });
+def(VB.RESIN_BLOCK, 'resin_block', 'Block of Resin', 'Nine resin clumps pressed together.', { faces: ALL('resin_block'), hardness: 0.5, sound: 'stone', category: 'building' });
+def(VB.RESIN_BRICKS, 'resin_bricks', 'Resin Bricks', 'Warm orange bricks fired from resin.', { faces: ALL('resin_bricks'), hardness: 1.5, tool: 'pickaxe', tier: 1, sound: 'stone', category: 'building' });
+def(VB.CHISELED_RESIN_BRICKS, 'chiseled_resin_bricks', 'Chiseled Resin Bricks', 'Resin bricks carved with a staring face.', { faces: ALL('chiseled_resin_bricks'), hardness: 1.5, tool: 'pickaxe', tier: 1, sound: 'stone', category: 'building' });
+WALL_MATS.push(['resin_brick', 'Resin Brick', VB.RESIN_BRICKS]);
+defWall(WALL_MATS.length - 1);
+def(VB.DRIED_GHAST, 'dried_ghast', 'Dried Ghast', 'A shrivelled little ghast. Set it in or beside water and it slowly soaks it up, then hatches into a Ghastling.', { faces: ALL('dried_ghast_side'), render: 'boxes', opaque: false, lightFilter: 0, hardness: 0, sound: 'grass', orientable: true, category: 'nature' });
+def(VB.BEACON, 'beacon', 'Beacon', 'Put it on a pyramid of iron, gold, emerald, diamond or netherite blocks under open sky. It shines a beam and gives everyone nearby a power you choose.', { faces: ALL('beacon'), render: 'boxes', opaque: false, lightFilter: 0, lightEmit: 15, hardness: 3, interactive: true, sound: 'glass', category: 'functional' });
+def(VB.WITHER_SKELETON_SKULL, 'wither_skeleton_skull_block', 'Wither Skeleton Skull', 'A blackened skull. Three of them on a T of soul sand bring the Wither.', { faces: { ...ALL('wither_skeleton_skull_side'), pz: 'wither_skeleton_skull_front', py: 'wither_skeleton_skull_top', ny: 'wither_skeleton_skull_top' }, render: 'boxes', opaque: false, lightFilter: 0, hardness: 1, sound: 'stone', drops: [{ item: 399 }], category: 'hidden' });
+def(STRAW_BED, 'straw_bed', 'Straw Bed', 'Sleep through one night without moving your spawn point. It falls apart once you get up, and only works in the Overworld.', { faces: ALL('straw_bed_particle'), render: 'sign', solid: true, opaque: false, lightFilter: 0, hardness: 0.2, sound: 'grass', interactive: true, orientable: true, cullSelf: false, category: 'functional' });
+DOOR_KINDS.forEach((w, i) => {
+  const nm = w.split('_').map((p) => p[0].toUpperCase() + p.slice(1)).join(' ');
+  const iron = w === 'iron';
+  DOOR_KIND[DOOR_BASE + i] = 1;
+  def(DOOR_BASE + i, `${w}_door`, `${nm} Door`, iron ? 'A heavy door that only redstone can open.' : 'Swings open with a tap.', { faces: { ...ALL(`${w}_door_bottom`), py: `${w}_door_top` }, render: 'door', opaque: false, lightFilter: 0, hardness: iron ? 5 : 3, tool: iron ? 'pickaxe' : 'axe', tier: iron ? 1 : 0, sound: iron ? 'metal' : 'wood', interactive: !iron, category: 'functional' });
+});
+export const TRAPDOOR_WOODS2 = ['crimson', 'warped', 'pale_oak', 'bamboo', 'poplar'] as const;
+export const TRAPDOOR2_BASE = 1476;
+const TD2: Partial<BlockDef> = { render: 'trapdoor', solid: true, opaque: false, lightFilter: 0, cullSelf: false, interactive: true, category: 'functional', orientable: false };
+TRAPDOOR_WOODS2.forEach((w, i) => {
+  const nm = w.split('_').map((p) => p[0].toUpperCase() + p.slice(1)).join(' ');
+  DOOR_KIND[TRAPDOOR2_BASE + i] = 2;
+  def(TRAPDOOR2_BASE + i, `${w}_trapdoor`, `${nm} Trapdoor`, 'A hatch that flips open with a tap or a redstone signal.', { faces: ALL(`${w}_trapdoor`), ...TD2, hardness: 3, tool: 'axe', sound: 'wood' });
+});
+
+export const COPPER_STAGES = ['', 'exposed', 'weathered', 'oxidized'] as const;
+export const COPPER_FAMILIES = ['block', 'cut', 'chiseled', 'grate', 'door', 'trapdoor', 'bulb', 'chest'] as const;
+export const BULB_UNLIT = 1, BULB_POWERED = 2;
+const BULB_LIGHT = [15, 12, 8, 4];
+export type CopperFamily = typeof COPPER_FAMILIES[number];
+export const COPPER_IDS: Record<CopperFamily, [number[], number[]]> = {} as Record<CopperFamily, [number[], number[]]>;
+export const COPPER_INFO = new Map<number, { f: CopperFamily; s: number; w: boolean }>();
+{
+  let next = 1481, bulbNext = 1562, chestNext = 1585;
+  for (const f of COPPER_FAMILIES) {
+    const pair: [number[], number[]] = [[], []];
+    for (let w = 0; w < 2; w++) for (let s = 0; s < 4; s++) {
+      const id = f === 'bulb' ? (!w && !s ? 174 : bulbNext++) : f === 'chest' ? (!w && !s ? 1419 : chestNext++) : !w && !s && f === 'block' ? 172 : !w && !s && f === 'cut' ? 173 : next++;
+      pair[w].push(id);
+      COPPER_INFO.set(id, { f, s, w: !!w });
+    }
+    COPPER_IDS[f] = pair;
+  }
+}
+export function copperTexKey(f: CopperFamily, s: number): string {
+  const pre = s ? `${COPPER_STAGES[s]}_` : '';
+  return f === 'block' ? (s ? `${COPPER_STAGES[s]}_copper` : 'copper_block') : f === 'cut' ? `${pre}cut_copper` : f === 'chiseled' ? `${pre}chiseled_copper` : `${pre}copper_${f}`;
+}
+function copperName(f: CopperFamily, s: number, w: boolean): string {
+  const st = s ? `${COPPER_STAGES[s][0].toUpperCase()}${COPPER_STAGES[s].slice(1)} ` : '';
+  const body = f === 'block' ? (s ? 'Copper' : 'Block of Copper') : f === 'cut' ? 'Cut Copper' : f === 'chiseled' ? 'Chiseled Copper' : `Copper ${f[0].toUpperCase()}${f.slice(1)}`;
+  return `${w ? 'Waxed ' : ''}${st}${body}`;
+}
+const COPPER_DESC: Record<CopperFamily, string> = {
+  block: 'Copper slowly turns green in the open air. Wax it with honeycomb to keep its colour, or scrape it back with an axe.',
+  cut: 'Copper plates set in a grid. They weather like any copper.',
+  chiseled: 'Copper carved with a deep square pattern.',
+  grate: 'A see-through copper lattice that lets light through.',
+  door: 'A copper door that opens by hand or with redstone.',
+  trapdoor: 'A copper hatch that opens by hand or with redstone.',
+  bulb: 'Flips on or off with each redstone pulse. Shines less as it weathers.',
+  chest: 'A chest of copper that weathers like any copper. Copper golems take items out of it and sort them into nearby chests that already hold the same thing.',
+};
+export function isCopperChest(id: number): boolean { return id === 1419 || COPPER_INFO.get(id)?.f === 'chest'; }
+export function copperChestStage(id: number): number { return id === 1419 ? 0 : COPPER_INFO.get(id)?.f === 'chest' ? COPPER_INFO.get(id)!.s : -1; }
+export function isBulbId(id: number): boolean { return COPPER_INFO.get(id)?.f === 'bulb'; }
+for (const f of COPPER_FAMILIES) for (let w = 0; w < 2; w++) for (let s = 0; s < 4; s++) {
+  const id = COPPER_IDS[f][w][s];
+  if (id === 172 || id === 173 || id === 1419) continue;
+  if (f === 'bulb') {
+    if (id === 174) continue;
+    def(id, `${w ? 'waxed_' : ''}${copperTexKey(f, s)}`, copperName(f, s, !!w), COPPER_DESC.bulb, { faces: ALL(copperTexKey(f, s)), render: 'cave', lightEmit: 15, hardness: 3, tool: 'pickaxe', tier: 2, sound: 'metal', category: 'functional' });
+    continue;
+  }
+  const key = `${w ? 'waxed_' : ''}${copperTexKey(f, s)}`;
+  const tex = copperTexKey(f, s);
+  const metal: Partial<BlockDef> = { hardness: 3, tool: 'pickaxe', tier: f === 'door' ? 0 : 2, sound: 'metal' };
+  if (f === 'door') { DOOR_KIND[id] = 1; def(id, key, copperName(f, s, !!w), COPPER_DESC[f], { faces: { ...ALL(`${tex}_bottom`), py: `${tex}_top` }, render: 'door', opaque: false, lightFilter: 0, ...metal, interactive: true, category: 'functional' }); }
+  else if (f === 'trapdoor') { DOOR_KIND[id] = 2; def(id, key, copperName(f, s, !!w), COPPER_DESC[f], { faces: ALL(tex), ...TD2, ...metal }); }
+  else if (f === 'chest') def(id, key, copperName(f, s, !!w), COPPER_DESC.chest, { faces: COL(`${tex}_side`, `${tex}_top`), front: `${tex}_front`, render: 'chest', opaque: false, lightFilter: 0, hardness: 3, tool: 'pickaxe', sound: 'metal', orientable: true, interactive: true, category: 'functional' });
+  else if (f === 'grate') def(id, key, copperName(f, s, !!w), COPPER_DESC[f], { faces: ALL(tex), render: 'glass', opaque: false, lightFilter: 0, ...metal });
+  else def(id, key, copperName(f, s, !!w), COPPER_DESC[f], { faces: ALL(tex), ...metal });
+}
+
+export const STATUE_BASE = 1592, STATUE_POSES = ['standing', 'sitting', 'running', 'star'] as const, STATUE_POSE_SHIFT = 2;
+export const statueId = (stage: number, waxed = false): number => STATUE_BASE + (waxed ? 4 : 0) + Math.max(0, Math.min(3, stage));
+export const isStatue = (id: number): boolean => id >= STATUE_BASE && id < STATUE_BASE + 8;
+export const statueStage = (id: number): number => (id - STATUE_BASE) & 3;
+export const statueWaxed = (id: number): boolean => id - STATUE_BASE >= 4;
+export const statuePose = (v: number): number => (((v >>> 8) & 0xff) >> STATUE_POSE_SHIFT) & 3;
+for (let w = 0; w < 2; w++) for (let st = 0; st < 4; st++) {
+  const stage = st ? `${COPPER_STAGES[st]}_` : '', nm = st ? `${COPPER_STAGES[st][0].toUpperCase()}${COPPER_STAGES[st].slice(1)} ` : '';
+  def(statueId(st, !!w), `${w ? 'waxed_' : ''}${stage}copper_golem_statue`, `${w ? 'Waxed ' : ''}${nm}Copper Golem Statue`, 'A copper golem frozen in place. Use it to change its pose. Scrape it with an axe until it is bright again and it wakes up.', { faces: ALL(copperTexKey('block', st)), render: 'sign', solid: true, opaque: false, lightFilter: 0, hardness: 3, tool: 'pickaxe', sound: 'metal', orientable: true, interactive: true, cullSelf: false, category: 'functional' });
+}
+
+export const OB = {
+  MELON_STEM: 1527, PUMPKIN_STEM: 1528, ATTACHED_MELON_STEM: 1529, ATTACHED_PUMPKIN_STEM: 1530, COCOA: 1531, PINK_PETALS: 1532, WILDFLOWERS: 1533,
+  WITHER_ROSE: 1534, BUSH: 1535, FIREFLY_BUSH: 1536, SHORT_DRY_GRASS: 1537, TALL_DRY_GRASS: 1538, CACTUS_FLOWER: 1539,
+} as const;
+export function isStem(id: number): boolean { return id === OB.MELON_STEM || id === OB.PUMPKIN_STEM; }
+export function isAttachedStem(id: number): boolean { return id === OB.ATTACHED_MELON_STEM || id === OB.ATTACHED_PUMPKIN_STEM; }
+export function isFlowerbed(id: number): boolean { return id === OB.PINK_PETALS || id === OB.WILDFLOWERS; }
+export function isJungleLog(v: number): boolean { const id = bid(v); return id === 20 || id === 1165 || id === 1173 || id === 1181; }
+export const COCOA_AGE = 2;
+{
+  const STEM: Partial<BlockDef> = { ...PLANT, render: 'cave', needsSupport: 'farmland', category: 'hidden', drops: [], sound: 'grass' };
+  def(OB.MELON_STEM, 'melon_stem', 'Melon Stem', 'Grows a melon beside it once it is fully grown.', { faces: ALL('melon_stem'), ...STEM });
+  def(OB.PUMPKIN_STEM, 'pumpkin_stem', 'Pumpkin Stem', 'Grows a pumpkin beside it once it is fully grown.', { faces: ALL('pumpkin_stem'), ...STEM });
+  def(OB.ATTACHED_MELON_STEM, 'attached_melon_stem', 'Attached Melon Stem', 'Feeds the melon it grew.', { faces: ALL('attached_melon_stem'), ...STEM });
+  def(OB.ATTACHED_PUMPKIN_STEM, 'attached_pumpkin_stem', 'Attached Pumpkin Stem', 'Feeds the pumpkin it grew.', { faces: ALL('attached_pumpkin_stem'), ...STEM });
+  def(OB.COCOA, 'cocoa', 'Cocoa', 'A cocoa pod hanging from a jungle log.', { faces: ALL('cocoa_stage2'), ...PLANT, render: 'cave', solid: false, hardness: 0.2, tool: 'axe', sound: 'wood', needsSupport: null, category: 'hidden', drops: [] });
+  const BED: Partial<BlockDef> = { ...PLANT, render: 'cave', drops: [{ item: 'self' }] };
+  def(OB.PINK_PETALS, 'pink_petals', 'Pink Petals', 'A carpet of fallen blossom. Place more on the same spot, up to four.', { faces: ALL('pink_petals'), ...BED });
+  def(OB.WILDFLOWERS, 'wildflowers', 'Wildflowers', 'A scatter of small yellow and white flowers. Place more on the same spot, up to four.', { faces: ALL('wildflowers'), ...BED });
+  def(OB.WITHER_ROSE, 'wither_rose', 'Wither Rose', 'A black rose left where the Wither kills. Withers anything that walks into it.', { faces: ALL('wither_rose'), ...PLANT, needsSupport: null, drops: [{ item: 'self' }] });
+  def(OB.BUSH, 'bush', 'Bush', 'A leafy little shrub. Only shears bring it home.', { faces: ALL('bush'), ...PLANT, tint: 'grass', replaceable: true, drops: [] });
+  def(OB.FIREFLY_BUSH, 'firefly_bush', 'Firefly Bush', 'Fireflies drift around it in the dark.', { faces: ALL('firefly_bush'), ...PLANT, render: 'cave', lightEmit: 2, drops: [{ item: 'self' }] });
+  def(OB.SHORT_DRY_GRASS, 'short_dry_grass', 'Short Dry Grass', 'Sun-bleached tufts from the desert. Only shears bring it home.', { faces: ALL('short_dry_grass'), ...PLANT, needsSupport: null, replaceable: true, drops: [] });
+  def(OB.TALL_DRY_GRASS, 'tall_dry_grass', 'Tall Dry Grass', 'Long, sun-bleached desert grass. Only shears bring it home.', { faces: ALL('tall_dry_grass'), ...PLANT, needsSupport: null, replaceable: true, drops: [] });
+  def(OB.CACTUS_FLOWER, 'cactus_flower', 'Cactus Flower', 'A pink bloom that sometimes crowns a cactus.', { faces: ALL('cactus_flower'), ...PLANT, needsSupport: null, drops: [{ item: 'self' }] });
+}
+
+export const RF = { DEAD_CORAL_BLOCK: 1540, DEAD_CORAL: 1545, CORAL_FAN: 1550, DEAD_CORAL_FAN: 1555, MANGROVE_ROOTS: 1560, MUDDY_MANGROVE_ROOTS: 1561 } as const;
+export function isCoralFan(id: number): boolean { return id >= RF.CORAL_FAN && id < RF.DEAD_CORAL_FAN + 5; }
+export function isLivingCoralBlock(v: number): boolean { return bid(v) === B.EXT && ((v >>> 8) & 0xff) >= XV.TUBE_CORAL_BLOCK && ((v >>> 8) & 0xff) <= XV.HORN_CORAL_BLOCK; }
+export function isLivingCoral(v: number): boolean { return bid(v) === 181 && ((v >>> 12) & 15) >= 1 && ((v >>> 12) & 15) <= 5; }
+export const FAN_WALL = 7;
+CORALS.forEach((c, i) => {
+  const nm = `${c[0].toUpperCase()}${c.slice(1)}`;
+  def(RF.DEAD_CORAL_BLOCK + i, `dead_${c}_coral_block`, `Dead ${nm} Coral Block`, 'Bleached reef rock, long out of the water.', { faces: ALL(`dead_${c}_coral_block`), hardness: 1.5, tool: 'pickaxe', tier: 1, category: 'nature' });
+  def(RF.DEAD_CORAL + i, `dead_${c}_coral`, `Dead ${nm} Coral`, 'Grey, brittle coral that dried out.', { faces: ALL(`dead_${c}_coral`), ...PLANT, needsSupport: 'solid', drops: [] });
+  def(RF.CORAL_FAN + i, `${c}_coral_fan`, `${nm} Coral Fan`, 'A living coral fan. Sits on the sea floor or on the side of a block, and dies out of water.', { faces: ALL(`${c}_coral_fan`), ...PLANT, render: 'cave', needsSupport: null, drops: [], category: 'nature' });
+  def(RF.DEAD_CORAL_FAN + i, `dead_${c}_coral_fan`, `Dead ${nm} Coral Fan`, 'A dried-out coral fan.', { faces: ALL(`dead_${c}_coral_fan`), ...PLANT, render: 'cave', needsSupport: null, drops: [] });
+});
+def(RF.MANGROVE_ROOTS, 'mangrove_roots', 'Mangrove Roots', 'A tangle of arching roots you can see through.', { faces: COL('mangrove_roots_side', 'mangrove_roots_top'), render: 'glass', opaque: false, lightFilter: 0, hardness: 0.7, tool: 'axe', sound: 'wood', category: 'nature' });
+def(RF.MUDDY_MANGROVE_ROOTS, 'muddy_mangrove_roots', 'Muddy Mangrove Roots', 'Mangrove roots packed with mud.', { faces: COL('muddy_mangrove_roots_side', 'muddy_mangrove_roots_top'), hardness: 0.7, tool: 'shovel', sound: 'gravel', category: 'nature' });
+
+export const IB = {
+  ICE_CRYSTAL: 1444, ICICLE: 1445, BRITTLE_ICE: 1446, PACKED_ICE_BRICKS: 1447, CHISELED_PACKED_ICE: 1448, SNOW_BRICKS: 1449,
+  CALCITE_PILLAR: 1450, POLISHED_CALCITE: 1451, POLISHED_CALCITE_BRICKS: 1452, CHISELED_SOULSHALE: 1453,
+  PACKED_ICE_BRICK_WALL: 1455, SNOW_BRICK_WALL: 1456, CALCITE_WALL: 1457, POLISHED_CALCITE_WALL: 1458, POLISHED_CALCITE_BRICK_WALL: 1459,
+  FROSTED_ICE: 1454, SLAB3: 1460, STAIRS3: 1461,
+} as const;
+export const BRITTLE_STAGES = 4;
+export function brittleAge(v: number): number { return ((v >>> 8) & 0xff) & 3; }
+def(IB.ICE_CRYSTAL, 'ice_crystal', 'Ice Crystal', 'A glowing shard of ice that grows on the walls, floors and roofs of ice caves. It breaks if what holds it goes.', { faces: ALL('ice_crystal'), render: 'boxes', solid: false, opaque: false, lightFilter: 0, lightEmit: 7, hardness: 0.5, tool: 'pickaxe', sound: 'glass', category: 'nature', cullSelf: false, needsSupport: null });
+def(IB.ICICLE, 'icicle', 'Icicle', 'Ice that hangs from roofs or rises from floors in dark ice caves, growing up to five blocks long. It melts near light and in the Nether. Landing on one hurts.', { faces: ALL('icicle_tip'), render: 'cave', solid: true, opaque: false, lightFilter: 0, hardness: 0.5, tool: 'pickaxe', sound: 'glass', category: 'nature' });
+def(IB.BRITTLE_ICE, 'brittle_ice', 'Brittle Ice', 'Thin ice over the crevasses of ice caves. Stand on it and it cracks, then gives way. Only Silk Touch picks it up. Frostbites and Strays can walk on it safely.', { faces: ALL('brittle_ice_0'), render: 'translucent', opaque: false, lightFilter: 2, hardness: 0.5, tool: 'pickaxe', sound: 'glass', drops: [], category: 'nature' });
+def(IB.FROSTED_ICE, 'frosted_ice', 'Frosted Ice', 'Thin ice frozen over water by a cold sulfur cube. It cracks and melts back to water.', { faces: ALL('frosted_ice_0'), render: 'translucent', opaque: false, lightFilter: 2, hardness: 0.5, sound: 'glass', drops: [], category: 'hidden' });
+def(IB.PACKED_ICE_BRICKS, 'packed_ice_bricks', 'Packed Ice Bricks', 'Packed ice cut into bricks.', { faces: ALL('packed_ice_bricks'), hardness: 0.5, tool: 'pickaxe', sound: 'glass', category: 'building' });
+def(IB.CHISELED_PACKED_ICE, 'chiseled_packed_ice', 'Chiseled Packed Ice', 'Packed ice carved with a snowflake.', { faces: ALL('chiseled_packed_ice'), hardness: 0.5, tool: 'pickaxe', sound: 'glass', category: 'building' });
+def(IB.SNOW_BRICKS, 'snow_bricks', 'Snow Bricks', 'Snow pressed into bricks. They never melt. Mine them with a shovel.', { faces: ALL('snow_bricks'), hardness: 0.4, tool: 'shovel', sound: 'cloth', category: 'building' });
+def(IB.CALCITE_PILLAR, 'calcite_pillar', 'Calcite Pillar', 'A fluted column of calcite.', { faces: COL('calcite_pillar_side', 'calcite_pillar_top'), hardness: 0.75, tool: 'pickaxe', tier: 1, category: 'building' });
+def(IB.POLISHED_CALCITE, 'polished_calcite', 'Polished Calcite', 'Calcite ground smooth.', { faces: ALL('polished_calcite'), hardness: 0.75, tool: 'pickaxe', tier: 1, category: 'building' });
+def(IB.POLISHED_CALCITE_BRICKS, 'polished_calcite_bricks', 'Polished Calcite Bricks', 'Neat white bricks of polished calcite.', { faces: ALL('polished_calcite_bricks'), hardness: 0.75, tool: 'pickaxe', tier: 1, category: 'building' });
+def(IB.CHISELED_SOULSHALE, 'chiseled_soulshale', 'Chiseled Soulshale', 'A dark green stone carved with a face, found in Ancient City chests.', { faces: ALL('chiseled_soulshale'), hardness: 1.5, tool: 'pickaxe', tier: 1, category: 'building' });
+WALL_MATS.push(['packed_ice_brick', 'Packed Ice Brick', IB.PACKED_ICE_BRICKS], ['snow_brick', 'Snow Brick', IB.SNOW_BRICKS], ['calcite', 'Calcite', EB.CALCITE], ['polished_calcite', 'Polished Calcite', IB.POLISHED_CALCITE], ['polished_calcite_brick', 'Polished Calcite Brick', IB.POLISHED_CALCITE_BRICKS]);
+for (let i = 32; i < WALL_MATS.length; i++) defWall(i);
+{
+  const { id: _a, key: _b, name: _c, desc: _d, ...slab } = defs[B.SLAB];
+  const { id: _e, key: _f, name: _g, desc: _h, ...stairs } = defs[B.STAIRS];
+  def(IB.SLAB3, 'slab3', 'Slab', 'Half a block.', { ...slab, category: 'hidden' });
+  def(IB.STAIRS3, 'stairs3', 'Stairs', 'Climb without jumping.', { ...stairs, category: 'hidden' });
+}
+export function isIceLike(v: number): boolean { const t = tix(v); return t === 11 || t === 77 || t === XB + XV.BLUE_ICE || t === IB.BRITTLE_ICE || t === IB.PACKED_ICE_BRICKS || t === IB.CHISELED_PACKED_ICE; }
+export const SKULL_BOX: Box = [4 / 16, 0, 4 / 16, 12 / 16, 8 / 16, 12 / 16];
+export function skullBox(v: number): Box {
+  const m = (v >>> 8) & 0xff;
+  if (!(m & SKULL_WALL)) return SKULL_BOX;
+  const [fx, fz] = FACING_DIRS[m & 3];
+  return [4 / 16 - fx * 4 / 16, 4 / 16, 4 / 16 - fz * 4 / 16, 12 / 16 - fx * 4 / 16, 12 / 16, 12 / 16 - fz * 4 / 16];
+}
+export const GHAST_BOX: Box = [3 / 16, 0, 3 / 16, 13 / 16, 10 / 16, 13 / 16];
+export const BEACON_TIERS = new Set<number>();
+export function orientBox(b: Box, f: number): Box {
+  const [x0, y0, z0, x1, y1, z1] = b;
+  switch (f) {
+    case 2: return [x0, 1 - y1, z0, x1, 1 - y0, z1];
+    case 0: return [1 - y1, x0, z0, 1 - y0, x1, z1];
+    case 1: return [y0, x0, z0, y1, x1, z1];
+    case 4: return [x0, z0, 1 - y1, x1, z1, 1 - y0];
+    case 5: return [x0, z0, y0, x1, z1, y1];
+    default: return b;
+  }
+}
+export const BUD_BOX: Box[] = [[4, 0, 4, 12, 3, 12], [3, 0, 3, 13, 4, 13], [3, 0, 3, 13, 5, 13], [3, 0, 3, 13, 7, 13]].map((a) => a.map((n) => n / 16) as Box);
+export const ROD_BOX: Box = [6 / 16, 0, 6 / 16, 10 / 16, 1, 10 / 16];
+export const HONEY_SHIFT = 2, BAMBOO_LEAVES = 3, BAMBOO_THICK = 4, BAMBOO_DONE = 8, SCAFFOLD_BOTTOM = 8;
+export function isHive(id: number): boolean { return id === WB.BEE_NEST || id === WB.BEEHIVE; }
+export function honeyLevel(v: number): number { return (((v >>> 8) & 0xff) >> HONEY_SHIFT) & 7; }
+export function isBamboo(id: number): boolean { return id === WB.BAMBOO || id === WB.BAMBOO_SHOOT; }
+export function scaffoldDist(v: number): number { return ((v >>> 8) & 0xff) & 7; }
+export function snifferCracks(v: number): number { return ((v >>> 8) & 0xff) & 3; }
+def(WB.BEE_NEST, 'bee_nest', 'Bee Nest', 'A wild bees\' home hanging from a tree. Honey drips from it when full. Break it without Silk Touch and the bees come out stinging.', { faces: { ...COL('bee_nest_side', 'bee_nest_top', 'bee_nest_bottom') }, front: 'bee_nest_front', orientable: true, interactive: true, hardness: 0.3, tool: 'axe', sound: 'wood', drops: [], category: 'nature' });
+def(WB.BEE_NEST_FULL, 'bee_nest_full', 'Bee Nest', '', { faces: { ...COL('bee_nest_side', 'bee_nest_top', 'bee_nest_bottom') }, front: 'bee_nest_front_honey', orientable: true, interactive: true, hardness: 0.3, tool: 'axe', sound: 'wood', drops: [], category: 'hidden' });
+def(WB.BEEHIVE, 'beehive', 'Beehive', 'A home for bees. Harvest honeycomb with shears or honey with a bottle; a campfire underneath keeps the bees calm.', { faces: { ...COL('beehive_side', 'beehive_end') }, front: 'beehive_front', orientable: true, interactive: true, hardness: 0.6, tool: 'axe', sound: 'wood', category: 'functional' });
+def(WB.BEEHIVE_FULL, 'beehive_full', 'Beehive', '', { faces: { ...COL('beehive_side', 'beehive_end') }, front: 'beehive_front_honey', orientable: true, interactive: true, hardness: 0.6, tool: 'axe', sound: 'wood', drops: [{ item: WB.BEEHIVE }], category: 'hidden' });
+def(WB.HONEYCOMB_BLOCK, 'honeycomb_block', 'Honeycomb Block', 'Waxy combs packed into a block.', { faces: ALL('honeycomb_block'), hardness: 0.6, sound: 'cloth' });
+def(WB.BAMBOO, 'bamboo', 'Bamboo', 'The fastest-growing plant there is. Plant it on soil or sand and it shoots up to sixteen blocks. Pandas love it.', { faces: ALL('bamboo_stalk'), render: 'boxes', solid: true, opaque: false, lightFilter: 0, hardness: 1, tool: 'axe', sound: 'wood', drops: [{ item: WB.BAMBOO }], category: 'plants', cullSelf: false });
+def(WB.BAMBOO_SHOOT, 'bamboo_sapling', 'Bamboo Shoot', 'A young bamboo shoot.', { faces: ALL('bamboo_stage0'), ...PLANT, needsSupport: null, hardness: 1, drops: [{ item: WB.BAMBOO }], category: 'hidden' });
+def(WB.BAMBOO_BLOCK, 'bamboo_block', 'Block of Bamboo', 'Nine bamboo stalks bound together.', { faces: COL('bamboo_block', 'bamboo_block_top'), ...LOG });
+def(WB.STRIPPED_BAMBOO_BLOCK, 'stripped_bamboo_block', 'Block of Stripped Bamboo', 'Bound bamboo with the green shaved off.', { faces: COL('stripped_bamboo_block', 'stripped_bamboo_block_top'), ...LOG });
+def(WB.BAMBOO_PLANKS, 'bamboo_planks', 'Bamboo Planks', 'Pale yellow planks woven from bamboo.', { faces: ALL('bamboo_planks'), ...PLANK });
+def(WB.BAMBOO_MOSAIC, 'bamboo_mosaic', 'Bamboo Mosaic', 'Bamboo planks laid in a parquet pattern.', { faces: ALL('bamboo_mosaic'), ...PLANK });
+def(WB.BAMBOO_FENCE, 'bamboo_fence', 'Bamboo Fence', 'Links to fences, gates and solid blocks. Too tall to jump.', { faces: ALL('bamboo_planks'), render: 'fence', hardness: 2, tool: 'axe', sound: 'wood', opaque: false, lightFilter: 0, cullSelf: false, category: 'building' });
+def(WB.BAMBOO_FENCE_GATE, 'bamboo_fence_gate', 'Bamboo Fence Gate', 'A gate for fences and walls. Use it to swing it open; redstone works too.', { faces: ALL('bamboo_planks'), render: 'gate', hardness: 2, tool: 'axe', sound: 'wood', interactive: true, opaque: false, lightFilter: 0, cullSelf: false, category: 'building' });
+def(WB.SCAFFOLDING, 'scaffolding', 'Scaffolding', 'Climb it by jumping, drop down by crouching. It reaches out at most six blocks from what holds it up before it falls.', { faces: COL('scaffolding_side', 'scaffolding_top', 'scaffolding_bottom'), render: 'boxes', solid: false, opaque: false, lightFilter: 0, hardness: 0, sound: 'wood', climbable: true, category: 'functional', cullSelf: false });
+def(WB.POWDER_SNOW, 'powder_snow', 'Powder Snow', 'Loose snow that you sink into. Stay in it and you start to freeze. Leather boots let you walk on top. Pick it up with a bucket.', { faces: ALL('powder_snow'), render: 'glass', solid: false, opaque: false, lightFilter: 1, hardness: 0.25, tool: 'shovel', sound: 'snow', drops: [], category: 'nature' });
+def(WB.TORCHFLOWER, 'torchflower', 'Torchflower', 'An ancient flower with a bright orange crown, grown from seeds a sniffer dug up.', { faces: ALL('torchflower'), ...PLANT });
+def(WB.TORCHFLOWER_CROP, 'torchflower_crop', 'Torchflower Crop', 'Torchflower seeds sprouting on farmland.', { faces: ALL('torchflower_crop_stage0'), ...PLANT, render: 'crop', needsSupport: 'farmland', drops: [{ item: 949 }], category: 'hidden' });
+def(WB.PITCHER_CROP, 'pitcher_crop', 'Pitcher Crop', 'A pitcher pod growing on farmland.', { faces: ALL('pitcher_crop_bottom_stage_1'), ...PLANT, render: 'crop', needsSupport: 'farmland', drops: [{ item: 950 }], category: 'hidden' });
+def(WB.PITCHER_PLANT, 'pitcher_plant', 'Pitcher Plant', 'A tall ancient flower in teal and violet, grown from a pod a sniffer dug up.', { faces: ALL('pitcher_plant_bottom'), ...PLANT, drops: [{ item: WB.PITCHER_PLANT }] });
+def(WB.SNIFFER_EGG, 'sniffer_egg', 'Sniffer Egg', 'A huge mottled egg. It cracks and hatches after a while, sooner if it sits on moss.', { faces: ALL('sniffer_egg_not_cracked_north'), render: 'boxes', solid: true, opaque: false, lightFilter: 0, hardness: 0.5, sound: 'stone', needsSupport: 'solid', category: 'nature', cullSelf: false });
+
+export const FLOWER_POT = 1569;
+def(FLOWER_POT, 'flower_pot', 'Flower Pot', 'A little brick pot. Use a flower, sapling, mushroom, fungus, fern, cactus, bamboo or azalea on it to plant it, and use it again to take the plant back.', { faces: ALL('flower_pot'), render: 'boxes', solid: true, opaque: false, lightFilter: 0, hardness: 0, sound: 'stone', interactive: true, category: 'functional', cullSelf: false });
+
+export const SHELF_WOODS = ['oak', 'spruce', 'birch', 'jungle', 'acacia', 'dark_oak', 'mangrove', 'cherry', 'pale_oak', 'bamboo', 'crimson', 'warped', 'poplar'] as const;
+export const SHELF_BASE = 1570, STRIPPED_CRIMSON_STEM = 1583, STRIPPED_WARPED_STEM = 1584;
+export const SHELF_POWERED = 4, SHELF_CHAIN_SHIFT = 3;
+export function isShelf(id: number): boolean { return id >= SHELF_BASE && id < SHELF_BASE + SHELF_WOODS.length; }
+SHELF_WOODS.forEach((w, i) => {
+  const nm = w.split('_').map((s) => s[0].toUpperCase() + s.slice(1)).join(' ');
+  const nether = w === 'crimson' || w === 'warped';
+  def(SHELF_BASE + i, `${w}_shelf`, `${nm} Shelf`, 'Holds three items for display. Use an item on a slot to swap it with what is there. Powered, it swaps its row with the end of your hotbar.', { faces: ALL(`${w}_shelf`), render: 'boxes', solid: true, opaque: false, lightFilter: 0, hardness: 2, tool: 'axe', sound: 'wood', interactive: true, orientable: true, category: 'functional', cullSelf: false, ...(nether ? {} : {}) });
+});
+def(STRIPPED_CRIMSON_STEM, 'stripped_crimson_stem', 'Stripped Crimson Stem', 'A crimson stem with its outer layer shaved off by an axe. Does not burn.', { faces: COL('stripped_crimson_stem', 'stripped_crimson_stem_top'), ...LOG });
+def(STRIPPED_WARPED_STEM, 'stripped_warped_stem', 'Stripped Warped Stem', 'A warped stem with its outer layer shaved off by an axe. Does not burn.', { faces: COL('stripped_warped_stem', 'stripped_warped_stem_top'), ...LOG });
+export function isSpike(id: number): boolean { return id === 1039 || id === SU.SULFUR_SPIKE || id === 1445; }
 export type SignKind = 'stand' | 'wall' | 'hang' | 'wallhang';
 export function signKind(id: number): SignKind | null {
   if (id < SIGN_BASE || id >= SIGN_BASE + 32) return null;
@@ -826,16 +1231,20 @@ export function strippedOf(v: number): number | null {
   if (li >= 0) return makeBlock(STRIPPED_LOG_BASE + li, ax);
   if (id >= WOOD_BASE && id < WOOD_BASE + 8) return makeBlock(STRIPPED_WOOD_BASE + id - WOOD_BASE, ax);
   if (id === PB.POPLAR_LOG || id === PB.POPLAR_WOOD) return makeBlock(id + 2, ax);
+  if (id === VB.PALE_OAK_LOG || id === VB.PALE_OAK_WOOD) return makeBlock(id + 2, ax);
+  if (id === 1349) return makeBlock(1350, ax);
+  if (id === 218 && ((v >>> 8) & 0xff) === XV.CRIMSON_STEM) return makeBlock(STRIPPED_CRIMSON_STEM);
+  if (id === 218 && ((v >>> 8) & 0xff) === XV.WARPED_STEM) return makeBlock(STRIPPED_WARPED_STEM);
   return null;
 }
 export function isLogLike(v: number): boolean {
   const id = bid(v);
-  return id === 14 || id === 16 || id === 18 || id === 20 || id === CB.DEEPSLATE || id === CHAIN || (id >= STRIPPED_LOG_BASE && id < STRIPPED_WOOD_BASE + 8) || isPoplarLog(id);
+  return id === 14 || id === 16 || id === 18 || id === 20 || id === CB.DEEPSLATE || id === CHAIN || (id >= STRIPPED_LOG_BASE && id < STRIPPED_WOOD_BASE + 8) || isPoplarLog(id) || id === 1349 || id === 1350 || isPaleLog(id) || id === VB.CREAKING_HEART || id === 1450;
 }
 export const AXIS_X = 1, AXIS_Z = 2;
 export function logAxis(v: number): number {
   const id = bid(v);
-  if ((id >= STRIPPED_LOG_BASE && id < STRIPPED_WOOD_BASE + 8) || isPoplarLog(id)) return (v >>> 8) & 3;
+  if ((id >= STRIPPED_LOG_BASE && id < STRIPPED_WOOD_BASE + 8) || isPoplarLog(id) || isPaleLog(id) || id === VB.CREAKING_HEART) return (v >>> 8) & 3;
   if (id === 14 || id === 16 || id === 18 || id === 20 || id === CB.DEEPSLATE || id === CHAIN) return (v >>> 8) & 3;
   return 0;
 }
@@ -867,6 +1276,9 @@ export function emitOf(v: number): number {
   const id = bid(v);
   if (id === CB.RESPAWN_ANCHOR) return ANCHOR_LIGHT[Math.min(4, (v >>> 8) & 7)];
   if (id === CB.CAMPFIRE || id === CB.SOUL_CAMPFIRE) return ((v >>> 8) & CAMPFIRE_LIT) ? emitTable[id] : 0;
+  if (id === 174 || (id >= 1562 && id <= 1568)) { const m = (v >>> 8) & 0xff; return m & BULB_UNLIT ? 0 : BULB_LIGHT[COPPER_INFO.get(id)?.s ?? 0]; }
+  if (id >= 1364 && id < 1381) return ((v >>> 8) & 4) ? 3 * (((v >>> 8) & 3) + 1) : 0;
+  if (id >= 1381 && id < 1398) return ((v >>> 8) & 4) ? 3 : 0;
   return emitTable[id];
 }
 
@@ -988,15 +1400,29 @@ export const SHAPE_MATS: { id: number; key: string; name: string }[] = [
   { id: 1248, key: 'poplar', name: 'Poplar' },
   { id: 1258, key: 'sulfur', name: 'Sulfur' }, { id: 1260, key: 'polished_sulfur', name: 'Polished Sulfur' }, { id: 1261, key: 'sulfur_brick', name: 'Sulfur Brick' },
   { id: 1263, key: 'cinnabar', name: 'Cinnabar' }, { id: 1264, key: 'polished_cinnabar', name: 'Polished Cinnabar' }, { id: 1265, key: 'cinnabar_brick', name: 'Cinnabar Brick' },
+  { id: 1351, key: 'bamboo', name: 'Bamboo' }, { id: 1352, key: 'bamboo_mosaic', name: 'Bamboo Mosaic' },
+  { id: 1425, key: 'pale_oak', name: 'Pale Oak' }, { id: 1438, key: 'resin_brick', name: 'Resin Brick' },
+  { id: 1447, key: 'packed_ice_brick', name: 'Packed Ice Brick' }, { id: 1449, key: 'snow_brick', name: 'Snow Brick' }, { id: 1416, key: 'calcite', name: 'Calcite' },
+  { id: 1451, key: 'polished_calcite', name: 'Polished Calcite' }, { id: 1452, key: 'polished_calcite_brick', name: 'Polished Calcite Brick' },
+  ...COLORS.map((c) => ({ id: woolId(c), key: `${c}_wool`, name: `${COLOR_NAMES[c]} Wool` })),
+  ...[1, 2, 3].map((s) => ({ id: COPPER_IDS.cut[0][s], key: `${COPPER_STAGES[s]}_cut_copper`, name: `${COPPER_STAGES[s][0].toUpperCase()}${COPPER_STAGES[s].slice(1)} Cut Copper` })),
+  ...[0, 1, 2, 3].map((s) => ({ id: COPPER_IDS.cut[1][s], key: `waxed_${s ? `${COPPER_STAGES[s]}_` : ''}cut_copper`, name: `Waxed ${s ? `${COPPER_STAGES[s][0].toUpperCase()}${COPPER_STAGES[s].slice(1)} ` : ''}Cut Copper` })),
 ];
+export const COPPER_SHAPE0 = 82;
+export const WOOL_SHAPE0 = 66;
+export function matDef(v: number): BlockDef {
+  const id = bid(v);
+  if (isSlabId(id) || isStairsId(id)) { const m = SHAPE_MATS[shapeMatIndex(v)]; const d = m ? BLOCKS[m.id] : undefined; if (d) return d; }
+  return getBlock(v);
+}
 export const SLAB_ITEM = 400, STAIRS_ITEM = 440, SLAB_TOP = 32, STAIRS_UP = 128;
-export function slabItem(i: number): number { return i < 21 ? SLAB_ITEM + i : i < 27 ? 470 + (i - 21) : 520 + (i - 27); }
+export function slabItem(i: number): number { return i < 21 ? SLAB_ITEM + i : i < 27 ? 470 + (i - 21) : i < 82 ? 520 + (i - 27) : 3000 + (i - 82); }
 export function stairsItem(i: number): number { return i < 21 ? STAIRS_ITEM + i : i < 27 ? 480 + (i - 21) : 700 + (i - 27); }
-export function shapeBlock(i: number, stairs: boolean, meta = 0): number { return makeBlock(i < 32 ? (stairs ? B.STAIRS : B.SLAB) : (stairs ? STAIRS2 : SLAB2), (i & 31) | meta); }
+export function shapeBlock(i: number, stairs: boolean, meta = 0): number { return makeBlock(shapeBase(i, stairs), (i & 31) | meta); }
 
 export function shapeBoxes(v: number): [number, number, number, number, number, number][] {
   const id = bid(v), m = (v >>> 8) & 0xff;
-  if (id === B.SLAB || id === SLAB2) return [m & SLAB_TOP ? [0, 0.5, 0, 1, 1, 1] : [0, 0, 0, 1, 0.5, 1]];
+  if (id === B.SLAB || id === SLAB2 || id === 1460) return [m & SLAB_TOP ? [0, 0.5, 0, 1, 1, 1] : [0, 0, 0, 1, 0.5, 1]];
   const up = !!(m & STAIRS_UP), [dx, dz] = FACING_DIRS[(m >> 5) & 3];
   const base: [number, number, number, number, number, number] = up ? [0, 0.5, 0, 1, 1, 1] : [0, 0, 0, 1, 0.5, 1];
   const y0 = up ? 0 : 0.5, y1 = up ? 0.5 : 1;
@@ -1017,16 +1443,38 @@ export function fenceBoxes(n: [boolean, boolean, boolean, boolean]): Box[] {
   return out;
 }
 
+const SHELF_BOXES: Box[] = [[0, 0, 13 / 16, 1, 1, 1], [0, 12 / 16, 11 / 16, 1, 1, 13 / 16], [0, 0, 11 / 16, 1, 4 / 16, 13 / 16]];
+export function shelfTurn(b: Box, f: number): Box {
+  const [x0, y0, z0, x1, y1, z1] = b;
+  if (f === 1) return [1 - z1, y0, x0, 1 - z0, y1, x1];
+  if (f === 2) return [1 - x1, y0, 1 - z1, 1 - x0, y1, 1 - z0];
+  if (f === 3) return [z0, y0, 1 - x1, z1, y1, 1 - x0];
+  return b;
+}
 export const CUSTOM_BOX = new Uint8Array(ID_LIMIT);
 export function customBoxes(v: number): Box[] {
   const id = bid(v);
   if (id === B.ENCHANTING_TABLE) return [[0, 0, 0, 1, 0.75, 1]];
   if (isCarpet(id)) return [[0, 0, 0, 1, 1 / 16, 1]];
+  if (id === STRAW_BED) return [[0, 0, 0, 1, 5 / 16, 1]];
+  if (id === FLOWER_POT) return [[5 / 16, 0, 5 / 16, 11 / 16, 6 / 16, 11 / 16]];
+  if (isShelf(id)) return SHELF_BOXES.map((b) => shelfTurn(b, (v >>> 8) & 3));
+  if (isBed(id)) return [[0, 0, 0, 1, 9 / 16, 1]];
+  if (id === DB.DAYLIGHT_DETECTOR || id === DB.DAYLIGHT_INVERTED) return [[0, 0, 0, 1, 6 / 16, 1]];
+  if (id >= EB.SMALL_AMETHYST_BUD && id <= EB.AMETHYST_CLUSTER) return [orientBox(BUD_BOX[id - EB.SMALL_AMETHYST_BUD], (v >>> 8) & 7)];
+  if (id === 1444) return [orientBox([3 / 16, 0, 3 / 16, 13 / 16, 12 / 16, 13 / 16], (v >>> 8) & 7)];
+  if (id === EB.LIGHTNING_ROD) return [orientBox(ROD_BOX, (v >>> 8) & 7)];
+  if (id === VB.WITHER_SKELETON_SKULL) return [skullBox(v)];
+  if (id === VB.CREAKING_HEART || id === VB.BEACON) return [[0, 0, 0, 1, 1, 1]];
+  if (id === VB.DRIED_GHAST) return [GHAST_BOX];
+  if (id === VB.PALE_MOSS_CARPET) return [[0, 0, 0, 1, 1 / 16, 1]];
+  if (id >= 1364 && id < 1381) { const n = ((v >>> 8) & 3) + 1; return [n === 1 ? [7 / 16, 0, 7 / 16, 9 / 16, 6 / 16, 9 / 16] : [5 / 16, 0, 5 / 16, 11 / 16, 6 / 16, 11 / 16]]; }
+  if (id >= 1381 && id < 1398) return [[1 / 16, 0, 1 / 16, 15 / 16, 8 / 16, 15 / 16], [7 / 16, 8 / 16, 7 / 16, 9 / 16, 14 / 16, 9 / 16]];
   const p = (x0: number, y0: number, z0: number, x1: number, y1: number, z1: number): Box => [x0 / 16, y0 / 16, z0 / 16, x1 / 16, y1 / 16, z1 / 16];
   switch (id) {
     case B.COMPOSTER: return [p(0, 0, 0, 16, 2, 16), p(0, 2, 0, 2, 16, 16), p(14, 2, 0, 16, 16, 16), p(2, 2, 0, 14, 16, 2), p(2, 2, 14, 14, 16, 16), ...(((v >>> 8) & 15) > 0 ? [p(2, 2, 2, 14, 2 + Math.min(8, (v >>> 8) & 15) * 1.6, 14)] : [])];
     case B.LECTERN: return [p(0, 0, 0, 16, 2, 16), p(4, 2, 4, 12, 13, 12), p(0, 13, 0, 16, 16, 16)];
-    case B.BREWING_STAND: return [p(1, 0, 1, 15, 2, 15), p(7, 2, 7, 9, 14, 9), p(2, 2, 6, 6, 9, 10), p(10, 2, 2, 14, 9, 6), p(10, 2, 10, 14, 9, 14)];
+    case B.BREWING_STAND: { const m = (v >>> 8) & 7; return [p(1, 0, 1, 15, 2, 15), p(7, 2, 7, 9, 14, 9), ...(m & 1 ? [p(10, 2, 2, 14, 9, 6)] : []), ...(m & 2 ? [p(2, 2, 6, 6, 9, 10)] : []), ...(m & 4 ? [p(10, 2, 10, 14, 9, 14)] : [])]; }
     case B.STONECUTTER: return [p(0, 0, 0, 16, 9, 16)];
     case B.CAULDRON: return [p(0, 3, 0, 16, 4, 16), p(0, 4, 0, 2, 16, 16), p(14, 4, 0, 16, 16, 16), p(2, 4, 0, 14, 16, 2), p(2, 4, 14, 14, 16, 16), p(0, 0, 0, 4, 3, 4), p(12, 0, 0, 16, 3, 4), p(0, 0, 12, 4, 3, 16), p(12, 0, 12, 16, 3, 16)];
     case B.GRINDSTONE: return [p(4, 4, 2, 12, 16, 14), p(2, 0, 6, 4, 13, 10), p(12, 0, 6, 14, 13, 10)];
@@ -1035,6 +1483,9 @@ export function customBoxes(v: number): Box[] {
     case CB.CAMPFIRE: case CB.SOUL_CAMPFIRE: return [p(0, 0, 0, 16, 7, 16)];
     case CHAIN: { const ax = (v >>> 8) & 3; return ax === AXIS_X ? [p(0, 6.5, 6.5, 16, 9.5, 9.5)] : ax === AXIS_Z ? [p(6.5, 6.5, 0, 9.5, 9.5, 16)] : [p(6.5, 0, 6.5, 9.5, 16, 9.5)]; }
     case CB.RESPAWN_ANCHOR: return [p(0, 0, 0, 16, 16, 16)];
+    case 1347: return ((v >>> 8) & 4) ? [p(6.5, 0, 6.5, 9.5, 16, 9.5)] : [p(7, 0, 7, 9, 16, 9)];
+    case 1361: return [p(1, 0, 2, 15, 16, 14)];
+    case 1400: return [p(1, 0, 1, 15, 16, 15)];
     case B.CAKE: { const b = Math.min(6, (v >>> 8) & 7); return [p(1 + b * 2, 0, 1, 15, 8, 15)]; }
     case CB.MOSS_CARPET: return [p(0, 0, 0, 16, 1, 16)];
     case DIRT_PATH: return [p(0, 0, 0, 16, 15, 16)];
@@ -1067,7 +1518,8 @@ export function isFullCube(v: number): boolean {
 
 export function blockBoxes(v: number): [number, number, number, number, number, number][] | null {
   const id = bid(v);
-  if (id === B.SLAB || id === B.STAIRS || id === SLAB2 || id === STAIRS2) return shapeBoxes(v);
+  if (id === 1338) return [[5 / 16, 5 / 16, 5 / 16, 11 / 16, 11 / 16, 11 / 16]];
+  if (isSlabId(id) || isStairsId(id)) return shapeBoxes(v);
   if (CUSTOM_BOX[id]) return customBoxes(v);
   if (isGate(id)) return gateCollision((v >>> 8) & 0xff);
   if (isConnecting(id)) return connCollision(id, 0);
@@ -1079,16 +1531,16 @@ export function blockBox(v: number): [number, number, number, number, number, nu
   const id = bid(v);
   const d = defs[id];
   if (!d) return null;
-  if (id === B.OAK_DOOR && ((v >>> 12) & 15) >= TD_SPECIES_MIN) return trapdoorBox(v >>> 8);
-  if (id === B.OAK_DOOR) {
-    const m = v >>> 8;
+  if (isTrapdoor(v)) return trapdoorBox((v >>> 8) & 0xff);
+  if (isDoorId(id)) {
+    const m = (v >>> 8) & 0xff;
     let f = doorFacing(m);
     if (m & DOOR_OPEN) f = (f + 1) & 3;
     return edgeBox(f, 3 / 16);
   }
   if (id === B.CACTUS) return [1 / 16, 0, 1 / 16, 15 / 16, 1, 15 / 16];
-  if (id === B.CHEST) return [1 / 16, 0, 1 / 16, 15 / 16, 14 / 16, 15 / 16];
-  if (id === B.SLAB || id === SLAB2) return shapeBoxes(v)[0];
+  if (id === B.CHEST || id === 1328) return [1 / 16, 0, 1 / 16, 15 / 16, 14 / 16, 15 / 16];
+  if (id === B.SLAB || id === SLAB2 || id === 1460) return shapeBoxes(v)[0];
   if (isGate(id)) return (v >>> 8) & GATE_OPEN ? null : gateRot([0, 0, 6, 16, 16, 10], (v >>> 8) & 3);
   if (id === B.ENCHANTING_TABLE) return [0, 0, 0, 1, 0.75, 1];
   if (id === B.MUD || isSoulSand(v)) return [0, 0, 0, 1, 14 / 16, 1];
@@ -1125,7 +1577,11 @@ export function selectionBox(v: number): [number, number, number, number, number
     const bs = id === CB.BIG_DRIPLEAF ? [[0, 11 / 16, 0, 1, 15 / 16, 1]] : customBoxes(v);
     if (bs.length) return [Math.min(...bs.map((b) => b[0])), Math.min(...bs.map((b) => b[1])), Math.min(...bs.map((b) => b[2])), Math.max(...bs.map((b) => b[3])), Math.max(...bs.map((b) => b[4])), Math.max(...bs.map((b) => b[5]))];
   }
-  if (id === CB.SCULK_VEIN || id === PB.LEAF_LITTER) return [0, 0, 0, 1, 1 / 16, 1];
+  if (id === CB.SCULK_VEIN || id === PB.LEAF_LITTER || id === 1342) return [0, 0, 0, 1, 1 / 16, 1];
+  if (id === OB.PINK_PETALS || id === OB.WILDFLOWERS) return [0, 0, 0, 1, 3 / 16, 1];
+  if (id >= 1331 && id <= 1334) return [2 / 16, 0, 2 / 16, 14 / 16, 8 / 16, 14 / 16];
+  if (id === 1343) return [1 / 16, 0, 1 / 16, 15 / 16, 7 / 16, 15 / 16];
+  if (id === 1338) return [5 / 16, 5 / 16, 5 / 16, 11 / 16, 11 / 16, 11 / 16];
   if (id === PB.SHELF_MUSHROOM) { const b = edgeBox((v >>> 8) & 3, ((v >>> 8) & SHELF_GROWN) ? 10 / 16 : 7 / 16); return [b[0], 6 / 16, b[2], b[3], 11 / 16, b[5]]; }
   if (id === B.MUD || isSoulSand(v)) return [0, 0, 0, 1, 1, 1];
   if (isGate(id)) return gateRot([0, 0, 6, 16, 16, 10], (v >>> 8) & 3);
@@ -1145,11 +1601,11 @@ export function selectionBox(v: number): [number, number, number, number, number
   }
 }
 
-for (const id of [B.ENCHANTING_TABLE, B.ANVIL, B.COMPOSTER, B.LECTERN, B.BREWING_STAND, B.STONECUTTER, B.CAULDRON, B.GRINDSTONE, B.BELL, B.LANTERN, B.CAKE, CB.MOSS_CARPET, CB.SCULK_SENSOR, CB.SCULK_SHRIEKER, CB.BIG_DRIPLEAF, CB.POINTED_DRIPSTONE, CB.END_ROD, CB.CHORUS_PLANT, CB.CHORUS_FLOWER, CB.END_PORTAL_FRAME, CB.END_PORTAL, CB.DRAGON_EGG, CB.DRAGON_HEAD, CB.SOUL_LANTERN, CB.CAMPFIRE, CB.SOUL_CAMPFIRE, CB.RESPAWN_ANCHOR, NB.ENDER_CHEST, CHAIN, 1267, DIRT_PATH, ...COLORS.map((c) => carpetId(c))]) CUSTOM_BOX[id] = 1;
+for (const id of [B.ENCHANTING_TABLE, B.ANVIL, B.COMPOSTER, B.LECTERN, B.BREWING_STAND, B.STONECUTTER, B.CAULDRON, B.GRINDSTONE, B.BELL, B.LANTERN, B.CAKE, CB.MOSS_CARPET, CB.SCULK_SENSOR, CB.SCULK_SHRIEKER, CB.BIG_DRIPLEAF, CB.POINTED_DRIPSTONE, CB.END_ROD, CB.CHORUS_PLANT, CB.CHORUS_FLOWER, CB.END_PORTAL_FRAME, CB.END_PORTAL, CB.DRAGON_EGG, CB.DRAGON_HEAD, CB.SOUL_LANTERN, CB.CAMPFIRE, CB.SOUL_CAMPFIRE, CB.RESPAWN_ANCHOR, NB.ENDER_CHEST, CHAIN, 1267, DIRT_PATH, ...COLORS.map((c) => carpetId(c)), ...COLORS.map((c) => bedId(c)), 1329, 1330, 1347, 1361, 1400, ...Array.from({ length: 34 }, (_, i) => 1364 + i), 1411, 1412, 1413, 1414, 1417, 1444, VB.WITHER_SKELETON_SKULL, VB.DRIED_GHAST, VB.PALE_MOSS_CARPET, VB.CREAKING_HEART, VB.BEACON, STRAW_BED, FLOWER_POT, ...SHELF_WOODS.map((_, i) => SHELF_BASE + i)]) CUSTOM_BOX[id] = 1;
 export const CROPS: Record<number, { max: number; tex: string; stages: number[] }> = {
   [B.WHEAT]: { max: 7, tex: 'wheat', stages: [0, 1, 2, 3, 4, 5, 6, 7] },
   [B.CARROTS]: { max: 7, tex: 'carrots', stages: [0, 0, 1, 1, 2, 2, 2, 3] },
   [B.POTATOES]: { max: 7, tex: 'potatoes', stages: [0, 0, 1, 1, 2, 2, 2, 3] },
   [B.BEETROOTS]: { max: 3, tex: 'beetroots', stages: [0, 1, 2, 3] },
 };
-export const SPRITE_BLOCKS = ['hopper', 'lantern', 'soul_lantern', 'campfire', 'soul_campfire'];
+export const SPRITE_BLOCKS = [...DOOR_KINDS.map((w) => `${w}_door`), ...[0, 1].flatMap((w) => [0, 1, 2, 3].map((s) => `${w ? 'waxed_' : ''}${copperTexKey('door', s)}`)), 'brewing_stand', 'hopper', 'lantern', 'soul_lantern', 'campfire', 'soul_campfire', 'turtle_egg', 'sea_pickle', 'bamboo', 'decorated_pot', 'candle', ...COLORS.map((c) => `${c}_candle`), 'small_amethyst_bud', 'medium_amethyst_bud', 'large_amethyst_bud', 'amethyst_cluster', 'lightning_rod', 'beacon', 'dried_ghast', 'icicle', 'ice_crystal', 'pink_petals', 'wildflowers'];

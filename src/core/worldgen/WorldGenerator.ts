@@ -1,29 +1,36 @@
 import { CHUNK_SIZE, SEA_LEVEL, CHUNK_VOLUME, WORLD_HEIGHT } from '../constants';
+import { planCamp, stampCamp, CAMP_REGION, type CampPlan, type CampSite } from './camp';
 import { validEra, type Era } from './era';
 import { Simplex, smoothstep, lerp } from '../noise';
 import { Rng, hash2, hash3, hashFloat2, mix32 } from '../rng';
-import { B, CB, makeBlock, X, XV, sp, SPECIES, terracottaId, bid, VINE_BODY, DL_TILT_SHIFT, SMALL_UPPER, DRIP_DOWN, SHRIEK_SUMMON, FACING_DIRS, deepslateOreOf, PB, POPLAR_LEAVES, AXIS_X, AXIS_Z, SU, EMERALD_ORE, DIRT_PATH, FENCE_BASE } from '../blocks';
+import { EB, IB, VB, B, CB, FB, DOUBLE_UPPER, makeBlock, X, XV, sp, SPECIES, terracottaId, bid, VINE_BODY, DL_TILT_SHIFT, SMALL_UPPER, DRIP_DOWN, SHRIEK_SUMMON, FACING_DIRS, deepslateOreOf, PB, POPLAR_LEAVES, AXIS_X, AXIS_Z, SU, EMERALD_ORE, DIRT_PATH, FENCE_BASE } from '../blocks';
 import { I, toolId } from '../items';
 import { BIOMES, Biome, BiomeId, biome } from './biomes';
 import type { ItemStack } from '../inventory';
 import { ArenaKind, arenaLayout, generateArenaChunk } from '../labs/minigames/arena';
 import { VillagePlan, VILLAGE_REGION, TOWN_REACH, planVillage, stampVillage, isGridEra } from './village';
-import { GEN_LEVEL, DETAIL_LEVEL, CLIMATE_LEVEL, LANDFORM_LEVEL, RIVER_LEVEL, BIOME_LEVEL, BIOME2_LEVEL, CAVE_LEVEL, STRUCT_LEVEL, DEEP_LEVEL, DEEPSLATE_TOP, DEEPSLATE_SOLID, DAPPLED_LEVEL, SULFUR_LEVEL, TALL_LEVEL, STRUCT3_LEVEL, ORDER_LEVEL, ORE_LEVEL, WATERSHED_LEVEL, BRIDGE2_LEVEL, GH, topFor } from './genLevel';
+import { CAMP_LEVEL, STATUE_LEVEL, FROST_LEVEL, PALE_LEVEL, ECHO_LEVEL, WILD_LEVEL, TIDE_LEVEL, GEN_LEVEL, DETAIL_LEVEL, CLIMATE_LEVEL, LANDFORM_LEVEL, RIVER_LEVEL, BIOME_LEVEL, BIOME2_LEVEL, CAVE_LEVEL, STRUCT_LEVEL, DEEP_LEVEL, DEEPSLATE_TOP, DEEPSLATE_SOLID, DAPPLED_LEVEL, SULFUR_LEVEL, TALL_LEVEL, STRUCT3_LEVEL, ORDER_LEVEL, ORE_LEVEL, WATERSHED_LEVEL, BRIDGE2_LEVEL, SPRING2_LEVEL, RELIEF_LEVEL, KARST_LEVEL, PLAN_LEVEL, FLORA_LEVEL, DUSK_LEVEL, GH, topFor } from './genLevel';
+import { placeDusk } from './dusk';
+import { placeTide } from './tide';
+import { placeGeodes, placeCities } from './echo';
+import { placeWild } from './wild';
 import { NetherGen, type NetherBiome } from './nether';
 import { isNether, isEnd, END_X } from '../dimension';
 import { EndGen } from './end';
 import { PortalPlan, PORTAL_GRID, planRuinedPortal, stampRuinedPortal } from './ruinedPortal';
-import { StreamNet, type NetScale } from './streams';
+import { StreamNet, TRUESCALE, type NetScale } from './streams';
 import type { EarthData } from '../earth/EarthData';
 import { vertScale } from '../earth/projection';
 import { riverWidthM } from '../earth/water';
 import { grandOak, silverBirch, spire, canopyGiant, rainforestTree, duskOak } from './bigtrees';
-import { TreeSet, megaJungle, megaSpruce, jungleVines, hangingVines, acacia, darkOak, cherry, mangrove, hugeMushroom, iceSpike, poplar, shelfMushroom } from './trees';
+import { TreeSet, vine, megaJungle, megaSpruce, jungleVines, hangingVines, acacia, darkOak, cherry, mangrove, hugeMushroom, iceSpike, poplar, shelfMushroom, paleOak } from './trees';
 import { StructurePlan, STRONGHOLD_REGION, TRIAL_REGION, planStronghold, planTrial, stampStructure } from './structures';
 import { LandmarkKind, LandmarkPlan, LANDMARKS, LANDMARK_KINDS, SURFACE_LANDMARKS, planLandmark, stampLandmark, landmarkTouches } from './landmarks';
 import { naturalDetails } from './nature';
 import { BridgePlan, BRIDGE_REGION, bridgeMaterials, pickStyle, deckClearance, bridgeHalfWidth, stampBridge } from './bridges';
-import { Continuum, pickBiome, JAG_FALL, JAG_AMP, JAG_REACH, type Climate } from './continuum';
+import { ridged, softCap, crest } from './relief';
+import { KARST, KARST_BIOME, karstHost, karstCell, karstProfile, karstRock, type KarstKind, type KarstCell } from './karst';
+import { Continuum, pickBiome, JAG_FALL, JAG_AMP, JAG_REACH, JAG_RELIEF, type Climate } from './continuum';
 
 export interface Column {
   height: number;
@@ -39,7 +46,7 @@ export interface Column {
   lake?: boolean;
 }
 
-export interface GenBlockEntity { x: number; y: number; z: number; type: 'chest' | 'spawner' | 'trial' | 'vault' | 'mob' | 'frame'; items: (ItemStack | null)[]; mob?: string; face?: number; }
+export interface GenBlockEntity { x: number; y: number; z: number; type: 'chest' | 'spawner' | 'trial' | 'vault' | 'mob' | 'frame' | 'hut' | 'cushion'; items: (ItemStack | null)[]; mob?: string; face?: number; yaw?: number; }
 export interface GeneratedChunk { blocks: Uint32Array; entities: GenBlockEntity[]; special?: boolean; }
 export interface GenOptions { secret?: number | null; climate?: number; studio?: boolean; realistic?: boolean; earth?: EarthData | null; era?: Era; continuum?: boolean; heritage?: boolean; }
 export const STUDIO_FLOOR = 6, STUDIO_PLOT = 64;
@@ -47,9 +54,13 @@ export const STUDIO_FLOOR = 6, STUDIO_PLOT = 64;
 const S = CHUNK_SIZE;
 const M = 5;
 const RG = 16;
+export const ICE_CAVE_NAME = 'Rimehollow Caverns';
+const SITE_REACH = 150, PERCH = 5, KARST_LO = 0.36, KARST_HI = 0.5;
 const REAL_BIOME = 8;
 const W = S + M * 2;
 const CONT_NET: NetScale = { minAcc: 4, node: 40, widthK: 0.34, maxWidth: 18, maxDepth: 6, valley: 3, deltaAcc: 40 };
+const CONT_NET_R: NetScale = { ...CONT_NET, bank: 84, bankTail: 56, bankSlope: 0.9, cells: 3 };
+const TRUESCALE_R: NetScale = { ...TRUESCALE, bank: 108, bankTail: 76, bankSlope: 0.85 };
 
 export class WorldGenerator {
   readonly seed: number;
@@ -59,10 +70,56 @@ export class WorldGenerator {
   private nPatch: Simplex;
   private nRidge: Simplex; private nWarp: Simplex; private nValley: Simplex; private nPlateau: Simplex; private nPlatH: Simplex;
   private nHilly: Simplex; private nRoll: Simplex; private nCrag: Simplex;
-  private nVariety: Simplex; private nBand: Simplex; private nLush: Simplex; private nDrip: Simplex; private nDeep: Simplex; private nSulfur: Simplex;
+  private nVariety: Simplex; private nBand: Simplex; private nLush: Simplex; private nDrip: Simplex; private nDeep: Simplex; private nSulfur: Simplex; private nKarst: Simplex;
 
   readonly arena: ArenaKind | null;
   private flatCol: Column | null = null;
+  private campCache = new Map<string, CampPlan | null>();
+
+  campSite(x: number, z: number): CampSite {
+    const lv = this.lv, bl = this.blend, st = this.sites;
+    this.lv = GEN_LEVEL; this.blend = null; this.sites = null;
+    try {
+      const c = this.column(x, z);
+      return { height: c.height, biome: c.biome.id, cold: c.temp < -0.5, wet: c.water !== undefined ? c.water > c.height : c.height < SEA_LEVEL };
+    } finally { this.lv = lv; this.blend = bl; this.sites = st; }
+  }
+
+  camp(rx: number, rz: number): CampPlan | null {
+    if (this.earth || this.studio || this.arena) return null;
+    const k = `${rx},${rz}`;
+    if (this.campCache.has(k)) return this.campCache.get(k)!;
+    const p = planCamp(this.seed, rx, rz, (x, z) => this.campSite(x, z));
+    if (this.campCache.size > 256) this.campCache.clear();
+    this.campCache.set(k, p);
+    return p;
+  }
+
+  campsNear(x0: number, z0: number, x1: number, z1: number): CampPlan[] {
+    const out: CampPlan[] = [];
+    for (let rz = Math.floor((z0 - 24) / CAMP_REGION); rz <= Math.floor((z1 + 24) / CAMP_REGION); rz++) for (let rx = Math.floor((x0 - 24) / CAMP_REGION); rx <= Math.floor((x1 + 24) / CAMP_REGION); rx++) {
+      const p = this.camp(rx, rz);
+      if (p && p.bounds.x1 >= x0 && p.bounds.x0 <= x1 && p.bounds.z1 >= z0 && p.bounds.z0 <= z1) out.push(p);
+    }
+    return out;
+  }
+
+  locateCamp(x: number, z: number, range: number, want?: (p: CampPlan) => boolean): CampPlan | null {
+    const crx = Math.floor(x / CAMP_REGION), crz = Math.floor(z / CAMP_REGION), rings = Math.ceil(range / CAMP_REGION) + 1;
+    let best: CampPlan | null = null, bd = Infinity;
+    for (let ring = 0; ring <= rings; ring++) {
+      for (let rz = crz - ring; rz <= crz + ring; rz++) for (let rx = crx - ring; rx <= crx + ring; rx++) {
+        if (Math.max(Math.abs(rx - crx), Math.abs(rz - crz)) !== ring) continue;
+        const p = this.camp(rx, rz);
+        if (!p || (want && !want(p))) continue;
+        const d = Math.hypot(p.x - x, p.z - z);
+        if (d <= range && d < bd) { bd = d; best = p; }
+      }
+      if (best && bd < (ring - 1) * CAMP_REGION) break;
+    }
+    return best;
+  }
+
   private villageCache = new Map<string, VillagePlan | null>();
 
   village(rx: number, rz: number): VillagePlan | null {
@@ -101,7 +158,7 @@ export class WorldGenerator {
     if (!this.structCache.has(k)) {
       if (this.structCache.size > 96) this.structCache.clear();
       const sec = this.oreSeed;
-      this.structCache.set(k, type === 'stronghold' ? planStronghold(sec, rx, rz, (x, z) => this.column(x, z).height, v2, v3) : planTrial(sec, rx, rz, v2, v3));
+      this.structCache.set(k, type === 'stronghold' ? planStronghold(sec, rx, rz, (x, z) => this.planHeight(x, z), v2, v3) : planTrial(sec, rx, rz, v2, v3));
     }
     return this.structCache.get(k)!;
   }
@@ -139,6 +196,12 @@ export class WorldGenerator {
       if (d < bd) { bd = d; best = p; }
     }
     return best;
+  }
+
+  private planHeight(x: number, z: number): number {
+    const lv = this.lv;
+    if (lv > PLAN_LEVEL) this.lv = PLAN_LEVEL;
+    try { return this.column(x, z).height; } finally { this.lv = lv; }
   }
 
   private landmarkCache = new Map<string, LandmarkPlan | null>();
@@ -180,14 +243,14 @@ export class WorldGenerator {
     return out;
   }
 
-  locateLandmark(kind: LandmarkKind, x: number, z: number, rings = 6): LandmarkPlan | null {
+  locateLandmark(kind: LandmarkKind, x: number, z: number, rings = 6, want?: (p: LandmarkPlan) => boolean): LandmarkPlan | null {
     const R = LANDMARKS[kind].grid;
     const crx = Math.floor(x / R), crz = Math.floor(z / R);
     let best: LandmarkPlan | null = null, bd = Infinity;
     for (let ring = 0; ring <= rings && !best; ring++) for (let rz = crz - ring; rz <= crz + ring; rz++) for (let rx = crx - ring; rx <= crx + ring; rx++) {
       if (Math.max(Math.abs(rx - crx), Math.abs(rz - crz)) !== ring) continue;
       const p = this.landmark(kind, rx, rz);
-      if (!p) continue;
+      if (!p || (want && !want(p))) continue;
       const d = Math.hypot(p.x - x, p.z - z);
       if (d < bd) { bd = d; best = p; }
     }
@@ -211,7 +274,7 @@ export class WorldGenerator {
 
   private bridgeCache = new Map<number, BridgePlan | null>();
 
-  private planLv = GEN_LEVEL;
+  private planLv = PLAN_LEVEL;
 
   private planCol(x: number, z: number): Column {
     const lv = this.lv, bl = this.blend, st = this.sites;
@@ -219,11 +282,11 @@ export class WorldGenerator {
     try { return this.column(x, z); } finally { this.lv = lv; this.blend = bl; this.sites = st; }
   }
 
-  bridge(rx: number, rz: number, legacy = false): BridgePlan | null {
-    const k = (rx * 65536 + rz) * 2 + (legacy ? 1 : 0);
+  bridge(rx: number, rz: number, legacy = false, older = false): BridgePlan | null {
+    const k = (rx * 65536 + rz) * 3 + (legacy ? 1 : older ? 2 : 0);
     if (this.bridgeCache.has(k)) return this.bridgeCache.get(k)!;
     const was = this.planLv;
-    this.planLv = legacy ? WATERSHED_LEVEL : GEN_LEVEL;
+    this.planLv = legacy ? WATERSHED_LEVEL : older ? PLAN_LEVEL : RELIEF_LEVEL;
     let p: BridgePlan | null;
     try { p = this.planBridge(rx, rz, legacy); } finally { this.planLv = was; }
     if (this.bridgeCache.size > 256) this.bridgeCache.clear();
@@ -316,18 +379,28 @@ export class WorldGenerator {
     return false;
   }
 
-  bridgesNear(x0: number, z0: number, x1: number, z1: number, legacy = false): BridgePlan[] {
+  bridgesNear(x0: number, z0: number, x1: number, z1: number, legacy = false, older = false): BridgePlan[] {
     const out: BridgePlan[] = [], R = BRIDGE_REGION;
     for (let rz = Math.floor((z0 - 60) / R); rz <= Math.floor((z1 + 60) / R); rz++) for (let rx = Math.floor((x0 - 60) / R); rx <= Math.floor((x1 + 60) / R); rx++) {
-      const p = this.bridge(rx, rz, legacy);
+      const p = this.bridge(rx, rz, legacy, older);
       if (p && p.bounds.x1 >= x0 && p.bounds.x0 <= x1 && p.bounds.z1 >= z0 && p.bounds.z0 <= z1) out.push(p);
     }
     return out;
   }
 
-  private bridgeFits(p: BridgePlan, cx: number, cz: number, mode: 'v25' | 'carry' | 'new'): boolean {
+  private bridgeFits(p: BridgePlan, cx: number, cz: number, mode: 'v25' | 'carry' | 'new' | 'carry27' | 'fresh'): boolean {
     const m = this.blend;
     let carried = false;
+    if (mode === 'carry27' || mode === 'fresh') {
+      for (let qz = Math.floor(p.bounds.z0 / S); qz <= Math.floor(p.bounds.z1 / S); qz++) for (let qx = Math.floor(p.bounds.x0 / S); qx <= Math.floor(p.bounds.x1 / S); qx++) {
+        const dx = qx - cx, dz = qz - cz;
+        if (Math.abs(dx) > 3 || Math.abs(dz) > 3) return false;
+        const v = m ? m[(dz + 3) * 7 + dx + 3] : 0;
+        if (v && v <= WATERSHED_LEVEL) return false;
+        if (v && v < RELIEF_LEVEL) { if (mode === 'fresh') return false; carried = true; }
+      }
+      return mode === 'fresh' || carried;
+    }
     for (let qz = Math.floor(p.bounds.z0 / S); qz <= Math.floor(p.bounds.z1 / S); qz++) for (let qx = Math.floor(p.bounds.x0 / S); qx <= Math.floor(p.bounds.x1 / S); qx++) {
       const dx = qx - cx, dz = qz - cz;
       if (Math.abs(dx) > 3 || Math.abs(dz) > 3) return false;
@@ -343,7 +416,9 @@ export class WorldGenerator {
     const x1 = bx + S - 1, z1 = bz + S - 1;
     if (this.lv < BRIDGE2_LEVEL) { for (const p of this.bridgesNear(bx, bz, x1, z1, true)) if (this.bridgeFits(p, cx, cz, 'v25')) stampBridge(p, bx, bz, S, set, get); return; }
     for (const p of this.bridgesNear(bx, bz, x1, z1, true)) if (this.bridgeFits(p, cx, cz, 'carry')) stampBridge(p, bx, bz, S, set, get);
-    for (const p of this.bridgesNear(bx, bz, x1, z1)) if (this.bridgeFits(p, cx, cz, 'new')) stampBridge(p, bx, bz, S, set, get);
+    if (this.lv < RELIEF_LEVEL) { for (const p of this.bridgesNear(bx, bz, x1, z1, false, true)) if (this.bridgeFits(p, cx, cz, 'new')) stampBridge(p, bx, bz, S, set, get); return; }
+    for (const p of this.bridgesNear(bx, bz, x1, z1, false, true)) if (this.bridgeFits(p, cx, cz, 'carry27')) stampBridge(p, bx, bz, S, set, get);
+    for (const p of this.bridgesNear(bx, bz, x1, z1)) if (this.bridgeFits(p, cx, cz, 'fresh')) stampBridge(p, bx, bz, S, set, get);
   }
 
   portalsNear(bx: number, bz: number): PortalPlan[] {
@@ -369,6 +444,12 @@ export class WorldGenerator {
   readonly heritage: boolean;
   private readonly ck: number;
   private readonly net: StreamNet | null;
+  private netR: StreamNet | null = null;
+  private cnetR: StreamNet | null = null;
+
+  private realNetR(): StreamNet { return (this.netR ??= new StreamNet(this.seed, (x, z) => this.baseHeight(x, z, RELIEF_LEVEL), TRUESCALE_R)); }
+  private contNet(rw: number): StreamNet { return rw < 0.5 ? this.cnet! : this.contNetR(); }
+  private contNetR(): StreamNet { return (this.cnetR ??= new StreamNet(mix32(this.seed ^ 0x5a7e2b), (x, z) => this.contBase(x, z, true), CONT_NET_R)); }
 
   constructor(seed: number, arena: ArenaKind | null = null, opts?: GenOptions) {
     this.seed = seed >>> 0;
@@ -392,6 +473,7 @@ export class WorldGenerator {
     this.nVariety = mk(); this.nBand = mk();
     this.nLush = mk(); this.nDrip = mk(); this.nDeep = mk();
     this.nSulfur = mk();
+    this.nKarst = mk();
     this.net = this.real && !this.earth ? new StreamNet(this.seed, (x, z) => this.baseHeight(x, z)) : null;
     this.cont = !!opts?.continuum && !arena && !opts?.studio && !this.real ? new Continuum(this.seed, this.climate ?? 1) : null;
     this.cnet = this.cont ? new StreamNet(mix32(this.seed ^ 0x5a7e2b), (x, z) => this.contBase(x, z), CONT_NET) : null;
@@ -399,25 +481,28 @@ export class WorldGenerator {
 
   readonly cnet: StreamNet | null;
   private contTmp: Climate = { t: 0, h: 0, c: 0, e: 0, w: 0, pv: 0, d: 0 };
-  private contBase(x: number, z: number): number { const c = this.cont!; return c.height(c.climate(x, z, this.contTmp), x, z); }
+  private contBase(x: number, z: number, relief = false): number { const c = this.cont!; return c.height(c.climate(x, z, this.contTmp), x, z, relief); }
 
   readonly cont: Continuum | null;
   private contCl: Climate = { t: 0, h: 0, c: 0, e: 0, w: 0, pv: 0, d: 0 };
 
   private contColumn(x: number, z: number): Column {
     const c = this.cont!, cl = c.climate(x, z, this.contCl);
-    const hf = c.height(cl, x, z);
+    const rw = this.lv >= RELIEF_LEVEL ? this.reliefW(x, z) : 0;
+    const hf = rw <= 0 ? c.height(cl, x, z) : rw >= 1 ? c.height(cl, x, z, true) : lerp(c.height(cl, x, z), c.height(cl, x, z, true), rw);
     const height = Math.max(4, Math.min(topFor(this.lv) - 12, Math.floor(hf)));
     let id = pickBiome(cl);
     if ((id === 'river' || (id === 'snowy_tundra' && cl.pv < -0.9)) && height >= SEA_LEVEL) { const pv = cl.pv; cl.pv = 0; id = pickBiome(cl); cl.pv = pv; }
+    if (this.lv >= PALE_LEVEL && id === 'dark_forest' && this.paleAt(x, z)) id = 'pale_garden';
     if (id === 'beach' && height > SEA_LEVEL + 4) id = cl.t < -0.45 ? 'snowy_tundra' : 'plains';
-    const col: Column = { height, biome: biome(id), temp: cl.t, humid: cl.h, mountain: c.mountain(cl), river: c.valley(cl), hf, jag: c.jag(cl) };
-    return this.cnet && this.lv >= WATERSHED_LEVEL ? this.contStream(x, z, col) : col;
+    const col: Column = { height, biome: biome(id), temp: cl.t, humid: cl.h, mountain: c.mountain(cl), river: c.valley(cl), hf, jag: c.jag(cl) * (1 - (1 - JAG_RELIEF) * rw) };
+    return this.cnet && this.lv >= WATERSHED_LEVEL ? this.contStream(x, z, col, rw) : col;
   }
 
-  private contStream(x: number, z: number, col: Column): Column {
-    const n = this.cnet!.sample(x, z);
+  private contStream(x: number, z: number, col: Column, rw: number): Column {
+    const n = this.contNet(rw).sample(x, z);
     if (n.water < 0 && n.river <= 0 && n.cap >= col.height && !(n.raise > col.height)) return col;
+    if (rw >= 0.5 && Math.max(n.water, n.raise) > col.height + PERCH) return col;
     let h = col.height;
     if (n.cap < h) h = Math.max(4, n.cap);
     if (n.raise > h && !(n.water > h) && col.height >= SEA_LEVEL && col.biome.id !== 'river') h = Math.min(topFor(this.lv) - 12, n.raise);
@@ -446,9 +531,9 @@ export class WorldGenerator {
     return [tx, tz];
   }
 
-  private baseHeight(x: number, z: number): number {
+  private baseHeight(x: number, z: number, at = PLAN_LEVEL): number {
     const lv = this.lv, bl = this.blend, st = this.sites, r = this.raw;
-    this.lv = GEN_LEVEL; this.blend = null; this.sites = null; this.raw = { ...r };
+    this.lv = at; this.blend = null; this.sites = null; this.raw = { ...r };
     try { this.columnV2(x, z, true); return this.raw.h2; } finally { this.lv = lv; this.blend = bl; this.sites = st; this.raw = r; }
   }
 
@@ -518,7 +603,9 @@ export class WorldGenerator {
 
   private realColumn(x: number, z: number): Column {
     const base = this.columnV2(x, z, true);
-    const n = this.net!.sample(x, z);
+    const fresh = this.lv >= RELIEF_LEVEL && this.reliefW(x, z) >= 0.5;
+    const n = (fresh ? this.realNetR() : this.net!).sample(x, z);
+    if (fresh && Math.max(n.water, n.raise) > base.height + PERCH) return base;
     let height = base.height;
     if (n.cap < height) height = Math.max(4, n.cap);
     if (n.raise > height && !(n.water > height)) height = Math.min(topFor(this.lv) - 12, n.raise);
@@ -539,12 +626,122 @@ export class WorldGenerator {
     if (this.studio && !isNether(x)) return this.studioCol ??= { height: STUDIO_FLOOR, biome: BIOMES.find((b) => b.id === 'plains') ?? BIOMES[0], temp: 0.6, humid: 0.5, mountain: 0, river: 0 };
     if (this.arena) return this.columnV1(x, z);
     if (this.earth) return this.earthColumn(x, z);
+    const c = this.columnRaw(x, z);
+    return this.lv >= KARST_LEVEL && !this.karstBusy && !isNether(x) ? this.karstify(x, z, c) : c;
+  }
+
+  private karstBusy = false;
+  private karstCells = new Map<string, { cell: KarstCell; k: number } | null>();
+
+  private karstMask(x: number, z: number): number {
+    const R = this.real ? 2600 : (this.cont ? 1500 : 1100) * this.ck;
+    return this.nKarst.fbm2(x / R + 311, z / R - 97, 3);
+  }
+
+  private karstSite(kind: KarstKind, gx: number, gz: number, sc: number): { cell: KarstCell; k: number } | null {
+    const key = `${kind[0]}${gx},${gz}`;
+    if (this.karstCells.has(key)) return this.karstCells.get(key)!;
+    if (this.karstCells.size > 4096) this.karstCells.clear();
+    let out: { cell: KarstCell; k: number } | null = null;
+    const cell = karstCell(this.seed, kind, gx, gz, sc);
+    if (cell) {
+      const k = smoothstep(KARST_LO, KARST_HI, this.karstMask(cell.x, cell.z));
+      if (k > 0.04) {
+        const r = this.raw, bl = this.blend, st = this.sites, lv = this.lv;
+        this.raw = { ...r }; this.karstBusy = true; this.blend = null; this.sites = null; this.lv = KARST_LEVEL;
+        try {
+          const cx = Math.floor(cell.x), cz = Math.floor(cell.z), c = this.columnRaw(cx, cz);
+          const wet = (c.water !== undefined && c.water > c.height) || c.height <= SEA_LEVEL + 1 || c.river > 0.3;
+          const ok = !wet && karstHost(c.biome.id) === kind && c.height < SEA_LEVEL + (this.real ? 90 : 46) && c.mountain < 0.3 && this.siteDist(cx, cz) > cell.r * 1.3 + 20 && this.bridgesNear(cx - cell.r * 1.4 - 8, cz - cell.r * 1.4 - 8, cx + cell.r * 1.4 + 8, cz + cell.r * 1.4 + 8).length === 0;
+          if (ok) out = { cell, k };
+        } finally { this.raw = r; this.karstBusy = false; this.blend = bl; this.sites = st; this.lv = lv; }
+      }
+    }
+    this.karstCells.set(key, out);
+    return out;
+  }
+
+  private karstify(x: number, z: number, c: Column): Column {
+    const m = this.karstMask(x, z);
+    if (m < KARST_LO - 0.12) return c;
+    if (c.water !== undefined && c.water > c.height) return c;
+    const sc = this.real ? 2 : 1;
+    let lift = 0, kindHere: KarstKind | null = null;
+    for (const kind of ['tower', 'pillar'] as const) {
+      const C = KARST[kind].cell * sc, gx0 = Math.floor(x / C), gz0 = Math.floor(z / C);
+      for (let dz = -1; dz <= 1; dz++) for (let dx = -1; dx <= 1; dx++) {
+        const s = this.karstSite(kind, gx0 + dx, gz0 + dz, sc);
+        if (!s) continue;
+        const l = karstProfile(kind, s.cell, x, z) * (0.35 + 0.65 * s.k);
+        if (l > lift) { lift = l; kindHere = kind; }
+      }
+    }
+    const host = karstHost(c.biome.id);
+    const rename = host && smoothstep(KARST_LO, KARST_HI, m) > 0.5 ? host : lift >= 1 ? kindHere : null;
+    if (lift < 1 && !rename) return c;
+    const out: Column = { ...c, biome: rename ? biome(KARST_BIOME[rename]) : c.biome };
+    if (lift >= 1 && c.height > SEA_LEVEL) {
+      const h = Math.min(topFor(this.lv) - 12, c.height + Math.floor(lift));
+      out.height = h;
+      if (c.hf !== undefined) out.hf = h + 0.5;
+      if (c.jag) out.jag = 0;
+    }
+    return out;
+  }
+
+  private karstWalls(cx: number, cz: number, cols: Column[], set: (x: number, y: number, z: number, v: number) => void, get: (x: number, y: number, z: number) => number): void {
+    const bx = cx * S, bz = cz * S;
+    for (let lz = -1; lz <= S; lz++) for (let lx = -1; lx <= S; lx++) {
+      const col = cols[(lz + M) * W + (lx + M)], b = col.biome.id;
+      if (b !== 'tower_karst' && b !== 'pillar_forest') continue;
+      const h = col.height, wx = bx + lx, wz = bz + lz;
+      for (const [dx, dz] of FACING_DIRS) {
+        const nx = lx + dx, nz = lz + dz;
+        if (nx < 0 || nx >= S || nz < 0 || nz >= S) continue;
+        const low = cols[(nz + M) * W + (nx + M)].height;
+        if (h - low < 5) continue;
+        const hv = hash2(wx * 4 + dx + 2, wz * 4 + dz + 2, this.seed ^ 0x71e5);
+        const lush = b === 'tower_karst' ? 0.62 : 0.34;
+        if ((hv & 0xff) / 256 < lush) {
+          const len = 3 + ((hv >>> 8) % Math.max(4, Math.min(28, h - low - 1)));
+          const top = h - ((hv >>> 16) & 3);
+          for (let y = top; y > Math.max(low, top - len); y--) if (get(nx, y, nz) === 0) set(nx, y, nz, vine(-dx, -dz));
+        }
+        if (lx >= 0 && lx < S && lz >= 0 && lz < S && b === 'tower_karst') {
+          for (let y = h - 1; y > low; y -= 1) if ((hash2(wx + y * 31, wz - y * 17, this.seed ^ 0x3055) & 7) === 0 && bid(get(lx, y, lz)) !== B.GRASS) set(lx, y, lz, makeBlock(CB.MOSS_BLOCK));
+        }
+      }
+    }
+  }
+
+  private karstStone(b: BiomeId, y: number, wx: number, wz: number): number {
+    return b === 'tower_karst'
+      ? karstRock('tower', y, wx, wz, B.STONE, X(XV.ANDESITE), B.TUFF, this.lv >= FROST_LEVEL ? makeBlock(EB.CALCITE) : B.STONE)
+      : karstRock('pillar', y, wx, wz, B.STONE, X(XV.ANDESITE), B.TUFF, X(XV.GRANITE));
+  }
+
+
+  private columnRaw(x: number, z: number): Column {
     if (this.real) return this.realColumn(x, z);
     if (this.cont) return this.contColumn(x, z);
     const c1 = this.columnV1(x, z);
-    if (this.lv >= RIVER_LEVEL && c1.river > 0.02) return this.riverColumn(x, z, c1);
-    return this.columnV2(x, z, false, c1);
+    if (this.lv < RELIEF_LEVEL) return this.lv >= RIVER_LEVEL && c1.river > 0.02 ? this.riverColumn(x, z, c1) : this.columnV2(x, z, false, c1);
+    const k = c1.river > 0.02 ? 1 - smoothstep(0.04, 0.3, this.classicMass(x, z)) : 0;
+    if (k > 0) return this.riverColumn(x, z, c1, k);
+    const c = c1.river > 0.02 ? this.columnV2(x, z, true) : this.columnV2(x, z, false, c1);
+    const h = Math.max(4, Math.floor(this.bank(x, z, this.raw.h2, this.raw.land)));
+    return h < c.height ? { ...c, height: h } : c;
   }
+
+  private bank(x: number, z: number, h: number, land: number): number {
+    if (h <= SEA_LEVEL + 8 || land <= 0) return h;
+    const rv = Math.abs(this.nRiver.fbm2(x / 420, z / 420, 4));
+    if (rv >= 0.2) return h;
+    const sf = this.riverSurface(x, z), over = h - sf - 8;
+    return over <= 0 ? h : h - over * (1 - smoothstep(0.03, 0.2, rv)) * land * 0.9 * this.reliefW(x, z);
+  }
+
+
 
   private columnV2(x: number, z: number, noRiver = false, pre?: Column): Column {
     const c1 = pre ?? this.columnV1(x, z, noRiver);
@@ -553,17 +750,42 @@ export class WorldGenerator {
     r.h2 = h1;
     let w = this.blendW(x, z);
     if (w <= 0) return c1;
-    w *= this.siteAtten(x, z);
-    if (w <= 0) { r.h = h1; r.d = d; r.h2 = h1; return c1; }
-    const h2 = this.landform(x, z, c1, h1, land, sw, lk, d, hills);
+    const relief = this.lv >= RELIEF_LEVEL, sd = relief ? this.siteDist(x, z) : 0;
+    if (!relief) w *= this.siteAtten(x, z);
+    if (w <= 0 || (relief && sd <= 0)) { r.h = h1; r.d = d; r.h2 = h1; return c1; }
+    let h2 = this.landform(x, z, c1, h1, land, sw, lk, d, hills);
+    if (this.lv >= RELIEF_LEVEL) {
+      const rw = this.reliefW(x, z);
+      if (rw < 1) {
+        const lv = this.lv;
+        this.lv = PLAN_LEVEL;
+        try { h2 = lerp(this.landform(x, z, c1, h1, land, sw, lk, d, hills), h2, rw); } finally { this.lv = lv; }
+      }
+    }
+    if (relief && sd < SITE_REACH) w *= smoothstep(0, SITE_REACH - 30, sd);
     const h = h1 + (h2 - h1) * w;
     r.h = h1; r.d = d; r.h2 = h;
     const height = Math.max(4, Math.min(topFor(this.lv) - 12, Math.floor(h)));
     return height === c1.height ? c1 : { ...c1, height };
   }
 
+  private classicMass(x: number, z: number): number {
+    const e = smoothstep(0.04, 0.7, this.nErode.fbm2(x / 600, z / 600, 2));
+    return e > 0 ? e * this.coastFade(x, z) : 0;
+  }
+
+  private coastFade(x: number, z: number): number {
+    const wide = smoothstep(-0.15, 0.5, this.contAt(x, z, 2));
+    return wide > 0 ? wide * smoothstep(-0.19, -0.05 + wide * 0.55, this.contAt(x, z, this.real ? 5 : 4)) : 0;
+  }
+
+  private contAt(x: number, z: number, oct: number): number {
+    return this.real ? this.nCont.fbm2(x / 4500, z / 4500, oct) * 1.4 + 0.2 : this.nCont.fbm2(x / 900, z / 900, oct) * 1.4 + 0.18;
+  }
+
   private landform(x: number, z: number, col: Column, h1: number, land: number, swampW: number, lakeW: number, d: number, hills: number): number {
-    if (h1 < SEA_LEVEL - 0.5 && col.mountain < 0.05) return h1;
+    const rmass = this.lv >= RELIEF_LEVEL && !this.real ? this.classicMass(x, z) : 0;
+    if (h1 < SEA_LEVEL - 0.5 && col.mountain < 0.05 && rmass <= 0) return h1;
     if (this.real) return this.realLandform(x, z, col, h1, land, swampW, d, hills);
     const b = col.biome.id;
     if (b === 'ocean' || b === 'deep_ocean' || b === 'river' || b === 'warm_ocean') return h1;
@@ -571,7 +793,16 @@ export class WorldGenerator {
     const coast = b === 'beach' || b === 'island' || b === 'mushroom_fields' ? 0 : smoothstep(SEA_LEVEL + 1, SEA_LEVEL + 5, h1);
     let h = h1;
     const wx = x + this.nWarp.fbm2(x / 160, z / 160, 2) * 38, wz = z + this.nWarp.fbm2(z / 160 + 31.7, x / 160 - 12.3, 2) * 38;
-    if (mw > 0.01) {
+    if (rmass > 0) {
+      const mass = rmass;
+      const qx = x + this.nWarp.fbm2(x / 420, z / 420, 2) * 40, qz = z + this.nWarp.fbm2(z / 420 + 31.7, x / 420 - 12.3, 2) * 40;
+      const main = crest(this.nRidge, qx, qz, 1 / 760, 12, 230), spur = crest(this.nValley, qx + 911, qz - 377, 1 / 340, 8, 120);
+      const sum = 0.66 + 0.34 * this.nPeak.fbm2(qx / 520, qz / 520, 2);
+      const rise = Math.max(main, spur * 0.72) * sum;
+      const gully = ridged(this.nCrag, x, z, 1 / 70, 2, 0.5) - 0.45;
+      const peak = softCap(SEA_LEVEL + 10 + mass * (48 + rise * 200 + gully * rise * 22) + d * 2 + hills * 5, 232, 0.5);
+      h = lerp(h, peak, peak >= h ? smoothstep(0, 0.3, mass) : smoothstep(0.25, 0.65, mass));
+    } else if (mw > 0.01 && this.lv < RELIEF_LEVEL) {
       let ridge = 0, amp = 1, f = 1 / 430, sum = 0, prev = 1;
       for (let o = 0; o < 5; o++) {
         const n = 1 - Math.abs(this.nRidge.noise2(wx * f, wz * f));
@@ -621,7 +852,23 @@ export class WorldGenerator {
     const coast = b === 'beach' || b === 'island' || b === 'mushroom_fields' ? 0 : smoothstep(SEA_LEVEL + 1, SEA_LEVEL + 7, h1);
     let h = h1;
     const wx = x + this.nWarp.fbm2(x / 420, z / 420, 2) * 95, wz = z + this.nWarp.fbm2(z / 420 + 31.7, x / 420 - 12.3, 2) * 95;
-    if (mw > 0.01) {
+    let rmass = 0;
+    if (this.lv >= RELIEF_LEVEL) {
+      const tx = x + this.nWarp.fbm2(x / 2400 - 71, z / 2400 + 13, 2) * 420, tz = z + this.nWarp.fbm2(z / 2400 + 47, x / 2400 - 29, 2) * 420;
+      const e2 = this.nErode.fbm2(x / 2500, z / 2500, 2);
+      const belt = smoothstep(0.45, 0.97, 1 - Math.abs(this.nRidge.fbm2(tx / 3200 + 19, tz / 3200 - 7, 2))) * smoothstep(-0.45, 0.3, e2);
+      rmass = Math.max(belt, smoothstep(0.22, 0.9, e2)) * this.coastFade(x, z);
+    }
+    if (rmass > 0) {
+      const mass = rmass;
+      const qx = x + this.nWarp.fbm2(x / 950, z / 950, 2) * 90, qz = z + this.nWarp.fbm2(z / 950 + 31.7, x / 950 - 12.3, 2) * 90;
+      const main = crest(this.nRidge, qx, qz, 1 / 1700, 24, 480), spur = crest(this.nValley, qx + 911, qz - 377, 1 / 680, 16, 220);
+      const sum = 0.66 + 0.34 * this.nPeak.fbm2(qx / 1150, qz / 1150, 2);
+      const rise = Math.max(main, spur * 0.55) * sum;
+      const gully = ridged(this.nCrag, x, z, 1 / 150, 2, 0.5) - 0.45;
+      const peak = softCap(SEA_LEVEL + 14 + mass * (50 + rise * 480 + gully * rise * 36) + d * 2 + hills * 8, 460, 0.45);
+      h = lerp(h, peak, smoothstep(0, 0.3, mass));
+    } else if (mw > 0.01 && this.lv < RELIEF_LEVEL) {
       let ridge = 0, amp = 1, f = 1 / 1150, sum = 0, prev = 1;
       for (let o = 0; o < 6; o++) {
         const n = 1 - Math.abs(this.nRidge.noise2(wx * f, wz * f));
@@ -677,6 +924,20 @@ export class WorldGenerator {
     return best >= 1e8 ? 1 : smoothstep(1, 28, best);
   }
 
+  private reliefW(x: number, z: number): number {
+    const m = this.blend;
+    if (!m) return 1;
+    let best = 1e9;
+    for (let i = 0; i < 49; i++) {
+      if (!m[i] || m[i] >= RELIEF_LEVEL) continue;
+      const ox = (this.bcx + (i % 7) - 3) * S, oz = (this.bcz + Math.floor(i / 7) - 3) * S;
+      const dx = x < ox ? ox - x : x > ox + S - 1 ? x - (ox + S - 1) : 0;
+      const dz = z < oz ? oz - z : z > oz + S - 1 ? z - (oz + S - 1) : 0;
+      best = Math.min(best, Math.hypot(dx, dz));
+    }
+    return best >= 1e8 ? 1 : smoothstep(1, 46, best);
+  }
+
   private riverBlendW(x: number, z: number): number {
     const m = this.blend;
     if (!m) return 1;
@@ -695,34 +956,36 @@ export class WorldGenerator {
 
   private terrainAt(x: number, z: number): number {
     const lv = this.lv, bl = this.blend, st = this.sites;
-    this.lv = lv >= TALL_LEVEL ? GEN_LEVEL : TALL_LEVEL - 1; this.blend = null; this.sites = null;
+    this.lv = lv >= RELIEF_LEVEL ? RELIEF_LEVEL : lv >= TALL_LEVEL ? PLAN_LEVEL : TALL_LEVEL - 1; this.blend = null; this.sites = null;
     try { this.columnV2(x, z, true); return this.raw.h2; } finally { this.lv = lv; this.blend = bl; this.sites = st; }
   }
 
   private hsCorner(gx: number, gz: number): number {
     if (this.hsCache.size > 8192) this.hsCache.clear();
-    const k = ((gx + 32768) * 65536 + (gz + 32768)) * 2 + (this.lv >= TALL_LEVEL ? 1 : 0);
+    const k = ((gx + 32768) * 65536 + (gz + 32768)) * 3 + (this.lv >= RELIEF_LEVEL ? 2 : this.lv >= TALL_LEVEL ? 1 : 0);
     let v = this.hsCache.get(k);
     if (v === undefined) { v = this.terrainAt(gx * RG, gz * RG); this.hsCache.set(k, v); }
     return v;
   }
 
-  private smoothTerrain(x: number, z: number): number {
-    const gx = Math.floor(x / RG), gz = Math.floor(z / RG), fx = x / RG - gx, fz = z / RG - gz;
+  private smoothTerrain(x: number, z: number, c1 = false): number {
+    const gx = Math.floor(x / RG), gz = Math.floor(z / RG);
+    let fx = x / RG - gx, fz = z / RG - gz;
+    if (c1) { fx = fx * fx * (3 - 2 * fx); fz = fz * fz * (3 - 2 * fz); }
     const a = this.hsCorner(gx, gz), b = this.hsCorner(gx + 1, gz), c = this.hsCorner(gx, gz + 1), d = this.hsCorner(gx + 1, gz + 1);
     return (a * (1 - fx) + b * fx) * (1 - fz) + (c * (1 - fx) + d * fx) * fz;
   }
 
   riverSurface(x: number, z: number): number {
-    const hs = this.smoothTerrain(x, z);
+    const hs = this.smoothTerrain(x, z, this.lv >= RELIEF_LEVEL);
     return SEA_LEVEL + Math.max(0, hs - SEA_LEVEL - 4) * 0.85 * this.riverBlendW(x, z);
   }
 
-  private riverColumn(x: number, z: number, c1: Column): Column {
+  private riverColumn(x: number, z: number, c1: Column, k = 1): Column {
     const d = this.raw.d;
-    const riverW = Math.min(1, c1.river / Math.max(0.05, this.raw.land * (1 - c1.mountain * 0.75)));
+    const riverW = Math.min(1, c1.river / Math.max(0.05, this.raw.land * (1 - c1.mountain * 0.75))) * k;
     const base = this.columnV2(x, z, true);
-    const T = this.raw.h2;
+    const T = this.lv >= RELIEF_LEVEL ? this.bank(x, z, this.raw.h2, this.raw.land) : this.raw.h2;
     const Sf = this.riverSurface(x, z);
     const Sq = Math.floor(Sf);
     const core = smoothstep(0.35, 1, riverW);
@@ -731,7 +994,7 @@ export class WorldGenerator {
     const wR = this.riverBlendW(x, z);
     if (wR < 1) { this.columnV2(x, z); h = this.raw.h2 + (h - this.raw.h2) * wR; }
     const height = Math.max(4, Math.min(topFor(this.lv) - 12, Math.floor(h)));
-    const out: Column = { ...base, biome: c1.biome, river: c1.river, mountain: c1.mountain, height };
+    const out: Column = { ...base, biome: c1.biome, river: c1.river * k, mountain: c1.mountain, height };
     if (height < Sq && riverW > 0.04 && Sq > SEA_LEVEL) {
       const gx = this.riverSurface(x + 1, z) - this.riverSurface(x - 1, z), gz = this.riverSurface(x, z + 1) - this.riverSurface(x, z - 1);
       const g = Math.hypot(gx, gz) * 0.5;
@@ -744,9 +1007,18 @@ export class WorldGenerator {
 
   riverCurrent(x: number, z: number): [number, number] | null {
     if (this.arena || this.studio || isNether(x)) return null;
-    if (this.net) { const n = this.net.sample(x, z); return n.water > 0 && n.river >= 1 ? n.dir : null; }
+    if (this.net) {
+      const n = this.net.sample(x, z);
+      if (n.water > 0 && n.river >= 1) return n.dir;
+      const r = this.realNetR().sample(x, z);
+      return r.water > 0 && r.river >= 1 ? r.dir : null;
+    }
     if (this.cont) {
-      if (this.cnet) { const n = this.cnet.sample(x, z); if (n.water > SEA_LEVEL && n.river >= 1 && n.dir) return n.dir; }
+      if (this.cnet) {
+        const n = this.cnet.sample(x, z); if (n.water > SEA_LEVEL && n.river >= 1 && n.dir) return n.dir;
+        const r = this.contNetR().sample(x, z);
+        if (r.water > SEA_LEVEL && r.river >= 1 && r.dir) return r.dir;
+      }
       return this.contCurrent(x, z);
     }
     if (this.earth) {
@@ -761,7 +1033,7 @@ export class WorldGenerator {
       return [dx, dz];
     }
     const lv = this.lv, bl = this.blend;
-    this.lv = GEN_LEVEL; this.blend = null;
+    this.lv = PLAN_LEVEL; this.blend = null;
     try {
       const c = this.columnV1(x, z);
       if (c.river < 0.3) return null;
@@ -783,13 +1055,25 @@ export class WorldGenerator {
   private sitesNear(x0: number, z0: number, x1: number, z1: number): { x0: number; z0: number; x1: number; z1: number }[] {
     if (this.earth) return [];
     const out: { x0: number; z0: number; x1: number; z1: number }[] = [];
-    const cx = (x0 + x1) / 2, cz = (z0 + z1) / 2, r = Math.max(x1 - x0, z1 - z0) / 2 + 40;
+    const far = this.lv >= RELIEF_LEVEL ? SITE_REACH : 40;
+    const cx = (x0 + x1) / 2, cz = (z0 + z1) / 2, r = Math.max(x1 - x0, z1 - z0) / 2 + far;
     for (const v of this.villagesNear(cx, cz, r)) out.push({ x0: v.bounds.x0 - 6, z0: v.bounds.z0 - 6, x1: v.bounds.x1 + 6, z1: v.bounds.z1 + 6 });
-    for (const [ox, oz] of [[x0 - 40, z0 - 40], [x1 + 40, z0 - 40], [x0 - 40, z1 + 40], [x1 + 40, z1 + 40], [cx, cz]]) {
+    for (const [ox, oz] of [[x0 - far, z0 - far], [x1 + far, z0 - far], [x0 - far, z1 + far], [x1 + far, z1 + far], [cx, cz]]) {
       const p = this.ruinedPortal(Math.floor(ox / PORTAL_GRID), Math.floor(oz / PORTAL_GRID));
       if (p && !out.some((q) => q.x0 === p.x - 14 && q.z0 === p.z - 14)) out.push({ x0: p.x - 14, z0: p.z - 14, x1: p.x + 14, z1: p.z + 14 });
     }
     return out;
+  }
+
+  private siteDist(x: number, z: number): number {
+    const list = this.sites ?? this.sitesNear(x, z, x, z);
+    let best = Infinity;
+    for (const q of list) {
+      const dx = x < q.x0 ? q.x0 - x : x > q.x1 ? x - q.x1 : 0;
+      const dz = z < q.z0 ? q.z0 - z : z > q.z1 ? z - q.z1 : 0;
+      best = Math.min(best, Math.hypot(dx, dz));
+    }
+    return best;
   }
 
   private siteAtten(x: number, z: number): number {
@@ -862,6 +1146,7 @@ export class WorldGenerator {
     if (this.lv >= BIOME_LEVEL) id = this.refineBiome(id, x, z, temp, humid, height);
     if (this.lv >= BIOME2_LEVEL) id = this.refineBiome2(id, x, z, temp, height);
     if (this.lv >= DAPPLED_LEVEL && (id === 'forest' || id === 'birch_forest') && this.nVariety.fbm2(x / (340 * this.ck) - 610, z / (340 * this.ck) + 275, 2) > 0.16) id = 'dappled_forest';
+    if (this.lv >= PALE_LEVEL && id === 'dark_forest' && this.paleAt(x, z)) id = 'pale_garden';
 
     return { height, biome: biome(id), temp, humid, mountain: mw, river: riverW };
   }
@@ -934,6 +1219,7 @@ export class WorldGenerator {
     else if (b === 'mushroom_fields') top = X(XV.MYCELIUM);
     else if (b === 'ice_spikes') { top = B.SNOW; filler = B.DIRT; }
     else if (b === 'mangrove_swamp') { top = patch > -0.2 ? B.MUD : B.GRASS; filler = B.MUD; depth = 4; }
+    else if (b === 'tower_karst' || b === 'pillar_forest') depth = 1 + (hash2(wx, wz, this.seed) & 1);
     if (this.lv >= LANDFORM_LEVEL && slope >= 5 && !underwater && b !== 'desert' && b !== 'beach') { top = B.STONE; filler = B.STONE; }
     if (!this.earth && this.lv >= TALL_LEVEL && h > (this.real ? 360 + patch * 12 : 205 + patch * 8) && b !== 'desert' && b !== 'badlands' && slope < 7) { top = B.SNOW; filler = B.SNOW; depth = 2; }
     if (underwater) {
@@ -1007,6 +1293,7 @@ export class WorldGenerator {
           else if (b === 'badlands' && y >= SEA_LEVEL - 6 && y > h - 26) v = this.bandAt(y, wx, wz);
           else if (b === 'desert' && y > h - depth - 4) v = B.SANDSTONE;
           else if ((b === 'beach') && y > h - depth - 2) v = B.SANDSTONE;
+          else if ((b === 'tower_karst' || b === 'pillar_forest') && y > SEA_LEVEL - 4) v = this.karstStone(b, y, wx, wz);
           else v = B.STONE;
           set(x, y, z, v);
         }
@@ -1027,6 +1314,7 @@ export class WorldGenerator {
     this.reserved = this.lv >= STRUCT_LEVEL ? this.landmarksNear(bx - 8, bz - 8, bx + S + 7, bz + S + 7, SURFACE_LANDMARKS).map((p) => ({ x0: p.bounds.x0 - 4, z0: p.bounds.z0 - 4, x1: p.bounds.x1 + 4, z1: p.bounds.z1 + 4 })) : null;
     if (this.reserved && this.lv >= ORDER_LEVEL) {
       for (const v of this.villagesNear(bx + 8, bz + 8, 40)) this.reserved.push({ x0: v.bounds.x0 - 5, z0: v.bounds.z0 - 5, x1: v.bounds.x1 + 5, z1: v.bounds.z1 + 5 });
+      if (this.lv >= CAMP_LEVEL && !isNether(bx) && !isEnd(bx)) for (const c of this.campsNear(bx - 16, bz - 16, bx + S + 15, bz + S + 15)) this.reserved.push({ x0: c.x - 7, z0: c.z - 7, x1: c.x + 7, z1: c.z + 7 });
       for (const pp of this.portalsNear(bx - 16, bz - 16)) this.reserved.push({ x0: pp.x - 12, z0: pp.z - 12, x1: pp.x + 12, z1: pp.z + 12 });
       for (let rz = Math.floor((bz - 16) / 64); rz <= Math.floor((bz + 32) / 64); rz++) for (let rx = Math.floor((bx - 16) / 64); rx <= Math.floor((bx + 32) / 64); rx++) {
         const h = hash2(rx, rz, this.seed ^ 0xca1e5);
@@ -1036,6 +1324,7 @@ export class WorldGenerator {
       }
     }
     this.placeFeatures(cx, cz, cols, set, get, entities);
+    if (this.lv >= KARST_LEVEL) this.karstWalls(cx, cz, cols, set, get);
     this.reserved = null;
     const structs = this.structuresNear(bx, bz, bx + S - 1, bz + S - 1);
     for (const p of structs) stampStructure(p, this.oreSeed!, bx, bz, S, set, entities, this.lv);
@@ -1045,7 +1334,7 @@ export class WorldGenerator {
       const near = this.lv >= DETAIL_LEVEL || this.era !== 'medieval' ? this.villagesNear(bx + 8, bz + 8, 24) : [];
       this.placeBoulders(cx, cz, cols, set, near.length ? (x, z) => near.some((v) => x >= v.bounds.x0 - 4 && x <= v.bounds.x1 + 4 && z >= v.bounds.z0 - 4 && z <= v.bounds.z1 + 4) : null);
     }
-    if (this.lv >= STRUCT_LEVEL) for (const lm of this.landmarksNear(bx, bz, bx + S - 1, bz + S - 1)) stampLandmark(lm, bx, bz, set, get, entities);
+    if (this.lv >= STRUCT_LEVEL) for (const lm of this.landmarksNear(bx, bz, bx + S - 1, bz + S - 1)) stampLandmark(lm, bx, bz, set, get, entities, this.lv);
     if (this.lv >= DETAIL_LEVEL) {
       const trees: { lx: number; lz: number; big: boolean }[] = [];
       for (let z = 0; z < S; z++) for (let x = 0; x < S; x++) if (this.treeAt(bx + x, bz + z, colAt(x, z))) trees.push({ lx: x, lz: z, big: false });
@@ -1059,8 +1348,15 @@ export class WorldGenerator {
       if (!this.earth) this.stampTrails(cx, cz, set, get, colAt);
     }
     this.placeVegetation(cx, cz, rng, set, get, colAt);
+    if (this.lv >= FLORA_LEVEL) this.placeFlora(cx, cz, set, get, colAt);
+    if (this.lv >= DUSK_LEVEL && !this.earth) placeDusk(this.seed, cx, cz, set, get, colAt, entities, structs.length > 0 || this.villagesNear(bx + 8, bz + 8, 28).length > 0 || this.landmarksNear(bx - 8, bz - 8, bx + S + 7, bz + S + 7, SURFACE_LANDMARKS).length > 0, (x, z) => this.biomeAt(x, z, this.lv).id, GH.top - 1);
+    if (this.lv >= TIDE_LEVEL && !this.earth) placeTide(this.seed, cx, cz, set, get, entities, structs.length > 0, (x, z) => this.biomeAt(x, z, this.lv).id);
+    if (this.lv >= WILD_LEVEL && !this.earth) placeWild(this.seed, cx, cz, set, get, entities, structs.length > 0 || this.villagesNear(bx + 8, bz + 8, 28).length > 0, (x, z) => this.biomeAt(x, z, this.lv).id, GH.top - 1);
+    if (this.lv >= ECHO_LEVEL && !this.earth && !this.studio && !this.arena && !isNether(bx) && !isEnd(bx)) { placeGeodes(this.seed, cx, cz, set); placeCities(this.seed, cx, cz, set, get, entities); }
+    if (this.lv >= CAMP_LEVEL && !isNether(bx) && !isEnd(bx)) for (const p of this.campsNear(bx, bz, bx + S - 1, bz + S - 1)) stampCamp(p, bx, bz, set, get, entities, GH.top, this.lv >= STATUE_LEVEL);
     this.placeWaterfalls(rng, set, get, colAt);
-    if (this.lv >= SULFUR_LEVEL) this.sulfurSpring(cx, cz, set, colAt);
+    if (this.lv >= SPRING2_LEVEL) this.sulfurSpring2(cx, cz, set, colAt);
+    else if (this.lv >= SULFUR_LEVEL) this.sulfurSpring(cx, cz, set, colAt);
     this.stampBridges(bx, bz, cx, cz, set, get);
     return structs.length ? { blocks, entities, special: true } : { blocks, entities };
   }
@@ -1145,6 +1441,7 @@ export class WorldGenerator {
         else if (b === 'badlands' && y >= SEA_LEVEL - 6 && y > h - 26) v = this.bandAt(y, wx, wz);
         else if (b === 'desert' && run < depth + 4) v = B.SANDSTONE;
         else if (b === 'beach' && run < depth + 2) v = B.SANDSTONE;
+        else if ((b === 'tower_karst' || b === 'pillar_forest') && y > SEA_LEVEL - 4) v = this.karstStone(b, y, wx, wz);
         else v = B.STONE;
         set(x, y, z, v);
       }
@@ -1274,6 +1571,52 @@ export class WorldGenerator {
     }
   }
 
+  private sulfurSpring2(cx: number, cz: number, set: (x: number, y: number, z: number, v: number) => void, colAt: (x: number, z: number) => Column): void {
+    const hh = hash2(cx, cz, this.seed ^ 0x5f1e7a9);
+    if ((hh & 7) !== 0 || !this.sulfurAt(cx * S + 8, cz * S + 8)) return;
+    const lx = 7 + ((hh >>> 2) % 3), lz = 7 + ((hh >>> 4) % 3), r = 1 + ((hh >>> 6) & 1);
+    const c = colAt(lx, lz), h0 = c.height;
+    if (h0 <= SEA_LEVEL + 1 || h0 > 150 || (c.water !== undefined && c.water > h0) || /ocean|river|beach|swamp/.test(c.biome.id)) return;
+    for (let dz = -r - 2; dz <= r + 2; dz++) for (let dx = -r - 2; dx <= r + 2; dx++) {
+      const n = colAt(lx + dx, lz + dz);
+      if (Math.abs(n.height - h0) > 1 || (n.water !== undefined && n.water > n.height)) return;
+    }
+    const S1 = makeBlock(SU.SULFUR), C1 = makeBlock(SU.CINNABAR), PS = makeBlock(SU.POTENT_SULFUR), TF = B.TUFF, GR = X(XV.GRANITE);
+    const SPIKE = (t: number) => makeBlock(SU.SULFUR_SPIKE, t);
+    const rnd = (a: number, b: number, k: number) => (hash3(lx + a, k, lz + b, this.seed ^ 0x5b2a1) & 1023) / 1024;
+    const depth = 2 + ((hh >>> 7) % 3);
+    const ring = (dx: number, dz: number) => { const d = Math.max(Math.abs(dx), Math.abs(dz)); return Math.abs(dx) === Math.abs(dz) && d > 1 ? d + 1 : d; };
+    for (let dz = -7; dz <= 7; dz++) for (let dx = -7; dx <= 7; dx++) {
+      const x = lx + dx, z = lz + dz;
+      if (x < 0 || x >= S || z < 0 || z >= S) continue;
+      const d = ring(dx, dz), hy = colAt(x, z).height;
+      if (d > r + 3) {
+        if (d <= r + 5 && rnd(dx, dz, 1) < 0.22) set(x, hy, z, rnd(dx, dz, 2) < 0.6 ? TF : B.STONE);
+        continue;
+      }
+      for (let y = h0 + 1; y <= h0 + 6; y++) set(x, y, z, 0);
+      if (d <= r) {
+        const centre = dx === 0 && dz === 0, deep = centre ? depth : d === 0 || rnd(dx, dz, 3) < 0.5 ? 2 : 1;
+        for (let k = 0; k < deep; k++) set(x, h0 - k, z, B.WATER);
+        set(x, h0 - deep, z, centre ? PS : S1);
+        set(x, h0 - deep - 1, z, centre ? B.MAGMA_BLOCK : S1);
+      } else if (d === r + 1) {
+        set(x, h0, z, S1);
+        const tall = rnd(dx, dz, 4) < 0.35 ? 2 : 1;
+        for (let k = 1; k <= tall; k++) set(x, h0 + k, z, S1);
+        const sp = rnd(dx, dz, 5);
+        if (sp < 0.3) set(x, h0 + tall + 1, z, SPIKE(1));
+        else if (sp < 0.4) { set(x, h0 + tall + 1, z, SPIKE(2)); set(x, h0 + tall + 2, z, SPIKE(1)); }
+      } else if (d === r + 2) {
+        set(x, h0, z, rnd(dx, dz, 6) < 0.6 ? C1 : GR);
+        if (rnd(dx, dz, 7) < 0.15) set(x, h0 + 1, z, S1);
+      } else {
+        set(x, h0, z, rnd(dx, dz, 8) < 0.6 ? TF : B.STONE);
+        if (rnd(dx, dz, 9) < 0.2) set(x, h0 - 1, z, TF);
+      }
+    }
+  }
+
   private deepen(cx: number, cz: number, blocks: Uint32Array): void {
     const DS = makeBlock(CB.DEEPSLATE);
     const G = X(XV.GRANITE), D = X(XV.DIORITE), A = X(XV.ANDESITE);
@@ -1297,7 +1640,9 @@ export class WorldGenerator {
   }
 
   private carveCaves(cx: number, cz: number, blocks: Uint32Array, colAt: (x: number, z: number) => Column): void {
-    const GX = 5, GY = Math.ceil(GH.top / 4) + 1;
+    let tall = 0;
+    for (let z = 0; z < S; z++) for (let x = 0; x < S; x++) { const ch = colAt(x, z).height; if (ch > tall) tall = ch; }
+    const GX = 5, GY = Math.min(Math.ceil(GH.top / 4) + 1, ((tall + 1) >> 2) + 2);
     const f1 = new Float32Array(GX * GX * GY), f2 = new Float32Array(GX * GX * GY), f3 = new Float32Array(GX * GX * GY);
     const bx = cx * S, bz = cz * S;
     for (let gy = 0; gy < GY; gy++) for (let gz = 0; gz < GX; gz++) for (let gx = 0; gx < GX; gx++) {
@@ -1381,11 +1726,12 @@ export class WorldGenerator {
     }
   }
 
-  caveKind(wx: number, wy: number, wz: number, h: number): number {
+  caveKind(wx: number, wy: number, wz: number, h: number, cold = false): number {
     if (this.arena) return 0;
     if (wy <= 26 && h > 70 && this.nDeep.noise2(wx / 230, wz / 230) > 0.4) return 3;
     if (wy > h - 7 || wy < 6) return 0;
     if (this.lv >= SULFUR_LEVEL && wy > 8 && wy < h - 9 && this.sulfurAt(wx, wz)) return 4;
+    if (this.lv >= FROST_LEVEL && cold && wy > 8 && wy < h - 8 && this.frostAt(wx, wz)) return 5;
     if (this.nLush.noise2(wx / 190, wz / 190) > 0.42) return 1;
     if (this.nDrip.noise2(wx / 170 + 300, wz / 170 - 200) > 0.42) return 2;
     return 0;
@@ -1393,15 +1739,17 @@ export class WorldGenerator {
 
   sulfurAt(wx: number, wz: number): boolean { return this.nSulfur.noise2(wx / 210, wz / 210) > 0.62; }
 
+  frostAt(wx: number, wz: number): boolean { return this.nSulfur.noise2(wx / 160 + 517, wz / 160 - 733) > 0.05; }
+
   caveBiomeName(x: number, y: number, z: number, lv?: number): string | null {
     const prev = this.lv;
     this.lv = lv ?? GEN_LEVEL;
     try {
       if (this.lv < CAVE_LEVEL) return null;
-      const h = this.column(Math.floor(x), Math.floor(z)).height;
+      const col = this.column(Math.floor(x), Math.floor(z)), h = col.height;
       if (y > h - 4) return null;
-      const k = this.caveKind(Math.floor(x), Math.floor(y), Math.floor(z), h);
-      return k === 1 ? 'Verdant Hollow' : k === 2 ? 'Fangspire Caverns' : k === 3 ? 'The Hushdeep' : k === 4 ? 'Brimstone Hollows' : null;
+      const k = this.caveKind(Math.floor(x), Math.floor(y), Math.floor(z), h, !!col.biome.cold);
+      return k === 1 ? 'Verdant Hollow' : k === 2 ? 'Fangspire Caverns' : k === 3 ? 'The Hushdeep' : k === 4 ? 'Brimstone Hollows' : k === 5 ? ICE_CAVE_NAME : null;
     } finally { this.lv = prev; }
   }
 
@@ -1416,12 +1764,12 @@ export class WorldGenerator {
     const drip = (down: boolean, t: number) => makeBlock(CB.POINTED_DRIPSTONE, (down ? DRIP_DOWN : 0) | t);
     const thick = (k: number, len: number) => (k === len - 1 ? 1 : k === len - 2 ? 2 : k === 0 ? 4 : 3);
     for (let z = 0; z < S; z++) for (let x = 0; x < S; x++) {
-      const h = colAt(x, z).height, wx = bx + x, wz = bz + z;
+      const cc = colAt(x, z), h = cc.height, wx = bx + x, wz = bz + z, cold = !!cc.biome.cold;
       const top = Math.min(h - 5, GH.top - 3);
       if (this.caveKind(wx, 20, wz, h) === 3) for (let y = 4; y <= 26; y++) { const i = (y * S + z) * S + x; if (host(blocks[i]) && blocks[i] !== B.CLAY) blocks[i] = DS; }
       for (let y = 5; y <= top; y++) {
         if (blocks[(y * S + z) * S + x] !== 0) continue;
-        const kind = this.caveKind(wx, y, wz, h);
+        const kind = this.caveKind(wx, y, wz, h, cold);
         if (!kind) continue;
         const hh = hash3(wx, y, wz, this.seed ^ 0x3c6ef372);
         const r = (hh & 0xffff) / 65536, r2 = ((hh >>> 16) & 0xffff) / 65536;
@@ -1479,6 +1827,8 @@ export class WorldGenerator {
             while (len > 1 && at(x, y + len - 1, z) !== 0) len--;
             for (let k = 0; k < len; k++) put(x, y + k, z, drip(false, thick(k, len)));
           }
+        } else if (kind === 5) {
+          this.decorateIceCave(x, y, z, wx, wz, hh, r, r2, at, put, host);
         } else if (kind === 4) {
           const S1 = makeBlock(SU.SULFUR), C1 = makeBlock(SU.CINNABAR), PS = makeBlock(SU.POTENT_SULFUR);
           const hs = (v: number) => host(v) || v === S1 || v === C1 || v === PS || v === DRIP;
@@ -1525,6 +1875,48 @@ export class WorldGenerator {
           } else if (ceil && r2 < 0.35) put(x, y + 1, z, makeBlock(CB.SCULK));
         }
       }
+    }
+  }
+
+  private decorateIceCave(x: number, y: number, z: number, wx: number, wz: number, hh: number, r: number, r2: number, at: (x: number, y: number, z: number) => number, put: (x: number, y: number, z: number, v: number) => void, host: (v: number) => boolean): void {
+    const PI = makeBlock(77), CA = makeBlock(EB.CALCITE), BR = makeBlock(IB.BRITTLE_ICE);
+    const rock = (yy: number) => (this.nSulfur.noise3(wx / 11 + 40, yy / 7, wz / 11 - 40) > -0.05 ? PI : CA);
+    const hs = (v: number) => host(v) || v === PI || v === CA;
+    const below = at(x, y - 1, z), above = at(x, y + 1, z), floor = hs(below), ceil = hs(above);
+    for (const [dx, dz] of FACING_DIRS) { const n = at(x + dx, y, z + dz); if (host(n) && ((hh >>> (dx + 2 * dz + 8)) & 3)) put(x + dx, y, z + dz, rock(y)); }
+    if (ceil && host(above)) put(x, y + 1, z, rock(y + 1));
+    const ice = (down: boolean, t: number) => makeBlock(IB.ICICLE, (down ? DRIP_DOWN : 0) | t);
+    const thick = (k: number, len: number) => (k === len - 1 ? 1 : k === len - 2 ? 2 : k === 0 ? 4 : 3);
+    if (floor) {
+      const crev = Math.abs(this.nSulfur.noise2(wx / 23 + 211, wz / 23 + 97)) < 0.035;
+      if (crev && host(at(x, y - 2, z)) || crev && at(x, y - 2, z) === PI || crev && at(x, y - 2, z) === CA) {
+        const depth = 4 + ((hh >>> 9) % 5);
+        let d = 1;
+        for (; d <= depth && y - d > 2; d++) { const v = at(x, y - d, z); if (!hs(v) && v !== 0) break; put(x, y - d, z, 0); }
+        if (((hh >>> 14) & 3) === 0 && y - d > 2) put(x, y - d + 1, z, B.WATER);
+        put(x, y - 1, z, BR);
+        return;
+      }
+      if (host(below)) put(x, y - 1, z, rock(y - 1));
+      if (r2 < 0.06 && this.nSulfur.noise2(wx / 6 + 50, wz / 6 + 50) > 0.25) put(x, y - 1, z, B.SNOW);
+    }
+    if (ceil && r < 0.085) {
+      let len = 1 + Math.floor(r2 * 5), gap = 0;
+      while (gap < 10 && at(x, y - gap, z) === 0) gap++;
+      len = Math.min(len, gap);
+      const mite = hs(at(x, y - gap, z));
+      const up = mite && (hh >>> 20) % 10 < 5 ? Math.min(1 + ((hh >>> 24) & 3), gap - len) : 0;
+      const merge = mite && up > 0 && len + up === gap;
+      for (let k = 0; k < len; k++) put(x, y - k, z, ice(true, merge && k === len - 1 ? 0 : thick(k, len)));
+      for (let k = 0; k < up; k++) put(x, y - gap + 1 + k, z, ice(false, merge && k === up - 1 ? 0 : thick(k, up)));
+    } else if (floor && r < 0.11 && at(x, y, z) === 0) {
+      let len = 1 + Math.floor(r2 * 3);
+      while (len > 1 && at(x, y + len - 1, z) !== 0) len--;
+      for (let k = 0; k < len; k++) put(x, y + k, z, ice(false, thick(k, len)));
+    } else if (floor && r < 0.125 && at(x, y, z) === 0) put(x, y, z, makeBlock(IB.ICE_CRYSTAL, 3));
+    else if (ceil && r < 0.135 && at(x, y, z) === 0) put(x, y, z, makeBlock(IB.ICE_CRYSTAL, 2));
+    else if (r < 0.14 && at(x, y, z) === 0) {
+      for (let f = 0; f < 4; f++) { const [dx, dz] = FACING_DIRS[f]; if (hs(at(x + dx, y, z + dz))) { put(x, y, z, makeBlock(IB.ICE_CRYSTAL, dx < 0 ? 1 : dx > 0 ? 0 : dz < 0 ? 5 : 4)); break; } }
     }
   }
 
@@ -1664,7 +2056,7 @@ export class WorldGenerator {
 
   private treeAt(wx: number, wz: number, col: Column): { kind: number; height: number } | null {
     const b = col.biome.id;
-    const cell = b === 'jungle' ? 4 : b === 'forest' || b === 'birch_forest' || b === 'taiga' || b === 'dark_forest' || b === 'old_growth_taiga' ? 4 : b === 'savanna' || b === 'cherry_grove' ? 7 : b === 'mangrove_swamp' || b === 'dappled_forest' ? 5 : b === 'mushroom_fields' || b === 'ice_spikes' ? 9 : 6;
+    const cell = b === 'jungle' ? 4 : b === 'forest' || b === 'birch_forest' || b === 'taiga' || b === 'dark_forest' || b === 'pale_garden' || b === 'old_growth_taiga' ? 4 : b === 'savanna' || b === 'cherry_grove' ? 7 : b === 'mangrove_swamp' || b === 'dappled_forest' ? 5 : b === 'mushroom_fields' || b === 'ice_spikes' ? 9 : 6;
     const gx = Math.floor(wx / cell), gz = Math.floor(wz / cell);
     const hh = hash2(gx, gz, this.seed ^ 0x7ee5);
     const jx = gx * cell + (hh % cell), jz = gz * cell + ((hh >>> 8) % cell);
@@ -1674,12 +2066,13 @@ export class WorldGenerator {
       snowy_tundra: 0.05, snowy_mountains: 0.04, island: 0.25, river: 0, beach: 0,
       savanna: 0.16, badlands: 0, dark_forest: 0.9, meadow: 0.05, old_growth_taiga: 0.85,
       cherry_grove: 0.5, mangrove_swamp: 0.75, mushroom_fields: 0.08, ice_spikes: 0.3, warm_ocean: 0, dappled_forest: 0.8,
+      tower_karst: 0.5, pillar_forest: 0.62, pale_garden: 0.85,
     };
     const p = density[b] ?? 0;
     const roll = ((hh >>> 16) & 0xffff) / 65536;
     if (roll >= p) return null;
     if (b === 'mangrove_swamp') { if (col.height < SEA_LEVEL - 3 || col.height > 100) return null; }
-    else if (col.height <= SEA_LEVEL || col.height > (this.earth ? Infinity : this.real ? 290 : 125) || (col.water !== undefined && col.height < col.water)) return null;
+    else if (col.height <= SEA_LEVEL || col.height > (this.earth ? Infinity : b === 'tower_karst' || b === 'pillar_forest' ? (this.real ? 420 : 230) : this.real ? 290 : 125) || (col.water !== undefined && col.height < col.water)) return null;
     const r2 = hash2(wx, wz, this.seed ^ 0xa11);
     let kind = 0;
     if (b === 'birch_forest') kind = (r2 & 7) < 6 ? 1 : 0;
@@ -1689,6 +2082,7 @@ export class WorldGenerator {
     else if (b === 'swamp') kind = 5;
     else if (b === 'savanna') kind = (r2 & 7) < 6 ? 8 : 0;
     else if (b === 'dark_forest') kind = (r2 & 15) < 11 ? 9 : (r2 & 15) < 14 ? 0 : 1;
+    else if (b === 'pale_garden') kind = 16;
     else if (b === 'meadow') kind = (r2 & 3) === 0 ? 1 : 0;
     else if (b === 'old_growth_taiga') kind = ((r2 >>> 4) & 7) < 3 ? 7 : 2;
     else if (b === 'cherry_grove') kind = 10;
@@ -1696,10 +2090,12 @@ export class WorldGenerator {
     else if (b === 'mushroom_fields') kind = 12;
     else if (b === 'ice_spikes') kind = 13;
     else if (b === 'dappled_forest') kind = (r2 & 15) === 0 ? 15 : (r2 & 15) < 3 ? 1 : 14;
+    else if (b === 'tower_karst') kind = (r2 & 3) === 0 ? 0 : (r2 & 3) === 1 ? 4 : 3;
+    else if (b === 'pillar_forest') kind = ((r2 >>> 4) & 7) === 0 ? 0 : 2;
     if (b === 'jungle' && this.lv >= BIOME_LEVEL && kind !== 6 && ((r2 >>> 4) & 7) === 2) kind = 6;
     if (this.real && (kind <= 3 || kind === 6 || kind === 7 || kind === 9)) return null;
-    const base = [4, 5, 6, 9, 1, 4, 14, 16, 5, 6, 5, 5, 5, 6, 8, 4][kind];
-    const varr = [3, 3, 4, 6, 1, 2, 10, 9, 3, 3, 3, 4, 3, 9, 4, 3][kind];
+    const base = [4, 5, 6, 9, 1, 4, 14, 16, 5, 6, 5, 5, 5, 6, 8, 4, 6][kind];
+    const varr = [3, 3, 4, 6, 1, 2, 10, 9, 3, 3, 3, 4, 3, 9, 4, 3, 3][kind];
     let height = base + ((r2 >>> 8) % varr);
     if (kind === 13 && ((r2 >>> 20) & 15) === 0) height = 18 + ((r2 >>> 12) & 15);
     return { kind, height };
@@ -1725,6 +2121,7 @@ export class WorldGenerator {
             const rnd = (n: number) => { hs = Math.imul(hs ^ (hs >>> 15), 0x2c1b3c6d) ^ 0x297a2d39; return ((hs >>> 8) & 0xffff) % n; };
             const tset: TreeSet = (x, y, z, v, isLeaf) => { if (isLeaf) leaf(x, y, z, v); else set(x, y, z, v); };
             if (t.kind === 13) { iceSpike(tset, lx, y0, lz, t.height, rnd); continue; }
+            if (t.kind === 16) { for (const [ox, oz] of [[0, 0], [1, 0], [0, 1], [1, 1]]) if (lx + ox >= 0 && lx + ox < S && lz + oz >= 0 && lz + oz < S) set(lx + ox, y0 - 1, lz + oz, B.DIRT); paleOak(tset, lx, y0, lz, t.height, rnd, rnd(4) === 0); continue; }
             if (t.kind === 14) { poplar(tset, lx, y0, lz, t.height, rnd, makeBlock(POPLAR_LEAVES[rnd(3)])); continue; }
             if (t.kind === 15) { if (this.column(wx, wz).height === col.height) this.fallenLog(tset, wx, wz, lx, y0, lz, t.height, rnd); continue; }
             if (t.kind === 12) { hugeMushroom(tset, lx, y0, lz, t.height, (hr & 1) === 0); continue; }
@@ -1811,12 +2208,13 @@ export class WorldGenerator {
     const dens: Partial<Record<BiomeId, number>> = {
       forest: 0.6, birch_forest: 0.6, taiga: 0.55, old_growth_taiga: 0.65, jungle: 0.75, dark_forest: 0.65, dappled_forest: 0.25,
       plains: 0.03, meadow: 0.02, swamp: 0.18, mountains: 0.08, snowy_tundra: 0.03, snowy_mountains: 0.03, island: 0.15, savanna: 0.02,
+      tower_karst: 0.45, pillar_forest: 0.5,
     };
     const roll = ((hh >>> 16) & 0xffff) / 65536;
     const col = this.column(wx, wz);
     const b = col.biome.id;
     if (roll >= (dens[b] ?? 0)) return null;
-    if (col.height <= SEA_LEVEL || (!this.earth && col.height > 290) || (col.water !== undefined && col.height < col.water)) return null;
+    if (col.height <= SEA_LEVEL || (!this.earth && col.height > (b === 'tower_karst' || b === 'pillar_forest' ? 440 : 290)) || (col.water !== undefined && col.height < col.water)) return null;
     const r = hash2(wx, wz, this.seed ^ 0x7a12), pick = r & 15, hr = (r >>> 8) & 255;
     let kind = 0, lo = 15, span = 10;
     if (b === 'birch_forest' || b === 'dappled_forest') { kind = pick < 12 ? 1 : 0; }
@@ -1825,6 +2223,8 @@ export class WorldGenerator {
     else if (b === 'old_growth_taiga') { if (pick < 7) { kind = 7; lo = 45; span = 26; } else { kind = 2; lo = 28; span = 18; } }
     else if (b === 'jungle') { if (pick < 5) { kind = 6; lo = 40; span = 23; } else { kind = 3; lo = 15; span = 10; } }
     else if (b === 'dark_forest') { if (pick < 11) { kind = 9; lo = 15; span = 8; } }
+    else if (b === 'tower_karst') { kind = pick < 9 ? 3 : 0; lo = 14; span = 10; }
+    else if (b === 'pillar_forest') { kind = 2; lo = 18; span = 14; }
     if (kind === 1) { lo = 15; span = 8; }
     return { wx, wz, kind, height: lo + (hr % span), col };
   }
@@ -2010,6 +2410,41 @@ export class WorldGenerator {
     }
   }
 
+  private placeFlora(cx: number, cz: number, set: (x: number, y: number, z: number, v: number) => void, get: (x: number, y: number, z: number) => number, colAt: (x: number, z: number) => Column): void {
+    const ch = hash2(cx, cz, this.seed ^ 0x5f10a);
+    const clusterKind = [FB.LILAC, FB.ROSE_BUSH, FB.PEONY][ch % 3], ccx = 3 + ((ch >>> 4) % 10), ccz = 3 + ((ch >>> 9) % 10), cluster = ((ch >>> 14) & 7) === 0;
+    for (let z = 0; z < S; z++) for (let x = 0; x < S; x++) {
+      const col = colAt(x, z);
+      let y = Math.min(col.height + 3, WORLD_HEIGHT - 4);
+      while (y > 0 && get(x, y, z) === 0) y--;
+      if (y + 3 >= WORLD_HEIGHT) continue;
+      const top = get(x, y, z);
+      if (top === B.TALL_GRASS || top === B.FERN) y--;
+      const ground = bid(get(x, y, z)), above = get(x, y + 1, z), two = get(x, y + 2, z);
+      if (two !== 0) continue;
+      const wx = cx * S + x, wz = cz * S + z, b = col.biome.id;
+      const u = (hash2(wx, wz, this.seed ^ 0x7f1047) & 0xffff) / 65536;
+      const pair = (id: number) => { set(x, y + 1, z, makeBlock(id, 0)); set(x, y + 2, z, makeBlock(id, DOUBLE_UPPER)); };
+      if (above === B.TALL_GRASS) {
+        const p = b === 'meadow' || b === 'jungle' || b === 'tower_karst' ? 0.2 : b === 'savanna' ? 0.16 : b === 'plains' ? 0.12 : b === 'forest' || b === 'birch_forest' || b === 'dappled_forest' ? 0.08 : 0.05;
+        if (u < p) pair(FB.TALL_GRASS);
+        continue;
+      }
+      if (above === B.FERN) {
+        const p = b === 'taiga' || b === 'old_growth_taiga' || b === 'pillar_forest' || b === 'jungle' ? 0.25 : 0.1;
+        if (u < p) pair(FB.LARGE_FERN);
+        continue;
+      }
+      if (above !== 0 || (ground !== B.GRASS && ground !== B.SNOWY_GRASS)) continue;
+      if ((b === 'taiga' || b === 'old_growth_taiga' || b === 'snowy_tundra') && u < 0.007) { set(x, y + 1, z, makeBlock(FB.SWEET_BERRY_BUSH, 2 + (Math.floor(u * 1e6) & 1))); continue; }
+      if (ground !== B.GRASS) continue;
+      if (b === 'plains' && this.nVariety.noise2(wx / 48 + 91, wz / 48 - 37) > 0.42 && u < 0.09) { pair(FB.SUNFLOWER); continue; }
+      const flowery = b === 'forest' || b === 'birch_forest' || b === 'dappled_forest' || b === 'meadow' || b === 'cherry_grove' || b === 'plains' || b === 'dark_forest';
+      if (flowery && cluster && Math.hypot(x - ccx, z - ccz) < 3.2 && u < 0.4) { pair(b === 'cherry_grove' ? FB.PEONY : clusterKind); continue; }
+      if (flowery && u < 0.0025) pair(clusterKind);
+    }
+  }
+
   private newVegetation(b: BiomeId, ground: number, x: number, y: number, z: number, r: number, rng: Rng, set: (x: number, y: number, z: number, v: number) => void): boolean {
     const grassy = ground === B.GRASS || (bid(ground)) === B.DIRT;
     switch (b) {
@@ -2032,6 +2467,18 @@ export class WorldGenerator {
           set(x, y + 1, z, kinds[Math.min(8, Math.floor((patch * 0.5 + 0.5) * 9 + rng.next() * 1.5))]);
         }
         return true;
+      case 'tower_karst':
+        if (!grassy) return true;
+        if (r < 0.3) set(x, y + 1, z, rng.chance(0.4) ? B.FERN : B.TALL_GRASS);
+        else if (r < 0.33) set(x, y + 1, z, makeBlock(CB.MOSS_CARPET));
+        else if (r < 0.336) set(x, y + 1, z, makeBlock(rng.chance(0.5) ? CB.AZALEA : CB.FLOWERING_AZALEA));
+        return true;
+      case 'pillar_forest':
+        if (!grassy) return true;
+        if (r < 0.24) set(x, y + 1, z, rng.chance(0.6) ? B.FERN : B.TALL_GRASS);
+        else if (r < 0.32) set(x, y + 1, z, makeBlock(CB.MOSS_CARPET));
+        else if (r < 0.325) set(x, y + 1, z, B.LILY_OF_THE_VALLEY);
+        return true;
       case 'dark_forest':
         if (!grassy) return true;
         if (r < 0.1) set(x, y + 1, z, B.TALL_GRASS);
@@ -2043,6 +2490,17 @@ export class WorldGenerator {
         if (r < 0.22) set(x, y + 1, z, B.TALL_GRASS);
         else if (r < 0.26) set(x, y + 1, z, rng.chance(0.6) ? B.PINK_TULIP : B.ALLIUM);
         return true;
+      case 'pale_garden': {
+        if (!grassy) return true;
+        const patch = this.nVariety.noise2((x + this.bcx * S) / 7 - 53, (z + this.bcz * S) / 7 + 29) * 0.5 + 0.5;
+        if (patch > 0.42) {
+          set(x, y, z, makeBlock(VB.PALE_MOSS_BLOCK));
+          if (r < 0.35) set(x, y + 1, z, makeBlock(VB.PALE_MOSS_CARPET));
+          else if (r < 0.39) set(x, y + 1, z, makeBlock(VB.CLOSED_EYEBLOSSOM));
+        } else if (r < 0.18) set(x, y + 1, z, B.TALL_GRASS);
+        else if (r < 0.2) set(x, y + 1, z, makeBlock(VB.CLOSED_EYEBLOSSOM));
+        return true;
+      }
       case 'dappled_forest': {
         if (!grassy) return true;
         const patch = this.nVariety.noise2((x + this.bcx * S) / 9 + 37, (z + this.bcz * S) / 9 - 11) * 0.5 + 0.5;
@@ -2177,6 +2635,8 @@ export class WorldGenerator {
     this.lv = lv ?? GEN_LEVEL;
     try { return this.columnV1(x, z).biome.index; } finally { this.lv = old; }
   }
+
+  private paleAt(x: number, z: number): boolean { return this.nVariety.fbm2(x / (260 * this.ck) + 413, z / (260 * this.ck) - 177, 2) > 0.1; }
 
   biomeAt(x: number, z: number, lv?: number): Biome {
     return BIOMES[this.biomeIndex(Math.floor(x), Math.floor(z), lv)];

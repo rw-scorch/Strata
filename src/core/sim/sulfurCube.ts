@@ -1,6 +1,6 @@
 import { B, BLOCKS } from '../blocks';
 
-export interface Archetype { k: string; name: string; bounce: number; friction: number; drag: number; kb: number; floats: boolean; hot?: boolean; boom?: boolean; }
+export interface Archetype { k: string; name: string; bounce: number; friction: number; drag: number; kb: number; floats: boolean; hot?: boolean; boom?: boolean; cold?: boolean; }
 
 const A = (k: string, name: string, bounce: number, friction: number, drag: number, kb: number, floats: boolean, extra: Partial<Archetype> = {}): Archetype => ({ k, name, bounce, friction, drag, kb, floats, ...extra });
 
@@ -17,6 +17,7 @@ export const ARCHETYPES: Record<string, Archetype> = {
   sticky: A('sticky', 'Sticky', 0, 2, 0.01, 1.4, false),
   explosive: A('explosive', 'Explosive', 0.5, 0.3, 0.3, 1, true, { boom: true }),
   hot: A('hot', 'Hot', 0.5, 0.3, 0.1, 1, true, { hot: true }),
+  cold: A('cold', 'Cold', 0.1, 0.05, 0.01, 1.6, false, { cold: true }),
 };
 
 const cache = new Map<number, Archetype | null>();
@@ -35,7 +36,9 @@ function classify(id: number): Archetype | null {
   if (id === B.TNT) return ARCHETYPES.explosive;
   if (id === B.MAGMA_BLOCK) return ARCHETYPES.hot;
   if (k === 'honey_block' || k === 'honeycomb_block') return ARCHETYPES.sticky;
-  if (/^(ice|packed_ice|blue_ice|snow_block)$/.test(k)) return ARCHETYPES.fast_sliding;
+  if (k === 'blue_ice') return ARCHETYPES.cold;
+  if (/^(ice|packed_ice|snow_block|packed_ice_bricks|chiseled_packed_ice|snow_bricks)$/.test(k)) return ARCHETYPES.fast_sliding;
+  if (/^(calcite|polished_calcite|polished_calcite_bricks)$/.test(k)) return ARCHETYPES.slow_bouncy;
   const b = d;
   if (!b.solid || !b.opaque || (b.render && b.render !== 'cube') || b.interactive || b.fluid || /chest|barrel|furnace|shulker|spawner|command|beacon|bed/.test(k)) return null;
   if (/^soul_(sand|soil)$/.test(k)) return ARCHETYPES.high_resistance;

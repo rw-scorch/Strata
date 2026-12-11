@@ -1,10 +1,12 @@
+import type { MapData, MapMark } from '../core/maps';
+export interface ClientMap { data: MapData; marks: MapMark[]; ver: number }
 import type { EarthSpec } from '../core/earth/projection';
 import type { Era } from '../core/worldgen/era';
 import type { CrucibleView } from '../core/sim/crucible';
 import type { Blueprint } from '../core/blueprint';
 import type { BlockArray } from '../core/chunk';
 import type { RuleSet } from '../core/sim/WorldSim';
-export interface TradeInfo { id: string; prof: number; xp: number; uses: number[]; seed?: number; }
+export interface TradeInfo { id: string; prof: number; xp: number; uses: number[]; seed?: number; vt?: number; cut?: number; }
 import type { GameMode, Difficulty } from '../core/constants';
 import type { PlayerInv, InvOp, ItemStack } from '../core/inventory';
 import type { Weather, Appearance, SimPlayer, BlockEntity, WorldSim, ScreenType } from '../core/sim/WorldSim';
@@ -19,7 +21,7 @@ export interface Vitals { health: number; food: number; sat: number; air: number
 
 export interface SessionEvents {
   block(x: number, y: number, z: number, v: number, old: number): void;
-  entity(id: string, kind: 'mob' | 'item' | 'arrow' | 'tnt' | 'cart' | 'fireball' | 'frame' | 'boat', type: number, x: number, y: number, z: number, yaw: number, flags: number, extra: number): void;
+  entity(id: string, kind: 'mob' | 'item' | 'arrow' | 'tnt' | 'cart' | 'fireball' | 'frame' | 'boat' | 'cushion' | 'stand' | 'painting', type: number, x: number, y: number, z: number, yaw: number, flags: number, extra: number): void;
   entityRemove(id: string, death: boolean, pickupBy?: string): void;
   sound(name: string, x: number, y: number, z: number, vol?: number, pitch?: number): void;
   fx(kind: string, x: number, y: number, z: number, data?: number): void;
@@ -46,9 +48,10 @@ export interface SessionEvents {
   lightning(x: number, y: number, z: number): void;
   pistonMove?(list: number[]): void;
   ride?(id: number, seat?: number): void;
-  knock?(x: number, y: number, z: number, set?: boolean): void;
+  knock?(x: number, y: number, z: number, set?: boolean, spin?: number): void;
   effect?(k: string, ticks: number): void;
   dark?(ticks: number): void;
+  sleep?(on: boolean, x: number, y: number, z: number, f: number): void;
   travel?(phase: 'start' | 'end', nether: boolean, end?: boolean): void;
   equipment?(id: string, eq: number[]): void;
   enchantOffers?(o: { cost: number; clue: string | null; clueLvl: number }[]): void;
@@ -86,6 +89,7 @@ export interface SessionInfo {
 }
 
 export interface GameSession {
+  gameTick?(): number;
   readonly info: SessionInfo;
   readonly sim: WorldSim;
   readonly me: SimPlayer;
@@ -95,12 +99,13 @@ export interface GameSession {
   digStart(x: number, y: number, z: number): void;
   digAbort(): void;
   digDone(x: number, y: number, z: number): void;
-  use(x: number, y: number, z: number, nx: number, ny: number, nz: number, forcePlace?: boolean, hy?: number): void;
+  use(x: number, y: number, z: number, nx: number, ny: number, nz: number, forcePlace?: boolean, hy?: number, hx?: number, hz?: number): void;
   eat(): void;
   attack(entityId: string): void;
   useEntity(entityId: string): void;
   enchant?(slot: number): void;
   anvil?(name: string | null): void;
+  getMap?(id: number): ClientMap | null;
   editSign?(x: number, y: number, z: number, lines: string[]): void;
   shoot(power: number, yaw: number, pitch: number): void;
   swing?(): void;
@@ -119,6 +124,8 @@ export interface GameSession {
   save?(manual: boolean): Promise<void>;
   close(): void;
   stats(): { rtt: number; inRate: number; outRate: number; state: string };
+  snapTime?: number | null;
+  netJitter?: number;
   setDataPacks?(d: DataRecipes[]): void;
   placeBlueprint?(bp: Blueprint, x: number, y: number, z: number, replace?: boolean): void;
   sharedPositions?(): { id: string; name: string; x: number; y: number; z: number }[];

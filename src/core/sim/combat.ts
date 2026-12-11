@@ -1,12 +1,15 @@
+import { IMPALE_TARGETS } from './trident';
+import type { MobType } from './mobs';
 import type { ItemStack, PlayerInv } from '../inventory';
 import { armorPoints } from '../inventory';
+import { toolInfo } from '../items';
 
-export const SWORD_DMG = [4, 5, 6, 4, 7, 8];
-export const AXE_DMG = [7, 9, 9, 7, 9, 10];
-export const PICK_DMG = [2, 3, 4, 2, 5, 6];
-export const SHOVEL_DMG = [2.5, 3.5, 4.5, 2.5, 5.5, 6.5];
-export const AXE_SPD = [0.8, 0.8, 0.9, 1.0, 1.0, 1.0];
-export const HOE_SPD = [1, 2, 3, 1, 4, 4];
+export const SWORD_DMG = [4, 5, 6, 4, 7, 8, 5];
+export const AXE_DMG = [7, 9, 9, 7, 9, 10, 9];
+export const PICK_DMG = [2, 3, 4, 2, 5, 6, 3];
+export const SHOVEL_DMG = [2.5, 3.5, 4.5, 2.5, 5.5, 6.5, 3.5];
+export const AXE_SPD = [0.8, 0.8, 0.9, 1.0, 1.0, 1.0, 0.8];
+export const HOE_SPD = [1, 2, 3, 1, 4, 4, 2];
 
 export interface AttackStats { damage: number; speed: number; sword: boolean; axe: boolean; spear?: boolean; mace?: boolean; reach?: number; wear: number }
 
@@ -40,8 +43,9 @@ export function attackRange(stats: AttackStats, creative: boolean): number { ret
 
 export function attackStats(stack: ItemStack | null): AttackStats {
   const id = stack?.id ?? 0;
-  if (id >= 300 && id < 330) {
-    const m = Math.floor((id - 300) / 5), t = (id - 300) % 5;
+  const ti = toolInfo(id);
+  if (ti) {
+    const { m, t } = ti;
     switch (t) {
       case 0: return { damage: PICK_DMG[m], speed: 1.2, sword: false, axe: false, wear: 2 };
       case 1: return { damage: AXE_DMG[m], speed: AXE_SPD[m], sword: false, axe: true, wear: 2 };
@@ -50,6 +54,7 @@ export function attackStats(stack: ItemStack | null): AttackStats {
       default: return { damage: 1, speed: HOE_SPD[m], sword: false, axe: false, wear: 2 };
     }
   }
+  if (id === 593) return { damage: 9, speed: 1.1, sword: false, axe: false, wear: 1 };
   if (id === 381) return { damage: 6, speed: 0.6, sword: false, axe: false, mace: true, wear: 1 };
   if (spearSlot(id) >= 0) { const t = SPEAR_STATS[spearSlot(id)]; return { damage: t.dmg, speed: 20 / t.cd, sword: false, axe: false, spear: true, reach: SPEAR_MAX - ENTITY_REACH, wear: 1 }; }
   return { damage: 1, speed: 4, sword: false, axe: false, wear: 0 };
@@ -89,6 +94,8 @@ export function enchantBonus(stack: ItemStack | null, mobType: string | null): n
   if (sh > 0) b += 0.5 * sh + 0.5;
   if (sm > 0 && (mobType === 'hollowed' || mobType === 'rattlebone')) b += 2.5 * sm;
   if (ba > 0 && mobType === 'duskweaver') b += 2.5 * ba;
+  const im = stack.en.impaling ?? 0;
+  if (im > 0 && mobType && IMPALE_TARGETS.has(mobType as MobType)) b += 2.5 * im;
   return b;
 }
 

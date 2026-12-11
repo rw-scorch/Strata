@@ -100,6 +100,7 @@ export interface Settings {
   cloudShadows: boolean;
   wetSurfaces: boolean;
   foliageLighting: boolean;
+  coloredLighting?: boolean;
   glowingOres: boolean;
   fpsLimit: number;
   textureQuality: 'low' | 'high';
@@ -110,26 +111,26 @@ const KEY = 'strata.settings.v1';
 const LOW_FX: Partial<Settings> = {
   shadowQuality: 'off', shadowDistance: 48, waterQuality: 'low', reflections: 'off', godRays: false, bloom: 0,
   ambientOcclusion: 'standard', motionBlur: 0, antiAliasing: 'off', depthOfField: false, autoExposure: false, lensFlare: false,
-  cloudShadows: false, wetSurfaces: false, foliageLighting: false, glowingOres: false, vignette: false, textureQuality: 'high',
+  cloudShadows: false, wetSurfaces: false, foliageLighting: false, glowingOres: false, vignette: false, textureQuality: 'high', coloredLighting: false,
 };
 
 export const PRESETS: Record<Exclude<GraphicsPreset, 'custom'>, Partial<Settings>> = {
   low: { ...LOW_FX, renderDistance: 4, lodDistance: 16, lodQuality: 'low', resolutionScale: 0.75, shadows: false, particles: 'low', smoothLighting: true, clouds: false, adaptiveResolution: true },
   medium: {
     ...LOW_FX, renderDistance: 6, lodDistance: 32, lodQuality: 'medium', resolutionScale: 1, shadows: false, particles: 'high', smoothLighting: true, clouds: true, adaptiveResolution: true,
-    bloom: 0.45, antiAliasing: 'fxaa', cloudShadows: true, wetSurfaces: true, foliageLighting: true, glowingOres: true, vignette: true,
+    bloom: 0.45, antiAliasing: 'fxaa', cloudShadows: true, wetSurfaces: true, foliageLighting: true, glowingOres: true, vignette: true, coloredLighting: true,
   },
   high: {
     renderDistance: 8, lodDistance: 64, lodQuality: 'medium', resolutionScale: 1, shadows: true, particles: 'high', smoothLighting: true, clouds: true, adaptiveResolution: true,
     shadowQuality: 'high', shadowDistance: 64, waterQuality: 'high', reflections: 'low', godRays: true, bloom: 0.55,
     ambientOcclusion: 'standard', motionBlur: 0, antiAliasing: 'msaa', depthOfField: false, autoExposure: true, lensFlare: true,
-    cloudShadows: true, wetSurfaces: true, foliageLighting: true, glowingOres: true, vignette: true, textureQuality: 'high',
+    cloudShadows: true, wetSurfaces: true, foliageLighting: true, glowingOres: true, vignette: true, textureQuality: 'high', coloredLighting: true,
   },
   ultra: {
     renderDistance: 10, lodDistance: 128, lodQuality: 'high', resolutionScale: 1, shadows: true, particles: 'high', smoothLighting: true, clouds: true, adaptiveResolution: true,
     shadowQuality: 'ultra', shadowDistance: 96, waterQuality: 'ultra', reflections: 'high', godRays: true, bloom: 0.6,
     ambientOcclusion: 'enhanced', motionBlur: 0, antiAliasing: 'msaa', depthOfField: false, autoExposure: true, lensFlare: true,
-    cloudShadows: true, wetSurfaces: true, foliageLighting: true, glowingOres: true, vignette: true, textureQuality: 'high',
+    cloudShadows: true, wetSurfaces: true, foliageLighting: true, glowingOres: true, vignette: true, textureQuality: 'high', coloredLighting: true,
   },
 };
 
@@ -144,11 +145,32 @@ export function isTouchDevice(): boolean {
   return ipad || matchMedia('(pointer: coarse)').matches;
 }
 
-function defaults(): Settings {
+function gpuName(): string {
+  try {
+    const c = document.createElement('canvas');
+    const gl = (c.getContext('webgl2') ?? c.getContext('webgl')) as WebGLRenderingContext | null;
+    if (!gl) return '';
+    const ext = gl.getExtension('WEBGL_debug_renderer_info');
+    const name = String(ext ? gl.getParameter(ext.UNMASKED_RENDERER_WEBGL) : gl.getParameter(gl.RENDERER));
+    gl.getExtension('WEBGL_lose_context')?.loseContext();
+    return name;
+  } catch { return ''; }
+}
+
+export function deviceTier(gpu: string, threads: number, memory: number | undefined, agent: string, ipad: boolean): 'low' | 'mid' | 'full' {
+  if (ipad) return 'full';
+  if (threads <= 4 || /iPhone|Android|CrOS/i.test(agent) || (memory !== undefined && memory <= 4)) return 'low';
+  if (/SwiftShader|llvmpipe|Software|Basic Render|Mali-(4|T|G3|G5|G71|G72)|PowerVR|VideoCore|Vivante|Tegra|Adreno \(TM\) [2-5]\d\d|Celeron|Pentium|Atom/i.test(gpu)) return 'low';
+  if (/Intel/i.test(gpu) && (/HD Graphics/i.test(gpu) && !/UHD/i.test(gpu) || /UHD Graphics(?! [67][2-9]\d)/i.test(gpu))) return 'low';
+  if (/Intel|Radeon\(TM\) (Graphics|Vega|R\d)|AMD Radeon Graphics|Mali|Adreno/i.test(gpu)) return 'mid';
+  return 'full';
+}
+
+function defaults(probe = true): Settings {
   const touch = isTouchDevice();
   const ipad = /iPad/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
-  const lowEnd = !ipad && ((navigator.hardwareConcurrency ?? 4) <= 4 || /iPhone|Android/i.test(navigator.userAgent));
-  const preset: GraphicsPreset = lowEnd ? 'low' : touch ? 'medium' : 'high';
+  const tier = deviceTier(probe ? gpuName() : '', navigator.hardwareConcurrency ?? 4, (navigator as { deviceMemory?: number }).deviceMemory, navigator.userAgent, ipad);
+  const preset: GraphicsPreset = tier === 'low' ? 'low' : touch || tier === 'mid' ? 'medium' : 'high';
   return {
     packNames: true,
     preset, renderDistance: 6, lodDistance: 32, lodQuality: 'medium', caveCulling: true, idleFps: true, voiceEnabled: false, foodStats: true, sidebar: true, lookInfo: true, dynamicLights: true, fallingLeaves: true, connectedGlass: true, bushyLeaves: false, fog: true, betterGrass: 'off', cloudStyle: 'realistic', soundPhysics: true, mouseTweaks: true, voiceMode: 'ptt', voiceVolume: 1, micGain: 1, voiceThreshold: 0.03, resolutionScale: 1, adaptiveResolution: true, shadows: false, particles: 'high', smoothLighting: true, clouds: true,
@@ -167,9 +189,10 @@ const listeners = new Set<(s: Settings) => void>();
 
 export function getSettings(): Settings {
   if (current) return current;
-  const d = defaults();
+  let raw: string | null = null;
+  try { raw = localStorage.getItem(KEY); } catch { /* storage blocked */ }
+  const d = defaults(!raw);
   try {
-    const raw = localStorage.getItem(KEY);
     if (raw) {
       const saved = JSON.parse(raw) as Partial<Settings> & { _v?: number };
       current = { ...d, ...saved };

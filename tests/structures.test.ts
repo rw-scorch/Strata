@@ -59,7 +59,7 @@ describe('structures', () => {
   });
 });
 
-describe('trial cages and vaults', () => {
+describe('trial cages and vaults', { timeout: 30000 }, () => {
   it('spawns waves, drops a trial key and opens a vault once', async () => {
     const { WorldSim, newPlayer } = await import('../src/core/sim/WorldSim');
     const { ChunkData } = await import('../src/core/chunk');

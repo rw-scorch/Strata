@@ -81,7 +81,8 @@ export type C2S =
   | { t: 'mv'; p: number[] }
   | { t: 'chunks'; want: number[][] }
   | { t: 'dig'; a: 'start' | 'abort' | 'done'; x: number; y: number; z: number }
-  | { t: 'use'; x: number; y: number; z: number; nx: number; ny: number; nz: number; f?: number; h?: number }
+  | { t: 'mapq'; id: number }
+  | { t: 'use'; x: number; y: number; z: number; nx: number; ny: number; nz: number; f?: number; h?: number; hx?: number; hz?: number }
   | { t: 'eat' }
   | { t: 'bow'; p: number; y: number; x: number }
   | { t: 'sw' }
@@ -117,19 +118,19 @@ export type S2C =
   | { t: 'eco'; k: 'view'; view: EcoView }
   | { t: 'eco'; k: 'shards'; n: number; exempt?: boolean }
   | { t: 'rtc'; from: string; d: unknown }
-  | { t: 'welcome'; you: YouState; room: RoomMeta; players: PublicPlayer[]; time: number; cycle: boolean; weather: string; wd?: number; worldSpawn: { x: number; y: number; z: number }; rules?: RuleSet; recipes?: DataRecipes[] }
+  | { t: 'welcome'; you: YouState; room: RoomMeta; players: PublicPlayer[]; time: number; cycle: boolean; gt?: number; weather: string; wd?: number; worldSpawn: { x: number; y: number; z: number }; rules?: RuleSet; recipes?: DataRecipes[] }
   | { t: 'err'; code: 'invalid' | 'full' | 'version' | 'auth' | 'kicked' | 'banned' | 'unavailable' | 'duplicate' | 'unpaid'; msg: string }
   | { t: 'chunk'; cx: number; cz: number; d: string | null; o?: number[]; lv?: number; om?: number[] }
   | { t: 'ores'; cx: number; cz: number; o: number[] }
   | { t: 'blk'; u: number[][] }
-  | { t: 'pl'; u: (string | number | number[])[][] }
+  | { t: 'pl'; u: (string | number | number[])[][]; ts?: number }
   | { t: 'pj'; p: PublicPlayer }
   | { t: 'pq'; id: string; name: string }
-  | { t: 'ent'; a: number[][]; u: number[][]; r: number[] }
+  | { t: 'ent'; a: number[][]; u: number[][]; r: number[]; ts?: number }
   | { t: 'vit'; h: number; f: number; s: number; a: number; xp: number; dead: boolean; mode: GameMode; fire?: boolean; ab?: number }
   | { t: 'inv'; inv: PlayerInv; q?: number }
   | { t: 'ack'; s: number; ok: boolean; h: number }
-  | { t: 'cont'; k: string; type: 'chest' | 'furnace'; items: (ItemStack | null)[]; burn?: number; burnMax?: number; cook?: number; q?: number }
+  | { t: 'cont'; k: string; type: 'chest' | 'furnace'; items: (ItemStack | null)[]; burn?: number; burnMax?: number; cook?: number; q?: number; dis?: number }
   | { t: 'scr'; type: ScreenType | null; x: number; y: number; z: number; title?: string }
   | { t: 'snd'; s: string; x: number; y: number; z: number; v?: number; p?: number }
   | { t: 'fx'; k: string; x: number; y: number; z: number; d?: number }
@@ -137,16 +138,19 @@ export type S2C =
   | { t: 'phurt'; id: string }
   | { t: 'pmove'; l: number[] }
   | { t: 'ride'; id: number; s?: number }
-  | { t: 'knock'; x: number; y: number; z: number; s?: number }
+  | { t: 'knock'; x: number; y: number; z: number; s?: number; sp?: number }
   | { t: 'dark'; d: number }
+  | { t: 'slp'; o: number; x: number; y: number; z: number; f: number }
   | { t: 'trv'; s: 0 | 1; n: 0 | 1 | 2 }
   | { t: 'eo'; o: { cost: number; clue: string | null; clueLvl: number }[] }
   | { t: 'boom'; x: number; y: number; z: number; r: number }
   | { t: 'death'; msg: string }
   | { t: 'respawn'; x: number; y: number; z: number }
   | { t: 'tp'; x: number; y: number; z: number; yaw?: number }
+  | { t: 'warm'; cx: number; cz: number }
+  | { t: 'chunkReset'; cx: number; cz: number }
   | { t: 'chat'; from: { id: string; name: string; sup?: string; cos?: Equipped; staff?: string } | null; text: string; kind: 'chat' | 'system' | 'death' | 'join' | 'leave' | 'info' | 'error'; ts: number }
-  | { t: 'time'; time: number; cycle: boolean }
+  | { t: 'time'; time: number; cycle: boolean; gt?: number }
   | { t: 'wx'; w: string; d?: number }
   | { t: 'bolt'; x: number; y: number; z: number }
   | { t: 'room'; room: RoomMeta; players: PublicPlayer[] }
@@ -161,12 +165,14 @@ export type S2C =
   | { t: 'title'; text: string; sub: string }
   | { t: 'cru'; s: CrucibleView | null }
   | { t: 'mn'; id: number; n: string }
-  | { t: 'trade'; id: number; prof: number; xp: number; uses: number[]; seed?: number }
+  | { t: 'trade'; id: number; prof: number; xp: number; uses: number[]; seed?: number; vt?: number; cut?: number }
   | { t: 'lid'; x: number; y: number; z: number; n: number }
   | { t: 'signs'; l: [number, number, number, SignData | null][] }
+  | { t: 'decor'; l: [number, number, number, { bp?: number[]; sh?: number[]; sf?: number[] } | null][] }
+  | { t: 'map'; id: number; x?: number; z?: number; s?: number; d?: string; l?: boolean; c?: string; p?: [number, number, number, number, string]; m?: ([string, number, number, number] | [string, number, number, number, string])[] }
   | { t: 'signEdit'; x: number; y: number; z: number; b: boolean };
 
-export const ENT_KIND = { mob: 0, item: 1, arrow: 2, tnt: 3, cart: 4, fireball: 5, frame: 6, boat: 7 } as const;
+export const ENT_KIND = { mob: 0, item: 1, arrow: 2, tnt: 3, cart: 4, fireball: 5, frame: 6, boat: 7, cushion: 8, stand: 9, painting: 10 } as const;
 
 export function q2(n: number): number { return Math.round(n * 100) / 100; }
 
@@ -194,3 +200,6 @@ export function cleanAppearance(raw: unknown): Appearance {
   const pick = (v: unknown, n: number) => (isInt(v, 0, n - 1) ? v : 0);
   return { skin: pick(o.skin, 8), hair: pick(o.hair, 8), shirt: pick(o.shirt, 12), pants: pick(o.pants, 12) };
 }
+
+export const EFFECT_MAX_TICKS = 200000;
+export function effectTicks(d: unknown): number { return Math.max(0, Math.min(EFFECT_MAX_TICKS, Number(d) || 0)); }

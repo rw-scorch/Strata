@@ -1,4 +1,4 @@
-import { B, makeBlock, isSolid, getBlock, blockId, blockMeta, isWaterPlant, bid } from '../blocks';
+import { B, makeBlock, isSolid, getBlock, blockId, blockMeta, isWaterPlant, bid, X, XV, FLOWER_POT } from '../blocks';
 
 export const FALLING = 8;
 
@@ -15,7 +15,7 @@ function canFlowInto(v: number, fluid: number): boolean {
   const id = blockId(v);
   if (id === 0) return true;
   if (id === fluid) return false;
-  if (id === B.WATER || id === B.LAVA) return true;
+  if (id === B.WATER || id === B.LAVA || id === FLOWER_POT) return true;
   const d = getBlock(v);
   if (d.solid) return false;
   return d.render === 'fire' || d.render === 'cross' || d.render === 'crop' || d.render === 'torch' || d.render === 'redstone' || id === B.LILY_PAD && fluid === B.LAVA;
@@ -154,9 +154,15 @@ function spreadDirs(w: FluidWorld, x: number, y: number, z: number, id: number):
 
 function interact(w: FluidWorld, x: number, y: number, z: number, v: number): boolean {
   if (blockId(v) !== B.LAVA) return false;
+  const soul = w.get(x, y - 1, z) === X(XV.SOUL_SOIL);
   for (const [dx, dy, dz] of [[1, 0, 0], [-1, 0, 0], [0, 0, 1], [0, 0, -1], [0, 1, 0]]) {
-    if (blockId(w.get(x + dx, y + dy, z + dz)) === B.WATER) {
+    const n = w.get(x + dx, y + dy, z + dz);
+    if (blockId(n) === B.WATER) {
       w.set(x, y, z, blockMeta(v) === 0 ? B.OBSIDIAN : B.COBBLESTONE);
+      return true;
+    }
+    if (soul && n === X(XV.BLUE_ICE)) {
+      w.set(x, y, z, X(XV.BASALT));
       return true;
     }
   }

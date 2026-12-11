@@ -1,7 +1,9 @@
 import { DRAGON_HEAD_PARTS, headBox, headLocalFace, headTileKey } from '../core/dragonHead';
 import type { BlockArray } from '../core/chunk';
 import { WORLD_HEIGHT } from '../core/constants';
-import { BLOCKS, B, OPAQUE, LIGHT_FILTER, LIGHT_EMIT, DOOR_OPEN, DOOR_UPPER, doorFacing, edgeBox, FACING_DIRS, isWaterPlant, SHAPE_MATS, shapeBoxes, customBoxes, fenceBoxes, shapeMatIndex, connMask, connVisual, wallPost, gateVisual, isWall, isStainedPane, STAINED_PANE_BASE, COLORS, CROPS, tix, trapdoorBox, TD_SPECIES_MIN, bid, isBaseId, ID_LIMIT, CB, DL_TILT_SHIFT, SMALL_UPPER, DRIP_DOWN, DRIP_THICK, SENSOR_ACTIVE, FRAME_EYE, CHORUS_DEAD, emitOf, CAMPFIRE_LIT, LANTERN_HANGING, isLogLike, makeBlock, PB, SHELF_GROWN } from '../core/blocks';
+import { EB, orientBox, VB, skullBox, GHAST_BOX, ghastHydration, heartState, SKULL_WALL, OB, isStem, isAttachedStem, isFlowerbed, COCOA_AGE, isCoralFan, FAN_WALL, isBulbId, BULB_UNLIT, BULB_POWERED, COPPER_INFO, isCopperChest, copperChestStage } from '../core/blocks';
+import { IB, TB, BLOCKS, B, OPAQUE, LIGHT_FILTER, LIGHT_EMIT, DOOR_OPEN, DOOR_UPPER, doorFacing, edgeBox, FACING_DIRS, isWaterPlant, SHAPE_MATS, shapeBoxes, customBoxes, fenceBoxes, shapeMatIndex, connMask, connVisual, wallPost, gateVisual, isWall, isStainedPane, STAINED_PANE_BASE, COLORS, CROPS, tix, trapdoorBox, isTrapdoor, bid, isBaseId, ID_LIMIT, CB, DL_TILT_SHIFT, SMALL_UPPER, DRIP_DOWN, DRIP_THICK, SENSOR_ACTIVE, FRAME_EYE, CHORUS_DEAD, emitOf, CAMPFIRE_LIT, LANTERN_HANGING, isLogLike, makeBlock, PB, SHELF_GROWN, FB, isBed, bedColor, woolId, BED_HEAD, isDoublePlant, DOUBLE_TEX, DOUBLE_UPPER, FLOWER_POT, isShelf, SHELF_POWERED, SHELF_CHAIN_SHIFT, WB } from '../core/blocks';
+import { pottedPlant } from '../core/pot';
 import { wireShape } from '../core/sim/redstone';
 import { fluidHeight } from '../core/sim/fluids';
 import { bake, MODELS, facingRot, type BakedFace, type ModelElement, type Dir } from './blockModel';
@@ -10,6 +12,7 @@ const DIR_INDEX: Record<Dir, number> = { east: 0, west: 1, up: 2, down: 3, south
 import type { WorldGenerator } from '../core/worldgen/WorldGenerator';
 import type { AtlasData } from '../resources/TextureAtlas';
 import { hash2 } from '../core/rng';
+import { loadLightKernel } from './wasm/lightKernel';
 
 const H = WORLD_HEIGHT;
 const R = 48;
@@ -22,10 +25,19 @@ export const SECTIONS = Math.ceil(WORLD_HEIGHT / 16);
 export const POS_SCALE = 64;
 export const Y_BIAS = 256;
 export const F_TINT = 1, F_WAVE = 2, F_FOLIAGE = 4, F_EMIT = 8, F_LEAF = 16, F_GLOW = 32, F_WATER = 64, F_FLOWV = 128;
-export interface MeshResult { opaque: MeshBuffers | null; cutout: MeshBuffers | null; trans: MeshBuffers | null; chests?: Int32Array | null; signs?: Int32Array | null; cages?: Int32Array | null; vis?: Uint16Array; }
+const BUD_AXES: number[][] = [[-1, 0, 0], [1, 0, 0], [0, -1, 0], [0, 1, 0], [0, 0, -1], [0, 0, 1]];
+const BUD_SIDE: number[][][] = [[[0, 1, 0], [0, 0, 1]], [[0, 1, 0], [0, 0, 1]], [[1, 0, 0], [0, 0, 1]], [[1, 0, 0], [0, 0, 1]], [[1, 0, 0], [0, 1, 0]], [[1, 0, 0], [0, 1, 0]]];
+const CANDLE_LAYOUT: number[][][] = [
+  [[7, 0, 7, 9, 6, 9]],
+  [[5, 0, 7, 7, 5, 9], [9, 0, 6, 11, 6, 8]],
+  [[7, 0, 9, 9, 3, 11], [5, 0, 7, 7, 5, 9], [8, 0, 6, 10, 6, 8]],
+  [[6, 0, 8, 8, 3, 10], [9, 0, 8, 11, 5, 10], [5, 0, 5, 7, 5, 7], [8, 0, 5, 10, 6, 7]],
+];
+
+export interface MeshResult { opaque: MeshBuffers | null; cutout: MeshBuffers | null; trans: MeshBuffers | null; chests?: Int32Array | null; signs?: Int32Array | null; cages?: Int32Array | null; vis?: Uint16Array; part?: [number, number]; }
 
 const RENDER: number[] = [];
-const RCODE: Record<string, number> = { none: 0, cube: 1, leaves: 2, glass: 3, translucent: 4, liquid: 5, cross: 6, crop: 7, torch: 8, door: 9, ladder: 10, cactus: 11, chest: 12, redstone: 13, rs6: 13, shape: 14, rail: 15, boxes: 16, portal: 17, fire: 18, bars: 19, fence: 20, cave: 21, wall: 22, gate: 23, sign: 24 };
+const RCODE: Record<string, number> = { none: 0, cube: 1, leaves: 2, glass: 3, translucent: 4, liquid: 5, cross: 6, crop: 7, torch: 8, door: 9, trapdoor: 9, ladder: 10, cactus: 11, chest: 12, redstone: 13, rs6: 13, shape: 14, rail: 15, boxes: 16, portal: 17, fire: 18, bars: 19, fence: 20, cave: 21, wall: 22, gate: 23, sign: 24 };
 const CULLSELF = new Uint8Array(ID_LIMIT);
 for (const b of BLOCKS) if (b && isBaseId(b.id)) { RENDER[b.id] = RCODE[b.render]; CULLSELF[b.id] = b.cullSelf ? 1 : 0; }
 const ORIENT = new Uint8Array(ID_LIMIT);
@@ -33,7 +45,7 @@ for (const b of BLOCKS) if (b && isBaseId(b.id) && b.orientable && b.render === 
 const LOGAX = new Uint8Array(ID_LIMIT);
 for (const b of BLOCKS) if (b && isBaseId(b.id) && isLogLike(makeBlock(b.id))) LOGAX[b.id] = 1;
 const OFFSET_PLANT = new Uint8Array(ID_LIMIT);
-for (const id of [B.TALL_GRASS, B.FERN, B.DANDELION, B.POPPY, B.DEAD_BUSH]) OFFSET_PLANT[id] = 1;
+for (const id of [B.TALL_GRASS, B.FERN, B.DANDELION, B.POPPY, B.DEAD_BUSH, FB.SUNFLOWER, FB.LILAC, FB.ROSE_BUSH, FB.PEONY, FB.TALL_GRASS, FB.LARGE_FERN, FB.SWEET_BERRY_BUSH]) OFFSET_PLANT[id] = 1;
 const EXTRA = new Uint8Array(ID_LIMIT);
 for (const b of BLOCKS) if (b && isBaseId(b.id)) {
   if (b.render === 'leaves') EXTRA[b.id] |= F_LEAF;
@@ -78,39 +90,132 @@ class Builder {
     if (!reverse) { I[this.ni++] = v0; I[this.ni++] = v1; I[this.ni++] = v2; I[this.ni++] = v0; I[this.ni++] = v2; I[this.ni++] = v3; }
     else { I[this.ni++] = v0; I[this.ni++] = v2; I[this.ni++] = v1; I[this.ni++] = v0; I[this.ni++] = v3; I[this.ni++] = v2; }
   }
-  finish(): MeshBuffers | null {
+  finish(s0 = 0, s1 = SECTIONS - 1): MeshBuffers | null {
     if (!this.ni) return null;
     const nq = this.ni / 6;
     const secOf = new Uint8Array(nq);
     const counts = new Uint32Array(SECTIONS + 1);
     const I = this.idx, P = this.pos, lim = 16 * POS_SCALE;
+    const whole = s0 <= 0 && s1 >= SECTIONS - 1;
+    let keep = 0;
     for (let q = 0; q < nq; q++) {
       let my = Infinity;
       for (let k = 0; k < 6; k++) { const y = P[I[q * 6 + k] * 3 + 1]; if (y < my) my = y; }
       const sc = Math.max(0, Math.min(SECTIONS - 1, Math.floor((my + Y_BIAS * POS_SCALE + 1) / lim)));
+      if (sc < s0 || sc > s1) { secOf[q] = 255; continue; }
       secOf[q] = sc;
       counts[sc + 1] += 6;
+      keep += 6;
     }
+    if (!keep) return null;
     for (let i = 1; i <= SECTIONS; i++) counts[i] += counts[i - 1];
     const sec = counts.slice();
-    const out = this.nv <= 65535 ? new Uint16Array(this.ni) : new Uint32Array(this.ni);
     const at = counts.slice();
-    for (let q = 0; q < nq; q++) {
-      const o = at[secOf[q]];
-      for (let k = 0; k < 6; k++) out[o + k] = I[q * 6 + k];
-      at[secOf[q]] += 6;
+    if (whole) {
+      const out = this.nv <= 65535 ? new Uint16Array(this.ni) : new Uint32Array(this.ni);
+      for (let q = 0; q < nq; q++) {
+        const o = at[secOf[q]];
+        for (let k = 0; k < 6; k++) out[o + k] = I[q * 6 + k];
+        at[secOf[q]] += 6;
+      }
+      return {
+        pos: this.pos.slice(0, this.nv * 3), uv: this.uv.slice(0, this.nv * 4), light: this.light.slice(0, this.nv * 4),
+        tint: this.tint.slice(0, this.nv * 4), idx: out, sec,
+      };
     }
-    return {
-      pos: this.pos.slice(0, this.nv * 3), uv: this.uv.slice(0, this.nv * 4), light: this.light.slice(0, this.nv * 4),
-      tint: this.tint.slice(0, this.nv * 4), idx: out, sec,
-    };
+    const order = new Uint32Array(keep);
+    for (let q = 0; q < nq; q++) {
+      const sc = secOf[q];
+      if (sc === 255) continue;
+      const o = at[sc];
+      for (let k = 0; k < 6; k++) order[o + k] = I[q * 6 + k];
+      at[sc] += 6;
+    }
+    return compact({ pos: this.pos, uv: this.uv, light: this.light, tint: this.tint }, order, this.nv, sec);
   }
 }
 
-const region = new Uint32Array(VOL);
-const sky = new Uint8Array(VOL);
-const blk = new Uint8Array(VOL);
-const queue = new Int32Array(VOL);
+type Verts = Pick<MeshBuffers, 'pos' | 'uv' | 'light' | 'tint'>;
+
+function compact(src: Verts, order: Uint32Array | Uint16Array, nvSrc: number, sec: Uint32Array, extra?: { at: number; part: MeshBuffers }): MeshBuffers {
+  const remap = new Int32Array(nvSrc).fill(-1);
+  const from = new Uint32Array(Math.min(nvSrc, order.length));
+  let kept = 0;
+  for (let i = 0; i < order.length; i++) { const v = order[i]; if (remap[v] < 0) { remap[v] = kept; from[kept++] = v; } }
+  const add = extra ? extra.part.pos.length / 3 : 0, addI = extra ? extra.part.idx.length : 0;
+  const nv = kept + add, ni = order.length + addI;
+  const pos = new Int16Array(nv * 3), uv = new Int16Array(nv * 4), light = new Uint8Array(nv * 4), tint = new Uint8Array(nv * 4);
+  const P = src.pos, U = src.uv, L = src.light, T = src.tint;
+  for (let n = 0; n < kept; n++) {
+    const v = from[n], a = v * 3, b = n * 3, c = v * 4, d = n * 4;
+    pos[b] = P[a]; pos[b + 1] = P[a + 1]; pos[b + 2] = P[a + 2];
+    uv[d] = U[c]; uv[d + 1] = U[c + 1]; uv[d + 2] = U[c + 2]; uv[d + 3] = U[c + 3];
+    light[d] = L[c]; light[d + 1] = L[c + 1]; light[d + 2] = L[c + 2]; light[d + 3] = L[c + 3];
+    tint[d] = T[c]; tint[d + 1] = T[c + 1]; tint[d + 2] = T[c + 2]; tint[d + 3] = T[c + 3];
+  }
+  const idx = nv <= 65535 ? new Uint16Array(ni) : new Uint32Array(ni);
+  if (!extra) { for (let i = 0; i < order.length; i++) idx[i] = remap[order[i]]; return { pos, uv, light, tint, idx, sec }; }
+  const b = extra.part;
+  pos.set(b.pos, kept * 3); uv.set(b.uv, kept * 4); light.set(b.light, kept * 4); tint.set(b.tint, kept * 4);
+  for (let i = 0; i < extra.at; i++) idx[i] = remap[order[i]];
+  for (let i = 0; i < addI; i++) idx[extra.at + i] = b.idx[i] + kept;
+  for (let i = extra.at; i < order.length; i++) idx[addI + i] = remap[order[i]];
+  return { pos, uv, light, tint, idx, sec };
+}
+
+function emptyBuffers(): MeshBuffers {
+  return { pos: new Int16Array(0), uv: new Int16Array(0), light: new Uint8Array(0), tint: new Uint8Array(0), idx: new Uint16Array(0), sec: new Uint32Array(SECTIONS + 1) };
+}
+
+export function spliceBuffers(prev: MeshBuffers | null, part: MeshBuffers | null, s0: number, s1: number): MeshBuffers | null {
+  const a = prev ?? emptyBuffers(), b = part ?? emptyBuffers();
+  if (!a.sec || !b.sec) return null;
+  const iA = a.sec[s0], iC = a.sec[s1 + 1], iEnd = a.idx.length, iB = b.idx.length;
+  if (!(iA + iB + iEnd - iC)) return null;
+  const order = new Uint32Array(iA + iEnd - iC);
+  for (let i = 0; i < iA; i++) order[i] = a.idx[i];
+  for (let i = iC; i < iEnd; i++) order[iA + i - iC] = a.idx[i];
+  const sec = new Uint32Array(SECTIONS + 1);
+  for (let s = 0; s <= SECTIONS; s++) sec[s] = s <= s0 ? a.sec[s] : s <= s1 + 1 ? iA + b.sec[s] : a.sec[s] + iB - (iC - iA);
+  return compact(a, order, a.pos.length / 3, sec, { at: iA, part: b });
+}
+
+export function spliceList(prev: Int32Array | null | undefined, part: Int32Array | null | undefined, y0: number, y1: number): Int32Array | null {
+  const out: number[] = [];
+  if (prev) for (let i = 0; i + 3 < prev.length; i += 4) if (prev[i + 1] < y0 || prev[i + 1] > y1) out.push(prev[i], prev[i + 1], prev[i + 2], prev[i + 3]);
+  if (part) for (let i = 0; i < part.length; i++) out.push(part[i]);
+  return out.length ? new Int32Array(out) : null;
+}
+
+export type MeshParts = Pick<MeshResult, 'opaque' | 'cutout' | 'trans' | 'chests' | 'signs' | 'cages' | 'vis'>;
+
+export function spliceMesh(prev: MeshParts, r: MeshResult): MeshResult | null {
+  if (!r.part) return r;
+  const [s0, s1] = r.part;
+  for (const k of ['opaque', 'cutout', 'trans'] as const) {
+    const a = prev[k], b = r[k];
+    if ((a && !a.sec) || (b && !b.sec)) return null;
+  }
+  if (!prev.vis || !r.vis) return null;
+  const y0 = s0 * 16, y1 = s1 * 16 + 15;
+  const vis = prev.vis.slice();
+  for (let s = s0; s <= s1; s++) vis[s] = r.vis[s];
+  return {
+    opaque: spliceBuffers(prev.opaque, r.opaque, s0, s1), cutout: spliceBuffers(prev.cutout, r.cutout, s0, s1), trans: spliceBuffers(prev.trans, r.trans, s0, s1),
+    chests: spliceList(prev.chests, r.chests, y0, y1), signs: spliceList(prev.signs, r.signs, y0, y1), cages: spliceList(prev.cages, r.cages, y0, y1), vis,
+  };
+}
+
+const KERNEL = loadLightKernel(R, H);
+const region = KERNEL ? KERNEL.region : new Uint32Array(VOL);
+const sky = KERNEL ? KERNEL.sky : new Uint8Array(VOL);
+const blk = KERNEL ? KERNEL.blk : new Uint8Array(VOL);
+const queue = KERNEL ? KERNEL.queue : new Int32Array(VOL);
+export const lightKernelActive = !!KERNEL;
+const faces = KERNEL ? KERNEL.faces : new Uint8Array(256 * H);
+const CELL_FLAGS = new Uint8Array(ID_LIMIT);
+const FSTRIDE = [1, 256, 16];
+const cellList = KERNEL ? KERNEL.list : new Int32Array(256 * H);
 const builders = [new Builder(), new Builder(), new Builder()];
 
 const SHADE = [153, 153, 255, 128, 204, 204];
@@ -137,6 +242,22 @@ let regionDirty = H, blkDirty = H;
 function buildRegion(chunks: (BlockArray | null)[]): number {
   let maxY = 0, newTop = 0;
   for (const c of chunks) if (c) newTop = Math.max(newTop, Math.min(H, c.length >> 8));
+  if (KERNEL) {
+    const clearTo = Math.max(newTop, KERNEL.dirty());
+    KERNEL.begin(newTop);
+    for (let slot = 0; slot < 9; slot++) {
+      const c = chunks[slot];
+      const top = c ? Math.min(H, c.length >> 8) : 0;
+      const wide = c instanceof Uint32Array;
+      if (c && top) {
+        const n = top * 256;
+        if (wide) KERNEL.stage32.set(c.length === n ? c : c.subarray(0, n));
+        else KERNEL.stage16.set(c.length === n ? c : c.subarray(0, n));
+      }
+      KERNEL.chunk(slot, top, wide ? 1 : 0, clearTo);
+    }
+    return KERNEL.end();
+  }
   const clearTo = Math.max(newTop, regionDirty);
   for (let cz = 0; cz < 3; cz++) for (let cx = 0; cx < 3; cx++) {
     const c = chunks[cz * 3 + cx];
@@ -180,31 +301,37 @@ function spreadLight(arr: Uint8Array, qt: number): void {
 
 const EMITTER = new Uint8Array(ID_LIMIT);
 for (let id = 0; id < ID_LIMIT; id++) if (LIGHT_EMIT[id] > 0 || id === CB.RESPAWN_ANCHOR) EMITTER[id] = 1;
-const colLo = new Int16Array(RA), colTop = new Int16Array(RA), colHi = new Int16Array(RA);
+const colLo = new Int16Array(RA), colTop = new Int16Array(RA), colHi = new Int16Array(RA), colLevel = new Uint8Array(RA);
+let skyFrom = H;
 let emitters = new Int32Array(4096);
 
 function computeLight(maxY: number): void {
-  const above = ridx(0, maxY + 1, 0);
-  if (above < VOL) sky.fill(15, above);
+  if (KERNEL) { KERNEL.sync(EMITTER, CELL_FLAGS); KERNEL.light(maxY); return; }
+  const from = maxY + 1;
+  if (from < skyFrom) sky.fill(15, from * RA, skyFrom * RA);
+  skyFrom = from;
   const blkTop = Math.min(VOL, ridx(0, Math.min(H, maxY + 17), 0));
   blk.fill(0, 0, Math.max(blkTop, blkDirty));
   blkDirty = blkTop;
   let ne = 0;
-  for (let z = 0; z < R; z++) for (let x = 0; x < R; x++) {
-    let level = 15, top = 0, lo = 0, seenTop = false, seenLo = false;
-    const c = z * R + x;
-    for (let y = maxY, i = (maxY * R + z) * R + x; y >= 0; y--, i -= RA) {
-      const id = bid(region[i]);
+  colLevel.fill(15); colTop.fill(0); colLo.fill(0);
+  for (let y = maxY; y >= 0; y--) {
+    const base = y * RA;
+    for (let c = 0; c < RA; c++) {
+      const i = base + c, v = region[i];
+      let level = colLevel[c];
+      if (v === 0) { sky[i] = level; continue; }
+      const id = bid(v);
       if (level > 0) {
         const f = LIGHT_FILTER[id];
         if (f >= 15) level = 0; else if (f > 0) level = Math.max(0, level - f);
+        colLevel[c] = level;
       }
       sky[i] = level;
-      if (!seenTop && level < 15) { seenTop = true; top = y + 1; }
-      if (!seenLo && level <= 1) { seenLo = true; lo = y + 1; }
+      if (level < 15 && colTop[c] === 0) colTop[c] = y + 1;
+      if (level <= 1 && colLo[c] === 0) colLo[c] = y + 1;
       if (EMITTER[id]) { if (ne === emitters.length) { const g = new Int32Array(ne * 2); g.set(emitters); emitters = g; } emitters[ne++] = i; }
     }
-    colTop[c] = top; colLo[c] = lo;
   }
   let yA = H, yB = -1;
   for (let z = 0; z < R; z++) for (let x = 0; x < R; x++) {
@@ -317,17 +444,62 @@ function tintAt(lx: number, lz: number, code: number): void {
 
 const maskTex = new Int32Array(H * 16), maskLight = new Int32Array(H * 16), maskAo = new Int32Array(H * 16), maskTint = new Int32Array(H * 16);
 
-function cubePass(code: number): number {
-  return code === 1 ? 0 : code === 4 ? 2 : 1;
+for (let id = 0; id < ID_LIMIT; id++) {
+  const code = RENDER[id];
+  CELL_FLAGS[id] = (code === undefined || (code >= 1 && code <= 4) ? 1 : 0) | (CULLSELF[id] ? 2 : 0) | (code === undefined || code >= 5 || code === 2 || id === B.SPAWNER ? 4 : 0);
 }
 
-function faceVisible(id: number, code: number, nv: number, ny: number): boolean {
-  if (ny < 0) return false;
-  if (ny >= H) return true;
+function shows(nv: number, id: number, cull: number): boolean {
   const nid = bid(nv);
   if (OPAQUE[nid]) return false;
-  if (nid === id && CULLSELF[id]) return false;
-  return true;
+  return !(nid === id && cull);
+}
+
+function faceMasks(top: number): void {
+  if (KERNEL) { KERNEL.faceMasks(top); return; }
+  for (let y = 0; y < top; y++) for (let z = 0; z < 16; z++) {
+    const ro = (y * R + z + 16) * R + 16, fo = (y * 16 + z) * 16;
+    for (let x = 0; x < 16; x++) {
+      const i = ro + x, v = region[i];
+      if (v === 0) { faces[fo + x] = 0; continue; }
+      const id = bid(v), fl = CELL_FLAGS[id];
+      let m = fl & 4 ? 64 : 0;
+      if (fl & 1) {
+        const cull = fl & 2;
+        if (shows(region[i + 1], id, cull)) m |= 1;
+        if (shows(region[i - 1], id, cull)) m |= 2;
+        if (y + 1 >= H || shows(region[i + RA], id, cull)) m |= 4;
+        if (y > 0 && shows(region[i - RA], id, cull)) m |= 8;
+        if (shows(region[i + R], id, cull)) m |= 16;
+        if (shows(region[i - R], id, cull)) m |= 32;
+      }
+      faces[fo + x] = m;
+    }
+  }
+}
+
+function faceList(d: number, y0: number, y1: number): number {
+  if (KERNEL) return KERNEL.faceList(d, y0, y1);
+  const axis = d >> 1, ua = axis === 0 ? 2 : 0, va = axis === 1 ? 2 : 1;
+  const sA = axis === 1 ? y0 : 0, sB = axis === 1 ? y1 : 16, vA = va === 1 ? y0 : 0, vB = va === 1 ? y1 : 16;
+  const fA = FSTRIDE[axis], fU = FSTRIDE[ua], fV = FSTRIDE[va], bit = 1 << d;
+  let n = 0;
+  for (let s = sA; s < sB; s++) for (let v = vA; v < vB; v++) {
+    const o = s * fA + v * fV;
+    for (let u = 0; u < 16; u++) if (faces[o + u * fU] & bit) cellList[n++] = (s << 16) | (v * 16 + u);
+  }
+  return n;
+}
+
+function specialList(y0: number, y1: number): number {
+  if (KERNEL) return KERNEL.specialList(y0, y1);
+  let n = 0;
+  for (let i = y0 * 256, end = y1 * 256; i < end; i++) if (faces[i] & 64) cellList[n++] = i;
+  return n;
+}
+
+function cubePass(code: number): number {
+  return code === 1 ? 0 : code === 4 ? 2 : 1;
 }
 
 let curCX = 0, curCZ = 0, curReady = false;
@@ -381,7 +553,7 @@ function markBuried(top: number): void {
   buried[top] = 0;
 }
 
-export function meshChunk(ctx: MesherContext, cx: number, cz: number, chunks: (BlockArray | null)[], smooth: boolean): MeshResult {
+export function meshChunk(ctx: MesherContext, cx: number, cz: number, chunks: (BlockArray | null)[], smooth: boolean, range?: [number, number]): MeshResult {
   curCX = cx; curCZ = cz; curReady = false;
   const maxY = buildRegion(chunks);
   computeLight(maxY);
@@ -393,6 +565,9 @@ export function meshChunk(ctx: MesherContext, cx: number, cz: number, chunks: (B
   const grassMode = ctx.opts?.grass ?? 'fancy';
   const glassOn = ctx.opts?.glass !== false;
   markBuried(top);
+  faceMasks(top);
+  const part = range ? [Math.max(0, range[0]), Math.min(SECTIONS - 1, range[1])] as [number, number] : undefined;
+  const rowA = part ? Math.min(top, Math.max(0, part[0] * 16 - 1)) : 0, rowB = part ? Math.min(top, part[1] * 16 + 17) : top;
   const bushy = !!ctx.opts?.leaves && fringeReady(ctx.atlas);
 
   const STRIDE = [1, RA, R];
@@ -402,24 +577,21 @@ export function meshChunk(ctx: MesherContext, cx: number, cz: number, chunks: (B
     const axis = n[0] ? 0 : n[1] ? 1 : 2;
     const dimU = ua === 1 ? top : 16, dimV = va === 1 ? top : 16;
     const slices = axis === 1 ? top : 16;
-    const sA = STRIDE[axis], sU = STRIDE[ua], sV = STRIDE[va], nOff = n[0] + n[1] * RA + n[2] * R, ndy = n[1];
+    const sA = STRIDE[axis], sU = STRIDE[ua], sV = STRIDE[va], nOff = n[0] + n[1] * RA + n[2] * R;
     const base0 = 16 + 16 * R;
+    const nList = faceList(d, rowA, rowB);
+    let li = 0;
     for (let s = 0; s < slices; s++) {
-      if (axis === 1 && buried[s]) continue;
-      let any = false;
+      if (li >= nList) break;
+      if (cellList[li] >>> 16 !== s) continue;
       maskTex.fill(0, 0, dimU * dimV);
-      for (let v = 0; v < dimV; v++) {
-        if (va === 1 && buried[v]) continue;
-        for (let u = 0, ri = base0 + s * sA + v * sV, mi = v * dimU; u < dimU; u++, ri += sU, mi++) {
-        if (ua === 1 && buried[u]) continue;
+      {
+        for (; li < nList && cellList[li] >>> 16 === s; li++) {
+        const mi = cellList[li] & 0xffff, u = mi & 15, v = mi >> 4, ri = base0 + s * sA + v * sV + u * sU;
         const bv = region[ri];
         const id = bid(bv);
         const code = RENDER[id];
-        if (code < 1 || code > 4) continue;
         const y = axis === 1 ? s : ua === 1 ? u : v;
-        const ny = y + ndy;
-        const nv = ny >= 0 && ny < H ? region[ri + nOff] : 0;
-        if (!faceVisible(id, code, nv, ny)) continue;
         const x = axis === 0 ? s : ua === 0 ? u : v;
         const z = axis === 2 ? s : ua === 2 ? u : v;
         const rx = x + 16, rz = z + 16;
@@ -434,6 +606,7 @@ export function meshChunk(ctx: MesherContext, cx: number, cz: number, chunks: (B
           const fd = f === 0 ? 5 : f === 1 ? 0 : f === 2 ? 4 : 1;
           if (fd === d && tiles[id * FS + 6] >= 0) tile = tiles[id * FS + 6];
         }
+        if (id === IB.BRITTLE_ICE || id === IB.FROSTED_ICE) { const a = (bv >>> 8) & 3; if (a) tile = ctx.atlas.special[`${id === IB.BRITTLE_ICE ? 'brittle' : 'frosted'}_ice_${a}`] ?? tile; }
         let ovTile = d !== 2 && d !== 3 ? tiles[ti * FS + 7] : -1;
         const tcode = tintT[ti * 2];
         let tintBase = tcode && (!tintT[ti * 2 + 1] || d === 2) ? 1 : 0;
@@ -472,10 +645,8 @@ export function meshChunk(ctx: MesherContext, cx: number, cz: number, chunks: (B
         maskLight[mi] = lk;
         maskAo[mi] = ak;
         maskTint[mi] = tk;
-        any = true;
         }
       }
-      if (!any) continue;
       for (let v = 0; v < dimV; v++) {
         for (let u = 0; u < dimU;) {
           const mi = v * dimU + u;
@@ -509,19 +680,27 @@ export function meshChunk(ctx: MesherContext, cx: number, cz: number, chunks: (B
   }
 
   const chests: number[] = [], cages: number[] = [], signs: number[] = [];
-  for (let y = 0; y < top; y++) if (!buried[y]) for (let z = 0; z < 16; z++) for (let x = 0; x < 16; x++) {
+  const listA = part ? part[0] * 16 : 0, listB = part ? part[1] * 16 + 15 : H;
+  const nSpecial = specialList(rowA, rowB);
+  for (let q = 0; q < nSpecial; q++) {
+    const ci = cellList[q], y = ci >> 8, z = (ci >> 4) & 15, x = ci & 15;
+    if (buried[y]) continue;
     const rx = x + 16, rz = z + 16;
     const v = region[ridx(rx, y, rz)];
     const id = bid(v);
-    if (id === B.SPAWNER && (v >>> 8) & 0xff) cages.push(x, y, z, ((v >>> 8) & 0xff) - 1);
+    const listed = y >= listA && y <= listB;
+    if (listed && id === B.SPAWNER && (v >>> 8) & 0xff) cages.push(x, y, z, ((v >>> 8) & 0xff) - 1);
+    if (listed && id === VB.BEACON && (v >>> 8) & 8) cages.push(x, y, z, 10000 + ((v >>> 8) & 7));
     const code = RENDER[id];
     if (code === 2 && bushy) { bushyLeaf(ctx, v, x, y, z, rx, rz); continue; }
     if (code < 5) continue;
-    if (code === 12) { chests.push(x, y, z, (v >>> 8) & 3); continue; }
-    if (code === 24) { signs.push(x, y, z, v); continue; }
+    if (code === 12) { if (listed) chests.push(x, y, z, ((v >>> 8) & 3) | (id === 1328 ? 4 : isCopperChest(id) ? (2 + copperChestStage(id)) << 2 : 0)); continue; }
+    if (code === 24) { if (listed) signs.push(x, y, z, v); continue; }
+    if (listed && isShelf(id)) signs.push(x, y, z, v);
     special(ctx, code, id, v, x, y, z, rx, rz, smooth);
   }
-  return { opaque: builders[0].finish(), cutout: builders[1].finish(), trans: builders[2].finish(), chests: chests.length ? new Int32Array(chests) : null, signs: signs.length ? new Int32Array(signs) : null, cages: cages.length ? new Int32Array(cages) : null, vis: visGraph(maxY) };
+  const f0 = part ? part[0] : 0, f1 = part ? part[1] : SECTIONS - 1;
+  return { opaque: builders[0].finish(f0, f1), cutout: builders[1].finish(f0, f1), trans: builders[2].finish(f0, f1), chests: chests.length ? new Int32Array(chests) : null, signs: signs.length ? new Int32Array(signs) : null, cages: cages.length ? new Int32Array(cages) : null, vis: visGraph(maxY, f0, f1), part };
 }
 
 const visSeen = new Uint8Array(4096);
@@ -534,9 +713,9 @@ export function facePair(a: number, b: number): number {
   return [0, 0, 1, 2, 3, 4, 0, 0, 5, 6, 7, 8, 0, 0, 0, 9, 10, 11, 0, 0, 0, 0, 12, 13, 0, 0, 0, 0, 0, 14][a * 6 + b] ?? 0;
 }
 
-function visGraph(maxY: number): Uint16Array {
+function visGraph(maxY: number, s0: number, s1: number): Uint16Array {
   const out = new Uint16Array(SECTIONS);
-  for (let sc = 0; sc < SECTIONS; sc++) {
+  for (let sc = s0; sc <= s1; sc++) {
     const y0 = sc * 16;
     if (y0 > maxY && y0 + 15 < H) { out[sc] = 0x7fff; continue; }
     let open = 0;
@@ -693,6 +872,10 @@ const SHELF_MODEL: ModelEl[][] = [
   [[[1, 8, 6], [15, 11, 16], { n: [7, 3, 14, 4.5], e: [7, 0, 12, 1.5], s: [7, 4.5, 14, 6], w: [7, 1.5, 12, 3], u: [7, 5, 0, 0], d: [7, 5, 0, 10] }],
     [[4, 6, 10], [12, 8, 16], { n: [4, 12, 8, 13], e: [4, 10, 7, 11], s: [4, 13, 8, 14], w: [4, 11, 7, 12], u: [4, 13, 0, 10], d: [4, 13, 0, 16] }]],
 ];
+const COCOA_MODEL: ModelEl[][] = [[6, 7, 11, 10, 12, 15, 4, 11, 5], [5, 5, 9, 11, 12, 15, 6, 9, 7], [4, 3, 7, 12, 12, 15, 7, 7, 9]].map(([x0, y0, z0, x1, y1, z1, t, sx, h]) => {
+  const side = [sx, 4, 15, 4 + h];
+  return [[[x0, y0, z0], [x1, y1, z1], { n: side, e: side, s: side, w: side, u: [0, 0, t, t], d: [0, 0, t, t] }], [[8, 12, 12], [8, 16, 16], { e: [12, 0, 16, 4], w: [16, 0, 12, 4] }]];
+});
 const ROT_CYCLE = [5, 0, 4, 1], FACE_KEY = ['e', 'w', 'u', 'd', 's', 'n'];
 function modelElement(bd: Builder, x: number, y: number, z: number, el: ModelEl, r: number, tile: number, sk: number, bl: number, flags: number): void {
   const [f, t, uv] = el;
@@ -903,19 +1086,25 @@ function special(ctx: MesherContext, code: number, id: number, v: number, x: num
     case 6: case 7: {
       let ox = 0, oz = 0;
       if (OFFSET_PLANT[id]) {
-        const hh = hash2(x + 7919 * 0, z, y * 31 + 17);
+        const hh = hash2(x + 7919 * 0, z, (isDoublePlant(id) && meta & DOUBLE_UPPER ? y - 1 : y) * 31 + 17);
         ox = ((hh & 15) / 15 - 0.5) * 0.35; oz = (((hh >> 4) & 15) / 15 - 0.5) * 0.35;
       }
       const vine = id === B.WEEPING_VINES ? -1 : id === B.TWISTING_VINES ? 1 : 0;
       const vineBody = vine !== 0 && (vine < 0 ? (y > 0 && bid(region[ridx(rx, y - 1, rz)]) === id) : (y + 1 < H && bid(region[ridx(rx, y + 1, rz)]) === id));
-      const tile = vine ? (sp[vineBody ? (vine < 0 ? 'weeping_vines_plant' : 'twisting_vines_plant') : (vine < 0 ? 'weeping_vines' : 'twisting_vines')] ?? tiles[tix(v) * FS + 4]) : code === 7 ? (id === B.NETHER_WART ? sp[`wart${meta & 3}`] : CROPS[id] ? sp[`${CROPS[id].tex}${CROPS[id].stages[meta & 7] ?? 0}`] : sp[`wheat${meta & 7}`]) : tiles[tix(v) * FS + 4];
-      const flags = (id === B.TALL_GRASS || id === B.FERN || code === 7 || isWaterPlant(id) ? 4 : 0) | (tcode ? 1 : 0);
+      const dbl = isDoublePlant(id);
+      const tile = id === VB.PALE_HANGING_MOSS && meta & 1 ? sp.pale_hanging_moss_tip ?? tiles[tix(v) * FS + 4] : dbl ? sp[`${DOUBLE_TEX[id]}_${meta & DOUBLE_UPPER ? 'top' : 'bottom'}`] ?? tiles[tix(v) * FS + 4] : id === FB.SWEET_BERRY_BUSH ? sp[`sweet_berry_bush_stage${meta & 3}`] ?? tiles[tix(v) * FS + 4] : vine ? (sp[vineBody ? (vine < 0 ? 'weeping_vines_plant' : 'twisting_vines_plant') : (vine < 0 ? 'weeping_vines' : 'twisting_vines')] ?? tiles[tix(v) * FS + 4]) : code === 7 ? (id === B.NETHER_WART ? sp[`wart${meta & 3}`] : id === 1358 ? sp[`torchflower_crop_stage${Math.min(1, meta & 7)}`] ?? tiles[tix(v) * FS + 4] : id === 1359 ? sp[`pitcher_crop_bottom_stage_${Math.min(4, (meta & 7) + 1)}`] ?? tiles[tix(v) * FS + 4] : CROPS[id] ? sp[`${CROPS[id].tex}${CROPS[id].stages[meta & 7] ?? 0}`] : sp[`wheat${meta & 7}`]) : tiles[tix(v) * FS + 4];
+      const flags = (id === B.TALL_GRASS || id === B.FERN || id === FB.TALL_GRASS || id === FB.LARGE_FERN || code === 7 || isWaterPlant(id) ? 4 : 0) | (tcode ? 1 : 0);
       if (isWaterPlant(id)) special(ctx, 5, B.WATER, B.WATER, x, y, z, rx, rz, smooth);
       const bx = x + ox, bz = z + oz;
       if (code === 6) {
-        const a = vine ? 0.05 : 0.15, c = 1 - a, top2 = y + (id === B.SUGAR_CANE || vine ? 1 : 0.95);
+        const a = vine ? 0.05 : 0.15, c = 1 - a, top2 = y + (id === B.SUGAR_CANE || vine || (dbl && !(meta & DOUBLE_UPPER)) ? 1 : 0.95);
         quadRaw(cut, [[bx + a, y, bz + a], [bx + c, y, bz + c], [bx + c, top2, bz + c], [bx + a, top2, bz + a]], [[0, 1], [1, 1], [1, 0], [0, 0]], tile, sk, bl, 230, r, g, b, flags, true);
         quadRaw(cut, [[bx + a, y, bz + c], [bx + c, y, bz + a], [bx + c, top2, bz + a], [bx + a, top2, bz + c]], [[0, 1], [1, 1], [1, 0], [0, 0]], tile, sk, bl, 230, r, g, b, flags, true);
+        if (id === FB.SUNFLOWER && meta & DOUBLE_UPPER && sp.sunflower_front !== undefined) {
+          const hx = bx + 0.62, uvq = [[0, 1], [1, 1], [1, 0], [0, 0]];
+          quadRaw(cut, [[hx, y - 0.05, bz + 1], [hx, y - 0.05, bz], [hx + 0.18, y + 0.95, bz], [hx + 0.18, y + 0.95, bz + 1]], uvq, sp.sunflower_front, sk, bl, 255, 255, 255, 255, 0, false);
+          quadRaw(cut, [[hx - 0.01, y - 0.05, bz], [hx - 0.01, y - 0.05, bz + 1], [hx + 0.17, y + 0.95, bz + 1], [hx + 0.17, y + 0.95, bz]], uvq, sp.sunflower_back, sk, bl, 215, 255, 255, 255, 0, false);
+        }
       } else {
         for (const k of [0.25, 0.75]) {
           quadRaw(cut, [[x + k, y - 1 / 16, z], [x + k, y - 1 / 16, z + 1], [x + k, y + 15 / 16, z + 1], [x + k, y + 15 / 16, z]], [[0, 1], [1, 1], [1, 0], [0, 0]], tile, sk, bl, 220, 255, 255, 255, flags, true);
@@ -949,13 +1138,61 @@ function special(ctx: MesherContext, code: number, id: number, v: number, x: num
         }
       } else if (id === CB.SMALL_DRIPLEAF) {
         x2(meta & SMALL_UPPER ? sp.small_dripleaf_side : sp.small_dripleaf_stem_bottom, y, y + 1);
+      } else if (id === IB.ICICLE) {
+        const dn = (meta & DRIP_DOWN) !== 0, t = Math.min(4, meta & 7), tile = sp[`icicle_${DRIP_THICK[t]}`] ?? tiles[tix(v) * FS + 4];
+        const uv = dn ? uvq : [[0, 0], [1, 0], [1, 1], [0, 1]], a = 0.15, c = 1 - a;
+        quadRaw(cut, [[x + a, y, z + a], [x + c, y, z + c], [x + c, y + 1, z + c], [x + a, y + 1, z + a]], uv, tile, sk, bl, 230, 255, 255, 255, 0, true);
+        quadRaw(cut, [[x + a, y, z + c], [x + c, y, z + a], [x + c, y + 1, z + a], [x + a, y + 1, z + c]], uv, tile, sk, bl, 230, 255, 255, 255, 0, true);
+        const ny = dn ? y + 1 : y - 1, nb = ny >= 0 && ny < H ? region[ridx(rx, ny, rz)] : 0;
+        if (nb && bid(nb) !== IB.ICICLE && OPAQUE[bid(nb)]) {
+          const side = sp.icicle_side, topT = sp.icicle_top, e = 0.01, sv = dn ? uvq : [[0, 0], [1, 0], [1, 1], [0, 1]];
+          if (side !== undefined) {
+            quadRaw(cut, [[x, y, z + e], [x + 1, y, z + e], [x + 1, y + 1, z + e], [x, y + 1, z + e]], sv, side, sk, bl, 255, 255, 255, 255, 0, true);
+            quadRaw(cut, [[x + 1, y, z + 1 - e], [x, y, z + 1 - e], [x, y + 1, z + 1 - e], [x + 1, y + 1, z + 1 - e]], sv, side, sk, bl, 255, 255, 255, 255, 0, true);
+            quadRaw(cut, [[x + e, y, z + 1], [x + e, y, z], [x + e, y + 1, z], [x + e, y + 1, z + 1]], sv, side, sk, bl, 255, 255, 255, 255, 0, true);
+            quadRaw(cut, [[x + 1 - e, y, z], [x + 1 - e, y, z + 1], [x + 1 - e, y + 1, z + 1], [x + 1 - e, y + 1, z]], sv, side, sk, bl, 255, 255, 255, 255, 0, true);
+          }
+          if (topT !== undefined) flat(topT, dn ? y + 1 - e : y + e);
+        }
       } else if (id === CB.POINTED_DRIPSTONE || id === 1267) {
         const dn = (meta & DRIP_DOWN) !== 0, t = Math.min(4, meta & 7);
         x2(sp[`${id === 1267 ? 'sulfur_spike' : 'pointed_dripstone'}_${dn ? 'down' : 'up'}_${DRIP_THICK[t]}`], y, y + 1, 0, 0.12);
       } else if (id === CB.SCULK_VEIN) {
         flat(sp.sculk_vein, y + 1 / 64);
-      } else if (id === PB.LEAF_LITTER) {
-        const rot = (meta >> 2) & 3, tl = tiles[tix(v) * FS + 2], yy = y + 0.25 / 16;
+      } else if (isStem(id) || isAttachedStem(id)) {
+        const tl = tiles[tix(v) * FS + 2], y0 = y - 1 / 16;
+        if (isStem(id)) {
+          const age = meta & 7, h = (age + 1) / 8, uvs = [[0, 1], [1, 1], [1, 1 - h], [0, 1 - h]], a = 0.15, c = 0.85;
+          quadRaw(cut, [[x + a, y0, z + a], [x + c, y0, z + c], [x + c, y0 + h, z + c], [x + a, y0 + h, z + a]], uvs, tl, sk, bl, 230, age * 32, 255 - age * 8, age * 4, F_TINT, true);
+          quadRaw(cut, [[x + a, y0, z + c], [x + c, y0, z + a], [x + c, y0 + h, z + a], [x + a, y0 + h, z + c]], uvs, tl, sk, bl, 230, age * 32, 255 - age * 8, age * 4, F_TINT, true);
+        } else {
+          const [dx, dz] = FACING_DIRS[meta & 3], h = 10 / 16, uvs = [[0, 1], [1, 1], [1, 1 - h], [0, 1 - h]];
+          const pa = dx ? [x + (dx > 0 ? 1 : 0), z + 0.5] : [x + 0.5, z + (dz > 0 ? 1 : 0)], pb = dx ? [x + (dx > 0 ? 0 : 1), z + 0.5] : [x + 0.5, z + (dz > 0 ? 0 : 1)];
+          quadRaw(cut, [[pa[0], y0, pa[1]], [pb[0], y0, pb[1]], [pb[0], y0 + h, pb[1]], [pa[0], y0 + h, pa[1]]], uvs, tl, sk, bl, 230, 224, 199, 28, F_TINT, true);
+        }
+      } else if (id === OB.COCOA) {
+        const age = Math.min(2, (meta >> COCOA_AGE) & 3), tl = sp[`cocoa_stage${age}`] ?? tiles[tix(v) * FS];
+        for (const el of COCOA_MODEL[age]) modelElement(cut, x, y, z, el, ((meta & 3) + 2) & 3, tl, sk, bl, 0);
+      } else if (isBulbId(id)) {
+        const lit = !(meta & BULB_UNLIT), key = `${['', 'exposed_', 'weathered_', 'oxidized_'][COPPER_INFO.get(id)?.s ?? 0]}copper_bulb${lit ? '_lit' : ''}${meta & BULB_POWERED ? '_powered' : ''}`;
+        const tl = sp[key] ?? tiles[tix(v) * FS];
+        const nb = [[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1]];
+        boxFaces(cut, x, y, z, x + 1, y + 1, z + 1, () => tl, sk, bl, 255, 255, 255, (d) => { const [dx, dy, dz] = nb[d], yy = y + dy; return yy >= 0 && yy < H && OPAQUE[bid(region[ridx(rx + dx, yy, rz + dz)])] === 1; }, () => null, lit ? F_EMIT : 0);
+      } else if (isCoralFan(id)) {
+        const tl = tiles[tix(v) * FS + 2], m = meta & FAN_WALL, uvs = [[0, 1], [1, 1], [1, 0], [0, 0]];
+        const P = (lx: number, ly: number, lz: number, r: number): number[] => { for (let i = 0; i < r; i++) [lx, lz] = [1 - lz, lx]; return [x + lx, y + ly, z + lz]; };
+        if (!m) {
+          for (let r = 0; r < 4; r++) quadRaw(cut, [P(0, 0, 0.5, r), P(1, 0, 0.5, r), P(1, 0.5, 1, r), P(0, 0.5, 1, r)], uvs, tl, sk, bl, 230, 255, 255, 255, 0, true);
+        } else {
+          const r = [2, 3, 0, 1][(m - 1) & 3];
+          quadRaw(cut, [P(0, 0.25, 1, r), P(1, 0.25, 1, r), P(1, 0.85, 0.35, r), P(0, 0.85, 0.35, r)], uvs, tl, sk, bl, 230, 255, 255, 255, 0, true);
+          quadRaw(cut, [P(0, 0.25, 1, r), P(1, 0.25, 1, r), P(1, 0.45, 0.1, r), P(0, 0.45, 0.1, r)], uvs, tl, sk, bl, 230, 255, 255, 255, 0, true);
+        }
+      } else if (id === OB.FIREFLY_BUSH) {
+        x2(tiles[tix(v) * FS + 2], y, y + 1);
+        if (sp.firefly_bush_emissive !== undefined) x2(sp.firefly_bush_emissive, y, y + 1, F_EMIT);
+      } else if (id === PB.LEAF_LITTER || isFlowerbed(id)) {
+        const rot = (meta >> 2) & 3, tl = tiles[tix(v) * FS + 2], yy = y + (id === PB.LEAF_LITTER ? 0.25 : 2.5) / 16;
         const rp = (px: number, pz: number): number[] => { for (let i = 0; i < rot; i++) [px, pz] = [16 - pz, px]; return [x + px / 16, yy, z + pz / 16]; };
         for (const [u0, v0, u1, v1] of LITTER_RECTS[meta & 3]) {
           quadRaw(cut, [rp(u0, v1), rp(u1, v1), rp(u1, v0), rp(u0, v0)], [[u0 / 16, v1 / 16], [u1 / 16, v1 / 16], [u1 / 16, v0 / 16], [u0 / 16, v0 / 16]], tl, sk, bl, 255, r, g, b, tcode ? F_TINT : 0, true);
@@ -1046,6 +1283,65 @@ function special(ctx: MesherContext, code: number, id: number, v: number, x: num
     case 16: {
       const tl = ctx.atlas.blockTiles;
       const TE = LIGHT_EMIT[id] > 0 ? F_EMIT : 0;
+      if (isBed(id)) {
+        const sp = ctx.atlas.special, f = meta & 3, head = (meta & BED_HEAD) !== 0, c = bedColor(id), part = head ? 'head' : 'foot';
+        const tex = { up: sp[`${c}_bed_${part}_up`], east: sp[`${c}_bed_${part}_east`], west: sp[`${c}_bed_${part}_west`], south: sp[`${c}_bed_foot_south`], north: sp.bed_head_north, down: sp.bed_down };
+        modelMesh(head ? 'bed_head' : 'bed_foot', () => (head ? MODELS.bedHead : MODELS.bedFoot), { x: 0, y: [180, 270, 0, 90][f] }, tex, x, y, z, sk, bl, f, 0);
+        break;
+      }
+      if (id >= TB.SEA_PICKLE && id <= TB.SEA_PICKLE_4) {
+        const n = id - TB.SEA_PICKLE + 1;
+        special(ctx, 5, B.WATER, B.WATER, x, y, z, rx, rz, smooth);
+        modelMesh(`sea_pickle${n}`, () => MODELS.seaPickle(n), { x: 0, y: 0 }, { t: tl[id * FS] }, x, y, z, sk, bl, 0, F_EMIT);
+        break;
+      }
+      if (id === TB.TURTLE_EGG) {
+        const n = (meta & 3) + 1, st = (meta >> 2) & 3, sx = ctx.atlas.special;
+        const tex = st === 0 ? tl[id * FS] : sx[st === 1 ? 'turtle_egg_slightly_cracked' : 'turtle_egg_very_cracked'] ?? tl[id * FS];
+        modelMesh(`turtle_egg${n}`, () => MODELS.turtleEgg(n), { x: 0, y: 0 }, { t: tex }, x, y, z, sk, bl, 0, 0);
+        break;
+      }
+      if (id === B.BREWING_STAND) {
+        const m = meta & 7;
+        modelMesh(`brewing_stand${m}`, () => MODELS.brewingStand(m), { x: 0, y: 0 }, { stand: tl[id * FS], base: tl[id * FS + 2] }, x, y, z, sk, bl, 0, TE);
+        break;
+      }
+      if (id === FLOWER_POT) {
+        const pl = pottedPlant(meta), sx = ctx.atlas.special;
+        const kind = !pl ? 'empty' : pl.model === 'tinted' || pl.model === 'emissive' ? 'cross' : pl.model === 'flowering_azalea' ? 'azalea' : pl.model;
+        const tex: Record<string, number> = { pot: sx.flower_pot ?? tl[id * FS], dirt: tl[B.DIRT * FS] };
+        let rgb: [number, number, number] = [255, 255, 255];
+        if (pl) {
+          tex.plant = (pl.tex ? sx[pl.tex] : undefined) ?? tl[pl.id * FS + 4];
+          if (pl.model === 'cactus') { tex.cactus = tl[B.CACTUS * FS]; tex.top = tl[B.CACTUS * FS + 2]; }
+          if (pl.model === 'bamboo') { tex.stalk = sx.bamboo_stalk ?? tl[WB.BAMBOO * FS]; tex.leaf = sx.bamboo_singleleaf ?? sx.bamboo_small_leaves ?? tl[WB.BAMBOO * FS]; }
+          if (pl.model === 'azalea' || pl.model === 'flowering_azalea') {
+            const fl = pl.model === 'flowering_azalea' ? 'flowering_' : '';
+            tex.plant = sx[`potted_${fl}azalea_bush_plant`] ?? sx.azalea_plant ?? tl[pl.id * FS + 4];
+            tex.side = sx[`potted_${fl}azalea_bush_side`] ?? tl[pl.id * FS];
+            tex.top = sx[`potted_${fl}azalea_bush_top`] ?? sx[`${fl}azalea_top`] ?? tl[pl.id * FS];
+          }
+          if (pl.model === 'tinted') { tintAt(x, z, ctx.atlas.tintTable[B.FERN * 2] || 1); rgb = [tintOut[0], tintOut[1], tintOut[2]]; }
+        }
+        modelMesh(`pot_${kind}`, () => MODELS.pottedPlant(kind), { x: 0, y: 0 }, tex, x, y, z, sk, bl, 0, 0, rgb);
+        if (pl?.model === 'emissive' && sx.open_eyeblossom_emissive !== undefined) modelMesh('pot_glow', () => MODELS.potGlow, { x: 0, y: 0 }, { emit: sx.open_eyeblossom_emissive }, x, y, z, sk, bl, 0, F_EMIT);
+        break;
+      }
+      if (isShelf(id)) {
+        const pw = (meta & SHELF_POWERED) !== 0, ch = (meta >> SHELF_CHAIN_SHIFT) & 3;
+        const panel = !pw ? 'unpowered' : (['unconnected', 'left', 'center', 'right'] as const)[ch];
+        modelMesh(`shelf_${panel}`, () => MODELS.shelf(panel), { x: 0, y: (meta & 3) * 90 }, { t: tl[id * FS] }, x, y, z, sk, bl, meta & 3, 0);
+        break;
+      }
+      if (id === TB.CONDUIT) {
+        modelMesh('conduit', () => MODELS.conduit, { x: 0, y: 0 }, { t: tl[id * FS] }, x, y, z, sk, bl, 0, F_EMIT);
+        break;
+      }
+      if (id === B.LANTERN || id === CB.SOUL_LANTERN) {
+        const hang = !!(meta & LANTERN_HANGING);
+        modelMesh(hang ? 'lantern_hanging' : 'lantern', () => (hang ? MODELS.lanternHanging : MODELS.lantern), { x: 0, y: 0 }, { lantern: tl[id * FS] }, x, y, z, sk, bl, 0, F_EMIT);
+        break;
+      }
       if (id === CB.END_ROD || id === CB.END_PORTAL_FRAME || id === CB.END_PORTAL || id === CB.CHORUS_FLOWER) {
         const o = builders[0], q = 1 / 16, t0 = tl[id * FS], up = tl[id * FS + 2], dn = tl[id * FS + 3];
         const sideUV = (u0: number, v0: number, u1: number, v1: number) => [[u0 * q, v1 * q], [u1 * q, v1 * q], [u1 * q, v0 * q], [u0 * q, v0 * q]];
@@ -1117,6 +1413,114 @@ function special(ctx: MesherContext, code: number, id: number, v: number, x: num
         }
         return;
       }
+      if (id === 1347) {
+        const q = 1 / 16, thick = (meta & 4) !== 0, a = thick ? 6.5 : 7, b2 = thick ? 9.5 : 9, w = b2 - a, stalk = tl[id * FS];
+        const side = [[0, 16 * q], [w * q, 16 * q], [w * q, 0], [0, 0]], top = [[13 * q, w * q], [(13 + w) * q, w * q], [(13 + w) * q, 0], [13 * q, 0]], bot = [[13 * q, (4 + w) * q], [(13 + w) * q, (4 + w) * q], [(13 + w) * q, 4 * q], [13 * q, 4 * q]];
+        const above = y + 1 < H && bid(region[ridx(rx, y + 1, rz)]) === id, below = y > 0 && bid(region[ridx(rx, y - 1, rz)]) === id;
+        boxFaces(builders[1], x + a * q, y, z + a * q, x + b2 * q, y + 1, z + b2 * q, () => stalk, sk, bl, 255, 255, 255, (d) => (d === 2 && above) || (d === 3 && below), (d) => d === 2 ? top : d === 3 ? bot : side);
+        const lv = meta & 3;
+        if (lv) {
+          const lt = sp[lv === 2 ? 'bamboo_large_leaves' : 'bamboo_small_leaves'] ?? stalk, uvf = [[0, 1], [1, 1], [1, 0], [0, 0]], e0 = 0.8 * q, e1 = 15.2 * q;
+          quadRaw(builders[1], [[x + e0, y, z + 0.5], [x + e1, y, z + 0.5], [x + e1, y + 1, z + 0.5], [x + e0, y + 1, z + 0.5]], uvf, lt, sk, bl, 255, 255, 255, 255, 0, true);
+          quadRaw(builders[1], [[x + 0.5, y, z + e1], [x + 0.5, y, z + e0], [x + 0.5, y + 1, z + e0], [x + 0.5, y + 1, z + e1]], uvf, lt, sk, bl, 255, 255, 255, 255, 0, true);
+        }
+        return;
+      }
+      if (id === 1355) {
+        const q = 1 / 16, side = tl[id * FS], top = tl[id * FS + 2], bot = tl[id * FS + 3], o = builders[1], low = (meta & 8) !== 0;
+        const posts = [[0, 0], [0, 14], [14, 14], [14, 0]];
+        for (const [px0, pz0] of posts) boxFaces(o, x + px0 * q, y, z + pz0 * q, x + (px0 + 2) * q, y + 1, z + (pz0 + 2) * q, (d) => d === 3 ? bot : side, sk, bl, 255, 255, 255, (d) => d === 2);
+        const beams = (y0: number) => {
+          boxFaces(o, x + 2 * q, y + y0 * q, z, x + 14 * q, y + (y0 + 2) * q, z + 2 * q, () => side, sk, bl, 255, 255, 255, (d) => d < 2 || d === 2);
+          boxFaces(o, x + 2 * q, y + y0 * q, z + 14 * q, x + 14 * q, y + (y0 + 2) * q, z + 1, () => side, sk, bl, 255, 255, 255, (d) => d < 2 || d === 2);
+          boxFaces(o, x, y + y0 * q, z + 2 * q, x + 2 * q, y + (y0 + 2) * q, z + 14 * q, () => side, sk, bl, 255, 255, 255, (d) => d >= 4 || d === 2);
+          boxFaces(o, x + 14 * q, y + y0 * q, z + 2 * q, x + 1, y + (y0 + 2) * q, z + 14 * q, () => side, sk, bl, 255, 255, 255, (d) => d >= 4 || d === 2);
+        };
+        beams(14);
+        if (low) beams(0);
+        const uvf = [[0, 1], [1, 1], [1, 0], [0, 0]];
+        quadRaw(o, [[x, y + 1, z + 1], [x + 1, y + 1, z + 1], [x + 1, y + 1, z], [x, y + 1, z]], uvf, top, sk, bl, 255, 255, 255, 255, 0, true);
+        return;
+      }
+      if (id === 1361) {
+        const q = 1 / 16, st = ['not_cracked', 'slightly_cracked', 'very_cracked'][Math.min(2, meta & 3)], base = tl[id * FS];
+        const t = (k: string) => ctx.atlas.special[`sniffer_egg_${st}_${k}`] ?? base;
+        const keys = ['east', 'west', 'top', 'bottom', 'south', 'north'];
+        const uv = (u1: number, v1: number) => [[0, v1 * q], [u1 * q, v1 * q], [u1 * q, 0], [0, 0]];
+        boxFaces(builders[0], x + q, y, z + 2 * q, x + 15 * q, y + 1, z + 14 * q, (d) => t(keys[d]), sk, bl, 255, 255, 255, undefined, (d) => d < 2 ? uv(12, 16) : d < 4 ? uv(14, 12) : uv(14, 16));
+        return;
+      }
+      if ((id >= EB.SMALL_AMETHYST_BUD && id <= EB.AMETHYST_CLUSTER) || id === IB.ICE_CRYSTAL) {
+        const f = meta & 7, t = tl[id * FS], up = BUD_AXES[f], [ax, bx2] = BUD_SIDE[f];
+        const c0 = [x + 0.5 - up[0] * 0.5, y + 0.5 - up[1] * 0.5, z + 0.5 - up[2] * 0.5];
+        const at = (u: number, h: number, a: number[]) => [c0[0] + a[0] * u + up[0] * h, c0[1] + a[1] * u + up[1] * h, c0[2] + a[2] * u + up[2] * h];
+        const uvf = [[0, 1], [1, 1], [1, 0], [0, 0]], r = Math.SQRT1_2 * 0.5;
+        for (const dir of [[ax[0] + bx2[0], ax[1] + bx2[1], ax[2] + bx2[2]], [ax[0] - bx2[0], ax[1] - bx2[1], ax[2] - bx2[2]]]) {
+          const a = dir.map((n) => n * r * 1.414);
+          quadRaw(builders[1], [at(-1, 0, a), at(1, 0, a), at(1, 1, a), at(-1, 1, a)], uvf, t, sk, bl, 255, 255, 255, 255, 0, true);
+        }
+        return;
+      }
+      if (id === EB.LIGHTNING_ROD) {
+        const f = meta & 7, q = 1 / 16, t = meta & 8 ? sp.lightning_rod_on ?? tl[id * FS] : tl[id * FS];
+        const axis = f >> 1, uv = (u0: number, v0: number, u1: number, v1: number) => [[u0 * q, v1 * q], [u1 * q, v1 * q], [u1 * q, v0 * q], [u0 * q, v0 * q]];
+        const end = (d: number) => (d >> 1) === axis;
+        const pole = orientBox([7 * q, 0, 7 * q, 9 * q, 12 * q, 9 * q], f), head = orientBox([6 * q, 12 * q, 6 * q, 10 * q, 1, 10 * q], f);
+        const TE = meta & 8 ? F_EMIT : 0;
+        boxFaces(builders[1], x + pole[0], y + pole[1], z + pole[2], x + pole[3], y + pole[4], z + pole[5], () => t, sk, bl, 255, 255, 255, undefined, (d) => end(d) ? uv(0, 4, 2, 6) : uv(0, 4, 2, 16), TE);
+        boxFaces(builders[1], x + head[0], y + head[1], z + head[2], x + head[3], y + head[4], z + head[5], () => t, sk, bl, 255, 255, 255, undefined, () => uv(0, 0, 4, 4), TE);
+        return;
+      }
+      if (id >= 1364 && id < 1398) {
+        const q = 1 / 16, cake = id >= 1381, lit = (meta & 4) !== 0, n = cake ? 1 : (meta & 3) + 1;
+        const ci = cake ? id - 1381 : id - 1364, name = `${ci ? COLORS[ci - 1] + '_' : ''}candle`;
+        const ct = lit ? sp[`${name}_lit`] ?? ctx.atlas.blockTiles[(1364 + ci) * FS] : ctx.atlas.blockTiles[(1364 + ci) * FS];
+        const o = builders[0], uv = (u0: number, v0: number, u1: number, v1: number) => [[u0 * q, v1 * q], [u1 * q, v1 * q], [u1 * q, v0 * q], [u0 * q, v0 * q]];
+        let lay = CANDLE_LAYOUT[n - 1];
+        if (cake) {
+          const top = tl[id * FS + 2], side = tl[id * FS], bot = tl[id * FS + 3];
+          boxFaces(o, x + q, y, z + q, x + 15 * q, y + 8 * q, z + 15 * q, (d) => d === 2 ? top : d === 3 ? bot : side, sk, bl, 255, 255, 255, undefined, (d) => d < 2 || d > 3 ? uv(1, 8, 15, 16) : uv(1, 1, 15, 15));
+          lay = [[7, 8, 7, 9, 14, 9]];
+        }
+        const TF = lit ? F_EMIT : 0;
+        for (const [a0, b0, c0, a1, b1, c1] of lay) {
+          const h = b1 - b0;
+          boxFaces(o, x + a0 * q, y + b0 * q, z + c0 * q, x + a1 * q, y + b1 * q, z + c1 * q, () => ct, sk, bl, 255, 255, 255, undefined, (d) => d === 2 ? uv(0, 6, 2, 8) : d === 3 ? uv(0, 14, 2, 16) : uv(0, 8, 2, 8 + h));
+          const wx = x + (a0 + 1) * q, wz = z + (c0 + 1) * q, wy = y + b1 * q, r = 0.5 * q * Math.SQRT1_2;
+          for (const [dx, dz] of [[r, r], [r, -r]]) quadRaw(builders[1], [[wx - dx, wy, wz - dz], [wx + dx, wy, wz + dz], [wx + dx, wy + q, wz + dz], [wx - dx, wy + q, wz - dz]], [[0, 6 * q], [q, 6 * q], [q, 5 * q], [0, 5 * q]], ct, sk, bl, 255, 255, 255, 255, TF, true);
+          if (lit) {
+            const ft = sp.campfire_fire ?? ct, fr = 0.9 * q, uvf = [[0, 1], [1, 1], [1, 0], [0, 0]];
+            for (const [dx, dz] of [[fr, fr], [fr, -fr]]) quadRaw(builders[1], [[wx - dx, wy + q, wz - dz], [wx + dx, wy + q, wz + dz], [wx + dx, wy + 3.2 * q, wz + dz], [wx - dx, wy + 3.2 * q, wz - dz]], uvf, ft, sk, 255, 255, 255, 255, 255, F_EMIT, true);
+          }
+        }
+        return;
+      }
+      if (id === VB.CREAKING_HEART || id === VB.DRIED_GHAST || id === VB.BEACON || id === VB.WITHER_SKELETON_SKULL) {
+        const o = builders[0], q = 1 / 16, COMPASS = [1, 3, -1, -1, 2, 0], DIRN = ['north', 'east', 'south', 'west'];
+        if (id === VB.CREAKING_HEART) {
+          const st = heartState(v), sfx = st === 1 ? '_dormant' : st === 2 ? '_awake' : '';
+          const side = sp[`creaking_heart${sfx}`] ?? tl[id * FS], top = sp[`creaking_heart_top${sfx}`] ?? tl[id * FS + 2], ax = meta & 3;
+          const isTop = (d: number) => (ax === 1 ? d < 2 : ax === 2 ? d >= 4 : d === 2 || d === 3);
+          boxFaces(o, x, y, z, x + 1, y + 1, z + 1, (d) => (isTop(d) ? top : side), sk, bl, 255, 255, 255, undefined, undefined, st === 2 ? F_EMIT : 0);
+        } else if (id === VB.DRIED_GHAST) {
+          const hy = ghastHydration(v), f = meta & 3, b = GHAST_BOX;
+          const tex = (d: number) => {
+            const nm = d === 2 ? 'top' : d === 3 ? 'bottom' : DIRN[(COMPASS[d] - f + 4) % 4];
+            return sp[`dried_ghast_hydration_${hy}_${nm}`] ?? tl[id * FS + d];
+          };
+          boxFaces(o, x + b[0], y + b[1], z + b[2], x + b[3], y + b[4], z + b[5], tex, sk, bl, 255, 255, 255);
+          const tt = sp[`dried_ghast_hydration_${hy}_tentacles`];
+          if (tt !== undefined) for (const [dx, dz] of [[0.3, 0.3], [0.3, -0.3]]) quadRaw(builders[1], [[x + 0.5 - dx, y, z + 0.5 - dz], [x + 0.5 + dx, y, z + 0.5 + dz], [x + 0.5 + dx, y + 0.3, z + 0.5 + dz], [x + 0.5 - dx, y + 0.3, z + 0.5 - dz]], [[0, 1], [1, 1], [1, 0.7], [0, 0.7]], tt, sk, bl, 230, 255, 255, 255, 0, true);
+        } else if (id === VB.BEACON) {
+          boxFaces(o, x + 2 * q, y, z + 2 * q, x + 14 * q, y + 3 * q, z + 14 * q, () => tl[B.OBSIDIAN * FS], sk, bl, 255, 255, 255);
+          boxFaces(o, x + 3 * q, y + 3 * q, z + 3 * q, x + 13 * q, y + 14 * q, z + 13 * q, () => tl[id * FS], sk, bl, 255, 255, 255, undefined, undefined, F_EMIT);
+          boxFaces(builders[1], x, y, z, x + 1, y + 1, z + 1, () => tl[B.GLASS * FS], sk, bl, 255, 255, 255);
+        } else {
+          const b = skullBox(v), f = meta & 3, front = meta & SKULL_WALL ? f : f;
+          boxFaces(o, x + b[0], y + b[1], z + b[2], x + b[3], y + b[4], z + b[5], (d) => (d === 2 || d === 3 ? tl[id * FS + 2] : COMPASS[d] === front ? tl[id * FS + 4] : tl[id * FS]), sk, bl, 255, 255, 255);
+        }
+        return;
+      }
       const cb = customBoxes(v);
       const anvil = id === B.ANVIL, ew = anvil && (meta & 1) === 1;
       cb.forEach((b, i) => {
@@ -1162,7 +1566,7 @@ function special(ctx: MesherContext, code: number, id: number, v: number, x: num
       return;
     }
     case 9: {
-      if ((v >>> 12) >= TD_SPECIES_MIN) {
+      if (isTrapdoor(v)) {
         const bb = trapdoorBox(meta);
         const ti = tix(v) * FS;
         boxFaces(cut, x + bb[0], y + bb[1], z + bb[2], x + bb[3], y + bb[4], z + bb[5], (d) => ctx.atlas.blockTiles[ti + d], sk, bl, 255, 255, 255);
@@ -1171,13 +1575,13 @@ function special(ctx: MesherContext, code: number, id: number, v: number, x: num
       let f = doorFacing(meta);
       if (meta & DOOR_OPEN) f = (f + 1) & 3;
       const bb = edgeBox(f, 3 / 16);
-      const tile = meta & DOOR_UPPER ? sp.doorTop : sp.doorBottom;
+      const tile = id === 42 ? (meta & DOOR_UPPER ? sp.doorTop : sp.doorBottom) : tiles[id * FS + (meta & DOOR_UPPER ? 2 : 4)];
       boxFaces(cut, x + bb[0], y + bb[1], z + bb[2], x + bb[3], y + bb[4], z + bb[5], () => tile, sk, bl, 255, 255, 255);
       return;
     }
     case 10: {
       const tile = tiles[id * FS + 4];
-      if (id === B.LILY_PAD) {
+      if (id === B.LILY_PAD || id === TB.FROGSPAWN) {
         const yy = y + 1 / 64;
         const rot = meta & 3;
         const uv = [[0, 1], [1, 1], [1, 0], [0, 0]];
@@ -1200,13 +1604,11 @@ function special(ctx: MesherContext, code: number, id: number, v: number, x: num
       const t = 1 / 16;
       const above = y + 1 < H ? bid(region[ridx(rx, y + 1, rz)]) : 0;
       const below = y > 0 ? bid(region[ridx(rx, y - 1, rz)]) : 1;
-      boxFaces(cut, x + t, y, z + t, x + 1 - t, y + 1, z + 1 - t, (d) => tiles[id * FS + d], sk, bl, 255, 255, 255,
-        (d) => (d === 2 && (above === id || OPAQUE[above] === 1)) || (d === 3 && (below === id || OPAQUE[below] === 1)),
-        (d) => {
-          if (d === 2 || d === 3) return null;
-          const pts = [[0, 1], [1, 1], [1, 0], [0, 0]];
-          return pts;
-        });
+      const tl = (d: number) => tiles[id * FS + d], full = () => [[0, 1], [1, 1], [1, 0], [0, 0]];
+      boxFaces(cut, x, y, z, x + 1, y + 1, z + 1, tl, sk, bl, 255, 255, 255,
+        (d) => d < 2 || d > 3 || (d === 2 && (above === id || OPAQUE[above] === 1)) || (d === 3 && (below === id || OPAQUE[below] === 1)), () => null);
+      boxFaces(cut, x, y, z + t, x + 1, y + 1, z + 1 - t, tl, sk, bl, 255, 255, 255, (d) => d < 4, full);
+      boxFaces(cut, x + t, y, z, x + 1 - t, y + 1, z + 1, tl, sk, bl, 255, 255, 255, (d) => d > 1, full);
       void smooth;
       return;
     }
@@ -1253,7 +1655,7 @@ function cross(a: number[], b: number[]): number[] { return [a[1] * b[2] - a[2] 
 
 const bakedCache = new Map<string, BakedFace[]>();
 
-function modelMesh(key: string, model: () => ModelElement[], rot: { x: number; y: number }, tex: Record<string, number>, x: number, y: number, z: number, sk0: number, bl0: number, f: number): void {
+function modelMesh(key: string, model: () => ModelElement[], rot: { x: number; y: number }, tex: Record<string, number>, x: number, y: number, z: number, sk0: number, bl0: number, f: number, flags = 0, rgb: [number, number, number] = [255, 255, 255]): void {
   const ck = `${key}:${f}`;
   let faces = bakedCache.get(ck);
   if (!faces) bakedCache.set(ck, (faces = bake({ model: model(), x: rot.x, y: rot.y })));
@@ -1264,7 +1666,7 @@ function modelMesh(key: string, model: () => ModelElement[], rot: { x: number; y
     const ny = y + n[1];
     if (fc.cull && edge && ny >= 0 && ny < H && OPAQUE[bid(region[ridx(rx + n[0], ny, rz + n[2])])]) continue;
     const sk = edge ? cellSky(rx + n[0], ny, rz + n[2]) * 17 : sk0, bl = edge ? (ny < 0 || ny >= H ? 0 : blk[ridx(rx + n[0], ny, rz + n[2])]) * 17 : bl0;
-    quadRaw(builders[1], fc.pts.map((p) => [x + p[0], y + p[1], z + p[2]]), fc.uvs, tex[fc.tex] ?? tex.side, sk, bl, SHADE[d], 255, 255, 255, 0, false);
+    quadRaw(builders[1], fc.pts.map((p) => [x + p[0], y + p[1], z + p[2]]), fc.uvs, tex[fc.tex] ?? tex.side, sk, bl, SHADE[d], rgb[0], rgb[1], rgb[2], flags, false);
   }
 }
 
@@ -1274,7 +1676,7 @@ function rs6Mesh(ctx: MesherContext, id: number, meta: number, x: number, y: num
   const rx = x + 16, rz = z + 16;
   const f = meta & 7;
   const fv = D6V[f > 5 ? 3 : f];
-  const full = id === B.OBSERVER || id === B.DROPPER || id === B.DISPENSER || ((id === B.PISTON || id === B.STICKY_PISTON) && !(meta & 8));
+  const full = id === B.OBSERVER || id === B.DROPPER || id === B.DISPENSER || id === EB.CRAFTER || ((id === B.PISTON || id === B.STICKY_PISTON) && !(meta & 8));
   const light = (d: number): [number, number] => {
     const n = NORMALS[d];
     const ax = rx + n[0], ay = y + n[1], az = rz + n[2];
@@ -1321,6 +1723,15 @@ function rs6Mesh(ctx: MesherContext, id: number, meta: number, x: number, y: num
   if (id === B.OBSERVER) {
     const on = !!(meta & 8);
     modelMesh(on ? 'observer_on' : 'observer', () => MODELS.observer('back'), facingRot(f, false), { front: sp.observer_front, back: on ? sp.observer_back_on : sp.observer_back, top: sp.observer_top, side: sp.observer_side }, x, y, z, sk0, bl0, f);
+    return;
+  }
+  if (id === EB.CRAFTER) {
+    const vert = f === 2 || f === 3, busy = (meta & 16) !== 0, trig = (meta & 8) !== 0;
+    const pick = (k: string, alt: string) => sp[k] ?? sp[alt] ?? ctx.atlas.blockTiles[id * FS];
+    const front = busy ? pick('crafter_north_crafting', 'crafter_north') : pick('crafter_north', 'crafter_north');
+    const side = trig ? pick('crafter_east_triggered', 'crafter_east') : busy ? pick('crafter_east_crafting', 'crafter_east') : pick('crafter_east', 'crafter_east');
+    const top = trig ? pick('crafter_top_triggered', 'crafter_top') : busy ? pick('crafter_top_crafting', 'crafter_top') : pick('crafter_top', 'crafter_top');
+    modelMesh(vert ? 'orientable_vertical' : 'orientable', () => (vert ? MODELS.orientableVertical : MODELS.orientable), facingRot(f, true), vert ? { front, side: top } : { front, side, top }, x, y, z, sk0, bl0, f);
     return;
   }
   if (id === B.DROPPER || id === B.DISPENSER) {
@@ -1425,7 +1836,7 @@ function redstoneMesh(ctx: MesherContext, id: number, v: number, x: number, y: n
     box(placeBox(face, handle), () => tiles[id * FS + 4], 0, (d) => (d === 2 || d === 3 ? RS_TORCH_TOP_UV : RS_TORCH_SIDE_UV));
     return;
   }
-  if (id >= B.OBSERVER && id <= B.DISPENSER && id !== B.MOVING_PISTON) { rs6Mesh(ctx, id, meta, x, y, z, sk, bl); return; }
+  if ((id >= B.OBSERVER && id <= B.DISPENSER && id !== B.MOVING_PISTON) || id === EB.CRAFTER) { rs6Mesh(ctx, id, meta, x, y, z, sk, bl); return; }
   if (id === B.REPEATER || id === B.COMPARATOR) {
     const out = meta & 3;
     const powered = id === B.REPEATER ? !!(meta & 16) : !!(meta & 8);

@@ -29,8 +29,8 @@ describe('v34 cave biomes: generation', () => {
 
   it('names cave biomes', () => {
     const g = new WorldGenerator(777);
-    expect(g.caveBiomeName(566, 26, 154)).toBe('The Hushdeep');
-    expect(g.caveBiomeName(566, 200, 154)).toBe(null);
+    expect(g.caveBiomeName(566, 26, 154, 27)).toBe('The Hushdeep');
+    expect(g.caveBiomeName(566, 200, 154, 27)).toBe(null);
   });
 });
 

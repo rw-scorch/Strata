@@ -63,7 +63,7 @@ describe('Villager trades follow Java', () => {
       const a = villagerOffers(prof, 1234), b = villagerOffers(prof, 1234);
       expect(a).toBe(b);
       for (let t = 0; t < 5; t++) {
-        const n = a.filter((o) => o.tier === t).length;
+        const n = a.filter((o) => o.tier === t && !(prof === 'fisherman' && (o.give.id === I.RAW_COD || o.give.id === I.COOKED_COD))).length;
         expect(n).toBe(Math.min(2, TRADE_POOLS[prof].filter((d) => d.tier === t).length));
       }
     }

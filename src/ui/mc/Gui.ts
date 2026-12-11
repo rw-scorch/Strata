@@ -1,11 +1,15 @@
+import { isBundle, bundleWeight } from '../../core/bundle';
 import { trimLines } from '../../core/trims';
+import { layerPattern, layerColor, SHERD_BASE } from '../../core/sim/raid';
+import { COLOR_NAMES } from '../../core/blocks';
 import { localX, dimOf, dimName } from '../../core/dimension';
 import { enchantLabel, ENCH } from '../../core/enchants';
 import { h } from '../dom';
 import type { TextureAtlas } from '../../resources/TextureAtlas';
 import { guiFallback } from './GuiPaint';
 import { getSettings } from '../../storage/Settings';
-import { I, getItem, maxDurability, fuelSeconds, BUCKET_CAP, type ItemDef } from '../../core/items';
+import { I, getItem, maxDurability, fuelSeconds, BUCKET_CAP, isExplorerMap, type ItemDef } from '../../core/items';
+import { hasPotion, potionName, potionLines } from '../../core/brewing';
 import { findSmelt, RecipeBook, BASE_BOOK } from '../../core/crafting';
 
 let tipBook: RecipeBook = BASE_BOOK;
@@ -70,18 +74,29 @@ export function itemTooltipLines(st: ItemStack, advanced = false): { text: strin
   if (!it) return [];
   const enchanted = !!st.en && Object.keys(st.en).length > 0;
   const out: { text: string; color: string }[] = [{ text: st.nm ? `"${st.nm}"` : st.lt ? 'Lodestone Compass' : it.name, color: st.nm ? '#55ffff' : enchanted || st.lt ? '#ffff55' : '#ffffff' }];
+  if (hasPotion(st.id)) { if (!st.nm) out[0].text = potionName(st.id, st.pt); out.push(...potionLines(st.id, st.pt)); }
   out.push(...trimLines(st));
+  if (st.bp?.length) for (const n of st.bp) { const pt = layerPattern(n); if (pt) out.push({ text: `${COLOR_NAMES[layerColor(n)]} ${pt.name}`, color: '#aaaaaa' }); }
+  if (st.id === I.OMINOUS_BANNER) out.push({ text: 'Ominous Banner', color: '#ffaa00' });
+  if (st.sh?.some((n) => n > 0)) for (const n of st.sh) out.push({ text: n > 0 ? (getItem(SHERD_BASE + n - 1)?.name ?? 'Brick') : 'Brick', color: '#aaaaaa' });
+  if (st.id === I.OMINOUS_BOTTLE && st.tv) out.push({ text: `Bad Omen ${['I', 'II', 'III', 'IV', 'V'][Math.max(0, Math.min(4, st.tv - 1))]}`, color: '#ff5555' });
   if (st.id === I.FIREWORK_ROCKET) out.push({ text: `Flight Duration: ${st.fl ?? 1}`, color: '#aaaaaa' });
+  if (st.id === I.FILLED_MAP) { if (!st.nm) out[0].text = st.mp !== undefined ? `Map #${st.mp}` : 'Map'; if (st.mp === undefined) out.push({ text: 'Unknown Map', color: '#aaaaaa' }); }
+  else if (isExplorerMap(st.id) && st.mp === undefined) out.push({ text: 'Unknown Map', color: '#aaaaaa' });
   if (st.lt) out.push({ text: `Points to ${localX(st.lt[0])}, ${st.lt[1]}, ${st.lt[2]}${dimOf(st.lt[0]) !== 'overworld' ? ` (${dimName(st.lt[0])})` : ''}`, color: '#aaaaaa' });
   if (st.en) for (const [k, l] of Object.entries(st.en)) out.push({ text: enchantLabel(k, l), color: ENCH.get(k)?.curse ? '#ff5555' : '#aaaaaa' });
-  if (st.box) {
+  if (isBundle(st.id)) {
+    for (const x of (st.bd ?? []).slice(0, 8)) out.push({ text: `${x.nm ?? getItem(x.id)?.name ?? '?'} x${x.count}`, color: '#ffffff' });
+    if ((st.bd?.length ?? 0) > 8) out.push({ text: `and ${st.bd!.length - 8} more...`, color: '#aaaaaa' });
+    out.push({ text: st.bd?.length ? `${Math.round(bundleWeight(st))}/64` : 'Empty', color: '#aaaaaa' });
+  } else if (st.box) {
     const held = st.box.filter((x): x is ItemStack => !!x);
     for (const x of held.slice(0, 5)) out.push({ text: `${x.nm ?? getItem(x.id)?.name ?? '?'} x${x.count}`, color: '#ffffff' });
     if (held.length > 5) out.push({ text: `and ${held.length - 5} more...`, color: '#aaaaaa' });
-  } else if (it.desc && !enchanted) out.push({ text: it.desc, color: '#aaaaaa' });
+  } else if (it.desc && !enchanted && !hasPotion(st.id)) out.push({ text: it.desc, color: '#aaaaaa' });
   if (st.id === I.AMETHYST_BUCKET) out.push({ text: `Water: ${st.wt ?? 0} / ${BUCKET_CAP} buckets`, color: '#55ffff' });
   if (it.special) out.push({ text: it.special, color: '#55ffff' }, { text: 'Special item: cannot be repaired', color: '#aaaaaa' });
-  if (it.food) out.push({ text: `Hunger +${it.food.hunger / 2}  Saturation +${Math.round(it.food.saturation * 10) / 10}`, color: '#ffaa00' });
+  if (it.food && !hasPotion(st.id)) out.push({ text: `Hunger +${it.food.hunger / 2}  Saturation +${Math.round(it.food.saturation * 10) / 10}`, color: '#ffaa00' });
   if (it.tool) {
     out.push({ text: '', color: '#aaaaaa' }, { text: 'When in Main Hand:', color: '#aaaaaa' });
     out.push({ text: ` ${it.tool.damage} Attack Damage`, color: '#00aa00' });

@@ -1,3 +1,5 @@
+import { decodeColors, applyPatch, type MapMark } from '../core/maps';
+import type { ClientMap } from '../game/Session';
 import type { EarthData } from '../core/earth/EarthData';
 import { cleanSign } from '../core/signs';
 import { allowLeave } from '../controls/browserGuard';
@@ -11,6 +13,7 @@ import { cleanPackList } from '../core/datapack';
 import type { DataRecipes } from '../core/crafting';
 import { decodeRLE, base64ToU16, type BlockArray } from '../core/chunk';
 import type { C2S, S2C, RoomMeta, PublicPlayer } from '../core/protocol';
+import { effectTicks } from '../core/protocol';
 import type { GameSession, SessionEvents, SessionInfo } from '../game/Session';
 import type { ChunkManager } from '../game/ChunkManager';
 import type { Identity } from '../storage/Settings';
@@ -20,7 +23,7 @@ function retryDelay(n: number): number {
 }
 
 const FATAL = new Set(['kicked', 'banned', 'auth', 'version', 'unavailable', 'full', 'duplicate', 'unpaid']);
-const KIND = ['mob', 'item', 'arrow', 'tnt', 'cart', 'fireball', 'frame', 'boat'] as const;
+const KIND = ['mob', 'item', 'arrow', 'tnt', 'cart', 'fireball', 'frame', 'boat', 'cushion', 'stand', 'painting'] as const;
 
 export function wsURL(code: string): string {
   const base = import.meta.env.VITE_SERVER_URL as string | undefined;
@@ -38,6 +41,10 @@ export class RemoteSession implements GameSession {
   info!: SessionInfo;
   sim!: WorldSim;
   me!: SimPlayer;
+  private tickBase = 0;
+  private tickAt = 0;
+  private syncTick(gt: number): void { this.tickBase = gt; this.tickAt = performance.now(); }
+  gameTick(): number { return this.tickBase + Math.floor((performance.now() - this.tickAt) / 50); }
   room!: RoomMeta;
   players = new Map<string, PublicPlayer>();
   private ws: WebSocket | null = null;
@@ -59,6 +66,19 @@ export class RemoteSession implements GameSession {
   private contKey = '';
   private lastPing = 0;
   rtt = 0;
+  snapTime: number | null = null;
+  netJitter = 0;
+  private netOff = NaN;
+
+  private stamp(ts: number | undefined): void {
+    if (typeof ts !== 'number' || !Number.isFinite(ts)) { this.snapTime = null; return; }
+    const d = performance.now() - ts;
+    if (!(Math.abs(d - this.netOff) < 5000)) { this.netOff = d; this.netJitter = 0; }
+    else if (d < this.netOff) this.netOff = d;
+    else this.netOff += Math.min(d - this.netOff, 0.25);
+    this.netJitter = Math.max(d - this.netOff, this.netJitter * 0.99);
+    this.snapTime = ts + this.netOff;
+  }
   private inCount = 0;
   private outCount = 0;
   private rateT = 0;
@@ -186,6 +206,7 @@ export class RemoteSession implements GameSession {
     this.me.inv = sanitizeInv(y.inv);
     if (this.share.all || this.share.to.length) this.send({ t: 'share', to: this.share.to, all: this.share.all });
     this.sim.time = w.time;
+    if (typeof w.gt === 'number') this.syncTick(w.gt);
     this.sim.settings.dayCycle = w.cycle;
     this.sim.weather = w.weather as Weather;
     this.sim.settings.pvp = w.room.settings.pvp;
@@ -239,6 +260,8 @@ export class RemoteSession implements GameSession {
     if (m.t === 'chunk' && !this.chunks) { this.earlyChunks.push(m); return; }
     if (!ev || !this.sim) return;
     switch (m.t) {
+      case 'warm': if (Number.isInteger(m.cx) && Number.isInteger(m.cz)) this.chunks?.warmUp(m.cx, m.cz); return;
+      case 'chunkReset': if (Number.isInteger(m.cx) && Number.isInteger(m.cz)) this.chunks?.reset(m.cx, m.cz); return;
       case 'chunk': {
         let data: BlockArray | null = null;
         if (m.d) { try { data = decodeRLE(base64ToU16(m.d)); } catch { data = null; } }
@@ -251,6 +274,7 @@ export class RemoteSession implements GameSession {
       case 'ores': if (Array.isArray(m.o)) this.chunks?.applyOres(m.cx, m.cz, m.o); return;
       case 'blk': for (const u of m.u) this.chunks!.applyRemote(u[0], u[1], u[2], u[3]); return;
       case 'pl':
+        this.stamp(m.ts);
         for (const r of m.u) {
           const [id, x, y, z, yaw, pitch, flags, hp, cr, eq] = r as [string, number, number, number, number, number, number, number?, number?, number[]?];
           if (Array.isArray(eq) && eq.length === 7 && eq.every((n) => Number.isInteger(n))) ev.equipment?.(id, eq);
@@ -258,6 +282,7 @@ export class RemoteSession implements GameSession {
           if (sp) { sp.x = x; sp.y = y; sp.z = z; sp.dead = !!(flags & (1 << 14)); if (typeof hp === 'number') sp.health = hp; }
           ev.playerMove(id, x, y, z, yaw, pitch, flags, typeof hp === 'number' ? hp : -1, cr === 1);
         }
+        this.snapTime = null;
         return;
       case 'pj': {
         const known = this.players.has(m.p.id);
@@ -269,6 +294,7 @@ export class RemoteSession implements GameSession {
       }
       case 'pq': this.players.delete(m.id); this.sim.players.delete(m.id); ev.playerLeft(m.id, m.name); return;
       case 'ent':
+        this.stamp(m.ts);
         for (const a of m.a) {
           this.entKinds.set(a[0], [a[1], a[2]]);
           ev.entity(String(a[0]), KIND[a[1]], a[2], a[3], a[4], a[5], a[6], a[7], a[8]);
@@ -278,6 +304,7 @@ export class RemoteSession implements GameSession {
           if (k) ev.entity(String(u[0]), KIND[k[0]], k[1], u[1], u[2], u[3], u[4], u[5], u[6]);
         }
         for (const id of m.r) { this.entKinds.delete(id); ev.entityRemove(String(id), false); }
+        this.snapTime = null;
         return;
       case 'vit':
         Object.assign(this.me, { health: m.h, food: m.f, sat: m.s, air: m.a, xp: m.xp, dead: m.dead, mode: m.mode });
@@ -298,7 +325,7 @@ export class RemoteSession implements GameSession {
         this.contKey = m.k;
         const items = m.items.map((s) => (validStack(s) ? cloneStack(s) : null));
         if (m.k === 'work') { this.sim.setWork(this.me, items); ev.container('work', 'chest', items); return; }
-        const be: BlockEntity = m.type === 'furnace' ? { type: 'furnace', items, burn: m.burn ?? 0, burnMax: m.burnMax ?? 0, cook: m.cook ?? 0, xp: 0 } : { type: 'chest', items };
+        const be: BlockEntity = m.type === 'furnace' ? { type: 'furnace', items, burn: m.burn ?? 0, burnMax: m.burnMax ?? 0, cook: m.cook ?? 0, xp: 0 } : { type: 'chest', items, ...(typeof m.dis === 'number' ? { dis: m.dis & 511 } : {}) };
         this.sim.blockEntities.set(m.k, be);
         ev.container(m.k, m.type, items, m.burn, m.burnMax, m.cook);
         return;
@@ -317,14 +344,15 @@ export class RemoteSession implements GameSession {
       case 'respawn': Object.assign(this.me, { x: m.x, y: m.y, z: m.z, dead: false }); ev.respawn(m.x, m.y, m.z); return;
       case 'tp': Object.assign(this.me, { x: m.x, y: m.y, z: m.z }); ev.teleport(m.x, m.y, m.z, m.yaw); return;
       case 'chat': ev.chat(m.from, m.text, m.kind, m.ts); return;
-      case 'time': this.sim.time = m.time; this.sim.settings.dayCycle = m.cycle; ev.time(m.time, m.cycle); return;
+      case 'time': if (typeof m.gt === 'number') this.syncTick(m.gt); this.sim.time = m.time; this.sim.settings.dayCycle = m.cycle; ev.time(m.time, m.cycle); return;
       case 'wx': this.sim.weather = m.w as Weather; ev.weather(m.w as Weather, m.d); return;
       case 'bolt': ev.lightning(m.x, m.y, m.z); return;
       case 'pmove': ev.pistonMove?.(m.l); return;
       case 'ride': ev.ride?.(m.id, m.s ?? 0); return;
-      case 'knock': ev.knock?.(m.x, m.y, m.z, m.s === 1); return;
-      case 'eff': ev.effect?.(String(m.k), Math.max(0, Math.min(2400, Number(m.d) || 0))); return;
+      case 'knock': ev.knock?.(m.x, m.y, m.z, m.s === 1, Number(m.sp) > 0 ? Math.min(40, Number(m.sp)) : 0); return;
+      case 'eff': ev.effect?.(String(m.k), effectTicks(m.d)); return;
       case 'dark': ev.dark?.(m.d); return;
+      case 'slp': ev.sleep?.(m.o === 1, Number(m.x) || 0, Number(m.y) || 0, Number(m.z) || 0, (Number(m.f) || 0) & 3); return;
       case 'trv': ev.travel?.(m.s === 1 ? 'end' : 'start', m.n === 1, m.n === 2); return;
       case 'eo': if (Array.isArray(m.o) && m.o.length === 3) ev.enchantOffers?.(m.o); return;
       case 'boom': ev.boom?.(m.x, m.y, m.z, m.r); return;
@@ -345,10 +373,12 @@ export class RemoteSession implements GameSession {
       case 'recipes': this.sim.setDataPacks(cleanPackList(m.d)); ev.recipes?.(this.sim.dataPacks); return;
       case 'rtc': ev.rtc?.(m.from, m.d); return;
       case 'lid': ev.chestLid?.(m.x, m.y, m.z, m.n); return;
+      case 'map': this.onMap(m); return;
+      case 'decor': if (Array.isArray(m.l)) for (const r of m.l) { if (!Array.isArray(r) || !r.slice(0, 3).every(Number.isInteger)) continue; const d = r[3] && typeof r[3] === 'object' ? { bp: Array.isArray(r[3].bp) ? r[3].bp : undefined, sh: Array.isArray(r[3].sh) ? r[3].sh : undefined, sf: Array.isArray(r[3].sf) ? r[3].sf.slice(0, 3) : undefined } : null; this.sim.setDecorData(r[0], r[1], r[2], d); ev.sign?.(r[0], r[1], r[2]); } return;
       case 'signs': if (Array.isArray(m.l)) for (const r of m.l) { if (!Array.isArray(r) || !r.slice(0, 3).every(Number.isInteger)) continue; this.sim.setSignData(r[0], r[1], r[2], r[3] ? cleanSign(r[3]) : null); ev.sign?.(r[0], r[1], r[2]); } return;
       case 'signEdit': if (Number.isInteger(m.x) && Number.isInteger(m.y) && Number.isInteger(m.z)) ev.signEdit?.(m.x, m.y, m.z, !!m.b); return;
       case 'mn': ev.mobName?.(String(m.id), m.n); return;
-      case 'trade': ev.trade?.({ id: String(m.id), prof: m.prof, xp: m.xp, uses: m.uses, seed: m.seed ?? 0 }); return;
+      case 'trade': ev.trade?.({ id: String(m.id), prof: m.prof, xp: m.xp, uses: m.uses, seed: m.seed ?? 0, vt: m.vt ?? 0, cut: typeof m.cut === 'number' && m.cut > 0 ? Math.floor(m.cut) : 0 }); return;
       case 'pong': this.rtt = Date.now() - m.c; return;
       case 'cru': ev.crucible?.(m.s && typeof m.s === 'object' ? m.s : null); return;
       case 'cd': ev.countdown?.(Number(m.ms) || 0, String(m.l ?? '').slice(0, 60)); return;
@@ -407,10 +437,10 @@ export class RemoteSession implements GameSession {
     this.sim.digFinish(this.me, x, y, z);
     this.send({ t: 'dig', a: 'done', x, y, z });
   }
-  use(x: number, y: number, z: number, nx: number, ny: number, nz: number, force = false, hy = 0.5): void {
+  use(x: number, y: number, z: number, nx: number, ny: number, nz: number, force = false, hy = 0.5, hx = 0.5, hz = 0.5): void {
     this.flushMove();
-    this.sim.use(this.me, x, y, z, nx, ny, nz, force, hy);
-    this.send({ t: 'use', x, y, z, nx, ny, nz, f: force ? 1 : 0, h: Math.round(hy * 100) / 100 });
+    this.sim.use(this.me, x, y, z, nx, ny, nz, force, hy, hx, hz);
+    this.send({ t: 'use', x, y, z, nx, ny, nz, f: force ? 1 : 0, h: Math.round(hy * 100) / 100, hx: Math.round(hx * 100) / 100, hz: Math.round(hz * 100) / 100 });
     this.ev?.inventory(this.me.inv);
   }
   eat(): void { this.sim.eat(this.me); this.send({ t: 'eat' }); this.ev?.inventory(this.me.inv); }
@@ -459,6 +489,38 @@ export class RemoteSession implements GameSession {
   setDataPacks(d: DataRecipes[]): void { this.send({ t: 'datapacks', d }); }
   ecoAction(a: Record<string, unknown>): void { this.send({ ...a, t: 'eco', a: String(a.a ?? '') }); }
   getBlockEntity(key: string): BlockEntity | undefined { return this.sim?.blockEntities.get(key); }
+  private clientMaps = new Map<number, ClientMap>();
+  private mapAsked = new Map<number, number>();
+  getMap(id: number): ClientMap | null {
+    const m = this.clientMaps.get(id);
+    if (m) return m;
+    const now = Date.now();
+    if (now - (this.mapAsked.get(id) ?? 0) > 5000 && this.mapAsked.size < 256) { this.mapAsked.set(id, now); this.send({ t: 'mapq', id }); }
+    return null;
+  }
+  private onMap(m: Extract<S2C, { t: 'map' }>): void {
+    if (!Number.isInteger(m.id) || m.id < 0) return;
+    let cm = this.clientMaps.get(m.id);
+    if (typeof m.c === 'string') {
+      const c = decodeColors(m.c, 16384);
+      if (!c) return;
+      const sc = Math.max(0, Math.min(4, (m.s ?? 0) | 0));
+      cm = { data: { id: m.id, cx: (m.x ?? 0) | 0, cz: (m.z ?? 0) | 0, scale: sc, dim: m.d === 'n' || m.d === 'e' ? m.d : 'o', locked: !!m.l, c }, marks: cm?.marks ?? [], ver: (cm?.ver ?? 0) + 1 };
+      this.clientMaps.set(m.id, cm);
+      this.sim.maps.set(m.id, cm.data);
+    }
+    if (!cm) return;
+    if (Array.isArray(m.p) && m.p.length === 5) {
+      const [x0, z0, w, h, b] = m.p, patch = typeof b === 'string' ? decodeColors(b, (w | 0) * (h | 0)) : null;
+      if (patch) applyPatch(cm.data.c, x0 | 0, z0 | 0, w | 0, h | 0, patch);
+    }
+    if (Array.isArray(m.m)) cm.marks = m.m.slice(0, 80).filter((k: unknown) => Array.isArray(k) && typeof k[0] === 'string' && /^[a-z_]{1,32}$/.test(k[0])).map(([t, x, z, r, n]: (string | number)[]) => {
+      const k: MapMark = { t: t as string, x: Math.max(-128, Math.min(127, (x as number) | 0)), z: Math.max(-128, Math.min(127, (z as number) | 0)), r: ((r as number) | 0) & 15 };
+      if (typeof n === 'string' && n) k.n = n.slice(0, 50);
+      return k;
+    });
+    cm.ver++;
+  }
   close(): void { this.closed = true; this.ws?.close(1000, 'leaving'); this.ws = null; this.state = 'offline'; }
   stats() { return { rtt: this.rtt, inRate: this.inRate, outRate: this.outRate, state: this.state }; }
   get mode(): GameMode { return this.me.mode; }

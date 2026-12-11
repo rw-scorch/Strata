@@ -1,5 +1,5 @@
 import { B, blockId } from '../../blocks';
-import { I, toolId, armorId, getItem, ITEM_LIST, CREATIVE_HIDDEN, maxStack } from '../../items';
+import { I, toolId, armorId, toolInfo, getItem, ITEM_LIST, CREATIVE_HIDDEN, maxStack } from '../../items';
 import { ItemStack, giveItem, emptyInv } from '../../inventory';
 import { moveBody } from '../../physics';
 import type { WorldSim, SimPlayer, Entity, GameHooks } from '../../sim/WorldSim';
@@ -838,6 +838,6 @@ export class Minigame implements GameHooks, Host {
 }
 
 function TOOL_TIER(id: number): number {
-  const m = Math.floor((id - 300) / 5);
-  return [1, 2, 3, 2, 4, 5][m] ?? 0;
+  const m = toolInfo(id)?.m ?? -1;
+  return [1, 2, 3, 2, 4, 5, 2][m] ?? 0;
 }

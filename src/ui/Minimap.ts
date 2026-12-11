@@ -169,6 +169,7 @@ export class Minimap {
   private applyVis(): void {
     const map = this.visible && this.prefMap && this.serverMap;
     const coords = this.visible && this.prefCoords && this.serverCoords;
+    this.mapOn = map; this.coordsOn = coords; this.coordsText = '';
     this.root.style.display = map || coords ? '' : 'none';
     this.canvas.style.display = map ? '' : 'none';
     this.coords.style.display = coords ? '' : 'none';
@@ -214,6 +215,9 @@ export class Minimap {
   }
 
   private layerY = -1;
+  private mapOn = true;
+  private coordsOn = true;
+  private coordsText = '';
   update(): void {
     const now = performance.now();
     const p = this.host.pos();
@@ -222,9 +226,12 @@ export class Minimap {
     const fx = Math.floor(localX(p.x)), fy = Math.floor(p.y), fz = Math.floor(p.z);
     const dirs = ['N', 'NW', 'W', 'SW', 'S', 'SE', 'E', 'NE'];
     const deg = (((p.yaw * 180) / Math.PI) % 360 + 360) % 360;
-    this.coords.textContent = `${fx}, ${fy}, ${fz}  ${dirs[Math.round(deg / 45) % 8]}`;
+    if (this.coordsOn) {
+      const text = `${fx}, ${fy}, ${fz}  ${dirs[Math.round(deg / 45) % 8]}`;
+      if (text !== this.coordsText) { this.coordsText = text; this.coords.textContent = text; }
+    }
     this.updateMarkers(p);
-    if (now - this.lastDraw < 250) return;
+    if (!this.mapOn || now - this.lastDraw < 250) return;
     this.lastDraw = now;
     this.draw(this.g, 160, this.radius, p, now);
   }

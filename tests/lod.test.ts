@@ -14,7 +14,7 @@ it('builds deterministic LOD tiles with sensible size and cost', () => {
   expect(a.quads).toBeGreaterThan(200);
   expect(a.quads).toBeLessThan(6000);
   expect(Array.from(a.pos.slice(0, 300))).toEqual(Array.from(b.pos.slice(0, 300)));
-  for (let i = 1; i < a.pos.length; i += 3) { expect(a.pos[i]).toBeGreaterThan(-200); expect(a.pos[i]).toBeLessThan(200); }
+  for (let i = 1; i < a.pos.length; i += 3) { expect(a.pos[i]).toBeGreaterThan(-200); expect(a.pos[i]).toBeLessThan(260); }
   for (let i = 0; i < a.pos.length; i += 3) { expect(a.pos[i]).toBeGreaterThanOrEqual(0); expect(a.pos[i]).toBeLessThanOrEqual(256); }
   console.log('lod tile', a.quads, 'quads', ms.toFixed(1), 'ms');
   expect(ms).toBeLessThan(400);

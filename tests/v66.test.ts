@@ -30,7 +30,7 @@ const pair = (A: ReadonlySet<string>, Bs: ReadonlySet<string>) => (a: string, b:
 describe('v66 Continuum biome table', () => {
   it('covers every climate with an exact match and uses most biomes', () => {
     const ids = new Set(BIOME_TABLE.map((e) => e.id));
-    for (const b of BIOMES) if (!['island', 'mushroom_fields'].includes(b.id)) expect(ids.has(b.id) || b.id === 'island', b.id).toBe(true);
+    for (const b of BIOMES) if (!['island', 'mushroom_fields', 'tower_karst', 'pillar_forest', 'pale_garden'].includes(b.id)) expect(ids.has(b.id) || b.id === 'island', b.id).toBe(true);
     const vals = [-1.3, -0.9, -0.5, -0.3, -0.12, 0, 0.15, 0.25, 0.4, 0.6, 1.1];
     let n = 0;
     for (const t of vals) for (const h of vals) for (const c of vals) for (const e of [-0.8, 0, 0.8]) for (const pv of [-0.95, -0.5, 0, 0.7]) for (const w of [-0.8, 0.1, 0.8]) {
@@ -52,7 +52,7 @@ describe('v66 Continuum biome table', () => {
       expect(sweep(g, -2048, -2048, 400, 10, pair(DRY_BIOMES, WET_BIOMES)), `dry/wet seed ${seed}`).toBe(0);
       expect(sweep(g, 300, -900, 300, 3, pair(HOT_BIOMES, SNOWY_BIOMES)), `fine hot/snow seed ${seed}`).toBe(0);
     }
-  });
+  }, 30000);
 
   it('keeps rivers and beaches where the water is', () => {
     const g = cont(4242);
@@ -67,7 +67,10 @@ describe('v66 Continuum biome table', () => {
   });
 });
 
+const V66 = 27;
+
 function findCol(g: WorldGenerator, f: (c: ReturnType<WorldGenerator['column']>) => boolean): [number, number] {
+  (g as unknown as { lv: number }).lv = V66;
   for (let r = 0; r < 8000; r += 24) for (let a = 0; a < 32; a++) {
     const x = Math.round(Math.cos((a / 32) * Math.PI * 2) * r), z = Math.round(Math.sin((a / 32) * Math.PI * 2) * r);
     if (f(g.column(x, z))) return [x, z];
@@ -84,10 +87,11 @@ describe('v66 Continuum terrain', () => {
     const cx = Math.floor(x / 16), cz = Math.floor(z / 16);
     let over = 0, shaped = 0;
     for (let dz = -1; dz <= 1; dz++) for (let dx = -1; dx <= 1; dx++) {
-      const a = g.generate(cx + dx, cz + dz).blocks;
-      const b = cont(4242).generate(cx + dx, cz + dz).blocks;
+      const a = g.generate(cx + dx, cz + dz, V66).blocks;
+      const b = cont(4242).generate(cx + dx, cz + dz, V66).blocks;
       expect(a.every((v, i) => v === b[i])).toBe(true);
       for (let lz = 0; lz < 16; lz++) for (let lx = 0; lx < 16; lx++) {
+        (g as unknown as { lv: number }).lv = V66;
         const c = g.column((cx + dx) * 16 + lx, (cz + dz) * 16 + lz), base = Math.floor(c.hf ?? c.height);
         let top = 0;
         for (let y = 470; y > 0; y--) if (blockId(at(a, lx, y, lz)) && blockId(at(a, lx, y, lz)) !== B.WATER) { top = y; break; }
@@ -137,9 +141,9 @@ describe('v66 Continuum terrain', () => {
   it('generates a chunk in reasonable time', () => {
     const g = cont(4242);
     const [x, z] = findCol(g, (c) => (c.jag ?? 0) > 0.8 && c.height > 150);
-    g.generate(Math.floor(x / 16) + 5, Math.floor(z / 16));
+    g.generate(Math.floor(x / 16) + 5, Math.floor(z / 16), V66);
     const t0 = performance.now();
-    for (let i = 0; i < 6; i++) g.generate(Math.floor(x / 16) + i, Math.floor(z / 16) + 1);
+    for (let i = 0; i < 6; i++) g.generate(Math.floor(x / 16) + i, Math.floor(z / 16) + 1, V66);
     expect((performance.now() - t0) / 6).toBeLessThan(400);
   });
 });

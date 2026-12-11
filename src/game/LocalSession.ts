@@ -1,3 +1,5 @@
+import type { MapMark } from '../core/maps';
+import type { ClientMap } from './Session';
 import type { EarthData } from '../core/earth/EarthData';
 import type { Blueprint } from '../core/blueprint';
 import { localSupporterColor } from '../storage/Settings';
@@ -7,7 +9,7 @@ import { fitBorder } from '../core/dimension';
 import { WorldSim, SimPlayer, SimEvent, newPlayer, BlockEntity, entTypeCode, entExtra, freshEndState } from '../core/sim/WorldSim';
 import { Minigame, GameState } from '../core/labs/minigames/Minigame';
 import { WorldGenerator } from '../core/worldgen/WorldGenerator';
-import { MOBS, MobType } from '../core/sim/mobs';
+import { MOBS, MobType, PASTURE_TYPES, TIDE_TYPES, WILD_TYPES } from '../core/sim/mobs';
 import { ENT_KIND } from '../core/protocol';
 import { sanitizeInv, InvOp, cloneStack } from '../core/inventory';
 import { cleanPackList } from '../core/datapack';
@@ -23,10 +25,12 @@ export class LocalSession implements GameSession {
   readonly info: SessionInfo;
   readonly sim: WorldSim;
   readonly me: SimPlayer;
+  gameTick(): number { return this.sim.tickCount; }
   private ev: SessionEvents;
   private meta: WorldMeta;
   private acc = 0;
   private beChunks: Set<string>;
+  private built: Set<string>;
   private chunks: ChunkManager;
   private playStart = Date.now();
   flying = false;
@@ -57,6 +61,7 @@ export class LocalSession implements GameSession {
     this.sim.keepPopulated = true;
     this.sim.populated = new Set(state?.populated ?? []);
     this.beChunks = new Set(state?.beChunks ?? []);
+    this.built = new Set(state?.built ?? []);
     if (state) {
       this.sim.time = state.time;
       this.sim.weather = state.weather;
@@ -73,7 +78,7 @@ export class LocalSession implements GameSession {
     p.op = true;
     if (state?.player) {
       const s = state.player;
-      Object.assign(p, { x: s.x, y: s.y, z: s.z, yaw: s.yaw, pitch: s.pitch, mode: s.mode, health: s.health, food: s.food, sat: s.sat, air: s.air, xp: s.xp, dead: s.dead, spawn: s.spawn, anchor: s.anchor, peakY: s.y });
+      Object.assign(p, { x: s.x, y: s.y, z: s.z, yaw: s.yaw, pitch: s.pitch, mode: s.mode, health: s.health, food: s.food, sat: s.sat, air: s.air, xp: s.xp, dead: s.dead, spawn: s.spawn, anchor: s.anchor, bedAt: s.bedAt, awake: s.awake ?? 0, peakY: s.y });
       p.inv = sanitizeInv(s.inv);
       this.flying = s.flying;
       if (s.homes) p.homes = s.homes;
@@ -82,7 +87,9 @@ export class LocalSession implements GameSession {
     p.supporter = localSupporterColor();
     this.me = p;
     this.pendingMobs = state?.mobs ?? [];
+    this.sim.villagersLoad(state?.villagers);
     if (state?.fixtures) this.sim.loadFixtures(state.fixtures);
+    if (state?.maps) this.sim.mapsLoad(state.maps, state.mapNext);
     this.info = { kind: 'local', name: meta.name, seed: meta.seed, climate: meta.climate, realistic: !!meta.realistic, ...(meta.earth ? { earth: meta.earth } : {}), ...(meta.era ? { era: meta.era } : {}), studio: !!meta.studio, mode: p.mode, difficulty: meta.difficulty, spawn: this.sim.spawn, isOwner: true, arena: meta.arena ?? null };
   }
 
@@ -121,6 +128,9 @@ export class LocalSession implements GameSession {
     } else this.levels = new GenRegistry(state.genBase, state.genPts ?? [], state.genLv);
   }
 
+  markBuilt(cx: number, cz: number): void { this.built.add(chunkKey(cx, cz)); }
+  builtChunks(): ReadonlySet<string> { return this.built; }
+
   chunkLevel(cx: number, cz: number): number { return this.meta.arena ? GEN_LEVEL : this.levels.level(cx, cz); }
   chunkOld(cx: number, cz: number): Uint8Array | null { return this.meta.arena ? null : this.levels.oldMask(cx, cz); }
 
@@ -128,7 +138,7 @@ export class LocalSession implements GameSession {
     const k = chunkKey(cx, cz);
     if (this.beChunks.has(k)) return;
     this.beChunks.add(k);
-    for (const e of ents) this.sim.addGeneratedChest(cx * 16 + e.x, e.y, cz * 16 + e.z, e.items, e.type, e.mob, e.face);
+    for (const e of ents) this.sim.addGeneratedChest(cx * 16 + e.x, e.y, cz * 16 + e.z, e.items, e.type, e.mob, e.face, e.yaw);
   }
 
   private emitVitals(): void {
@@ -160,25 +170,30 @@ export class LocalSession implements GameSession {
       }
       case 'chestLid': ev.chestLid?.(e.x, e.y, e.z, e.n); return;
       case 'sign': ev.sign?.(e.x, e.y, e.z); return;
+      case 'decor': ev.sign?.(e.x, e.y, e.z); return;
+      case 'map': this.mapVer.set(e.id, (this.mapVer.get(e.id) ?? 0) + 1); return;
       case 'signEdit': if (e.p === this.me) ev.signEdit?.(e.x, e.y, e.z, e.b); return;
       case 'screen': {
         const sc = e.p.screen;
         ev.screen(sc.type, sc.x, sc.y, sc.z, e.p.screenTitle);
-        if (sc.type === 'chest' || sc.type === 'furnace') this.onEvent({ e: 'container', key: `${sc.x},${sc.y},${sc.z}` });
+        if (sc.type === 'chest' || sc.type === 'furnace' || sc.type === 'crafter' || sc.type === 'beacon' || sc.type === 'brew') this.onEvent({ e: 'container', key: `${sc.x},${sc.y},${sc.z}` });
         return;
       }
       case 'hurt': ev.hurt(e.amount, e.cause, e.fx, e.fz, e.kb); return;
       case 'death': ev.death(e.msg); return;
       case 'respawn': ev.respawn(e.p.x, e.p.y, e.p.z); return;
       case 'tp': ev.teleport(e.p.x, e.p.y, e.p.z, e.yaw); return;
+      case 'warm': if (e.id === this.me.id) this.chunks.warmUp(e.cx, e.cz); return;
+      case 'chunkReset': { const k = chunkKey(e.cx, e.cz); this.beChunks.delete(k); this.built.delete(k); if (!this.meta.arena) this.levels.set(e.cx, e.cz, GEN_LEVEL); return; }
       case 'msg': if (e.to && e.to !== this.me.id) return; ev.chat(null, e.text, e.kind === 'death' ? 'death' : e.kind === 'error' ? 'error' : 'info', Date.now()); return;
       case 'lightning': ev.lightning(e.x, e.y, e.z); return;
       case 'pmove': ev.pistonMove?.(e.l); return;
       case 'ride': if (e.p === this.me) ev.ride?.(e.id, e.seat ?? 0); return;
       case 'work': if (e.p === this.me) { ev.container('work', 'chest', e.items.map((s) => s ? cloneStack(s) : null)); if (e.offers) ev.enchantOffers?.(e.offers); } return;
-      case 'knock': if (e.p === this.me) ev.knock?.(e.x, e.y, e.z, !!e.set); return;
+      case 'knock': if (e.p === this.me) ev.knock?.(e.x, e.y, e.z, !!e.set, e.spin ?? 0); return;
       case 'effect': if (e.p === this.me) ev.effect?.(e.k, e.t); return;
       case 'dark': if (e.p === this.me) ev.dark?.(e.t); return;
+      case 'sleep': if (e.p === this.me) ev.sleep?.(e.on, e.x, e.y, e.z, e.f); return;
       case 'travel': if (e.p === this.me) ev.travel?.(e.phase, e.nether, e.end); return;
       case 'boom': ev.boom?.(e.x, e.y, e.z, e.r); return;
       case 'weather': ev.weather(e.w, e.d); return;
@@ -190,7 +205,7 @@ export class LocalSession implements GameSession {
       case 'title': if (!e.to || e.to === this.me.id) ev.title(e.text, e.sub); return;
       case 'crucible': ev.crucible?.(e.v); return;
       case 'mobname': ev.mobName?.(String(e.id), e.name); return;
-      case 'trade': if (e.p === this.me) ev.trade?.({ id: String(e.v.id), prof: e.v.prof ?? 0, xp: e.v.vxp ?? 0, uses: [...(e.v.uses ?? [])], seed: e.v.tseed ?? 0 }); return;
+      case 'trade': if (e.p === this.me) ev.trade?.({ id: String(e.v.id), prof: e.v.prof ?? 0, xp: e.v.vxp ?? 0, uses: [...(e.v.uses ?? [])], seed: e.v.tseed ?? 0, vt: e.v.vt ?? 0, cut: this.sim.tradeCut(e.p, e.v) }); return;
       case 'reject': return;
     }
   }
@@ -204,11 +219,15 @@ export class LocalSession implements GameSession {
       if (this.pendingMobs.length && this.chunks.isLoaded(Math.floor(this.me.x), Math.floor(this.me.z))) {
         this.pendingMobs = this.pendingMobs.filter((m) => {
           if (!MOBS[m.type]) return false;
-          if (!this.chunks.isLoaded(Math.floor(m.x), Math.floor(m.z))) return m.type === 'shellward';
+          if (!this.chunks.isLoaded(Math.floor(m.x), Math.floor(m.z))) return m.type === 'shellward' || m.type === 'elderwarden' || WILD_TYPES.has(m.type) || !!(m.tag && (m.tag.t || m.tag.b || m.tag.c || m.tag.sd));
           const e = this.sim.spawnMob(m.type, m.x, m.y, m.z, m.size); e.health = m.health;
           if (m.cube) e.cube = m.cube;
+          if (m.tag) { this.sim.applyPastureTag(e, m.tag); e.health = Math.min(e.maxHealth, m.health); }
+          if (m.vg) e.vgid = m.vg;
+          if (m.hm) e.home = m.hm;
           if (m.name) { e.cname = m.name; e.persistent = true; }
           if (m.type === 'shellward') { e.persistent = true; e.att = m.att; }
+          if (m.ln && !e.leash) this.sim.tieMob(e, { knot: m.ln });
           return false;
         });
       }
@@ -226,7 +245,7 @@ export class LocalSession implements GameSession {
   digStart(x: number, y: number, z: number): void { this.sim.setNow(performance.now()); this.sim.digStart(this.me, x, y, z); }
   digAbort(): void { this.sim.digAbort(this.me); }
   digDone(x: number, y: number, z: number): void { this.sim.setNow(performance.now()); this.sim.digFinish(this.me, x, y, z); }
-  use(x: number, y: number, z: number, nx: number, ny: number, nz: number, force = false, hy = 0.5): void { this.sim.use(this.me, x, y, z, nx, ny, nz, force, hy); }
+  use(x: number, y: number, z: number, nx: number, ny: number, nz: number, force = false, hy = 0.5, hx = 0.5, hz = 0.5): void { this.sim.use(this.me, x, y, z, nx, ny, nz, force, hy, hx, hz); }
   eat(): void { this.sim.setNow(performance.now()); this.sim.eat(this.me); }
   swing(): void { this.sim.setNow(performance.now()); this.sim.swing(this.me); }
   shoot(power: number, yaw: number, pitch: number): void { this.sim.setNow(performance.now()); this.sim.shootBow(this.me, power, yaw, pitch); }
@@ -248,6 +267,16 @@ export class LocalSession implements GameSession {
   }
 
   getBlockEntity(key: string): BlockEntity | undefined { return this.sim.blockEntities.get(key); }
+  private mapVer = new Map<number, number>();
+  private markCache = new Map<number, { at: number; marks: MapMark[] }>();
+  getMap(id: number): ClientMap | null {
+    const data = this.sim.maps.get(id);
+    if (!data) return null;
+    const now = performance.now();
+    let mc = this.markCache.get(id);
+    if (!mc || now - mc.at > 200) this.markCache.set(id, (mc = { at: now, marks: this.sim.mapMarks(id) }));
+    return { data, marks: mc.marks, ver: this.mapVer.get(id) ?? 0 };
+  }
 
   chat(text: string): void {
     const t = text.trim();
@@ -271,21 +300,22 @@ export class LocalSession implements GameSession {
     const chunks = this.chunks.collectDirtySaves();
     if (!this.meta.arena) await WorldStorage.saveChunks(this.meta.id, chunks);
     const mobs: WorldState['mobs'] = [];
-    for (const e of this.sim.entities.values()) if (e.kind === 'mob' && ((!MOBS[e.type as MobType].hostile && e.type !== 'riftcore') || e.type === 'shellward')) mobs.push({ type: e.type as MobType, x: e.x, y: e.y, z: e.z, health: e.health, att: e.att, ...(e.type === 'sulfur_cube' ? { size: e.size, cube: e.cube, name: e.cname } : {}) });
+    for (const e of this.sim.entities.values()) if (e.kind === 'mob' && !(e.persistent && (e.type === 'villager' || e.type === 'hollowkin')) && ((!MOBS[e.type as MobType].hostile && e.type !== 'riftcore') || e.type === 'shellward' || e.type === 'elderwarden')) mobs.push({ type: e.type as MobType, x: e.x, y: e.y, z: e.z, health: e.health, att: e.att, ...(e.type === 'sulfur_cube' ? { size: e.size, cube: e.cube, name: e.cname } : {}), ...(PASTURE_TYPES.has(e.type as MobType) || TIDE_TYPES.has(e.type as MobType) || WILD_TYPES.has(e.type as MobType) ? { tag: this.sim.pastureTag(e), name: e.cname, ...(e.vgid ? { vg: e.vgid } : {}), ...(e.home ? { hm: e.home } : {}) } : {}), ...(e.leash?.knot ? { ln: e.leash.knot } : {}) });
     const now = Date.now();
     this.meta.playTime += now - this.playStart;
     this.playStart = now;
     this.meta.mode = this.me.mode;
     if (this.sim.charter !== 'frontier') this.meta.charter = this.sim.charter; else delete this.meta.charter;
     await WorldStorage.saveState(this.meta, {
-      player: { x: p.x, y: p.y, z: p.z, yaw: p.yaw, pitch: p.pitch, mode: p.mode, flying: this.flying, inv: p.inv, health: p.health, food: p.food, sat: p.sat, air: p.air, xp: p.xp, dead: p.dead, spawn: p.spawn, anchor: p.anchor, homes: p.homes, back: p.back },
+      player: { x: p.x, y: p.y, z: p.z, yaw: p.yaw, pitch: p.pitch, mode: p.mode, flying: this.flying, inv: p.inv, health: p.health, food: p.food, sat: p.sat, air: p.air, xp: p.xp, dead: p.dead, spawn: p.spawn, anchor: p.anchor, bedAt: p.bedAt, awake: p.awake ?? 0, homes: p.homes, back: p.back },
       time: this.sim.time, weather: this.sim.weather, weatherTimer: this.sim.weatherTimer, spawn: this.sim.spawn, end: this.sim.endState,
       blockEntities: [...this.sim.blockEntities.entries()].filter(([k]) => !k.includes(',-64,')), beChunks: [...this.beChunks], mobs, fixtures: this.sim.fixtures(), claims: this.sim.claims.size ? this.sim.claims.save() : undefined,
       dayCycle: this.sim.settings.dayCycle, cheats: this.sim.settings.cheats,
       populated: [...this.sim.populated],
-      genBase: this.levels.base, genPts: this.levels.points.length ? this.levels.points : undefined, genLv: this.levels.encode(),
+      genBase: this.levels.base, genPts: this.levels.points.length ? this.levels.points : undefined, genLv: this.levels.encode(), villagers: this.sim.villagersSave(), built: this.built.size ? [...this.built] : undefined,
       rules: ruleSnapshot(this.sim.settings),
       datapacks: this.sim.dataPacks.length ? this.sim.dataPacks : undefined,
+      maps: this.sim.maps.size ? this.sim.mapsSave() : undefined, mapNext: this.sim.nextMapId || undefined,
     });
   }
 

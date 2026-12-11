@@ -1,7 +1,7 @@
 import { addTemplates, type TrimPattern } from '../trims';
 import { SEA_LEVEL, CHUNK_SIZE } from '../constants';
 import { GH } from './genLevel';
-import { B, CB, NB, BLOCKS, SHAPE_MATS, FACING_DIRS, FENCE_BASE, STAIRS2, SLAB_TOP, STAIRS_UP, makeBlock, bid, sp, shapeBlock, terracottaId, woolId, trapdoorMeta, isWaterLike, isDoorBlock, isGate, LANTERN_HANGING, CAMPFIRE_LIT, SPECIES } from '../blocks';
+import { B, CB, isDoorId, isTrapdoorId, NB, BLOCKS, SHAPE_MATS, FACING_DIRS, FENCE_BASE, isStairsId, SLAB_TOP, STAIRS_UP, makeBlock, bid, sp, shapeBlock, terracottaId, woolId, trapdoorMeta, isWaterLike, isDoorBlock, isGate, LANTERN_HANGING, CAMPFIRE_LIT, SPECIES } from '../blocks';
 import { I, toolId, armorId } from '../items';
 import { Rng, hash2, mix32 } from '../rng';
 import type { ItemStack } from '../inventory';
@@ -175,9 +175,9 @@ export function rotMeta(v: number, r: number): number {
   const id = bid(v), m = (v >>> 8) & 0xff;
   const base = v & ~(0xff << 8);
   let nm = m;
-  if (id === B.STAIRS || id === STAIRS2) nm = (m & ~(3 << 5)) | ((((m >> 5) & 3) + r) & 3) << 5;
+  if (isStairsId(id)) nm = (m & ~(3 << 5)) | ((((m >> 5) & 3) + r) & 3) << 5;
   else if (TORCHES.has(id)) nm = m ? (((m - 1 + r) & 3) + 1) | (m & ~7) : m;
-  else if (id === B.OAK_DOOR) nm = (m & ~(3 << 2)) | ((((m >> 2) & 3) + r) & 3) << 2;
+  else if (isDoorId(id) || isTrapdoorId(id)) nm = (m & ~(3 << 2)) | ((((m >> 2) & 3) + r) & 3) << 2;
   else if (isGate(id)) nm = (m & ~3) | (((m & 3) + r) & 3);
   else if (id === B.DISPENSER || id === B.DROPPER) { const f = F6D[m & 7]; if (f >= 0) nm = (m & ~7) | D6F[(f + r) & 3]; }
   else if (BLOCKS[id]?.orientable) nm = (m & ~3) | (((m & 3) + r) & 3);
@@ -248,7 +248,7 @@ function book(r: Rng): ItemStack {
 
 const PYRAMID: Table = [[I.BONE, 4, 6, 0.55], [I.ROTTEN_FLESH, 3, 7, 0.6], [I.GOLD_INGOT, 2, 7, 0.4], [I.IRON_INGOT, 1, 5, 0.4], [I.EMERALD, 1, 3, 0.35], [I.AETHERITE, 1, 3, 0.15], [I.GOLDEN_APPLE, 1, 1, 0.18], [I.ENCHANTED_BOOK, 1, 1, 0.2], [I.SADDLE, 1, 1, 0.18], [I.GUNPOWDER, 1, 8, 0.35], [I.STRING, 1, 8, 0.35], [B.SAND, 1, 8, 0.25]];
 const JUNGLE: Table = [[I.BONE, 4, 6, 0.5], [I.ROTTEN_FLESH, 3, 7, 0.55], [I.GOLD_INGOT, 2, 7, 0.4], [I.IRON_INGOT, 1, 5, 0.45], [I.EMERALD, 1, 3, 0.3], [I.AETHERITE, 1, 3, 0.12], [I.SADDLE, 1, 1, 0.15], [I.ENCHANTED_BOOK, 1, 1, 0.15], [I.COCOA_BEANS, 2, 6, 0.4]];
-const IGLOO: Table = [[I.APPLE, 1, 3, 0.6], [I.COAL, 1, 4, 0.6], [I.GOLD_NUGGET, 1, 3, 0.5], [toolId(1, 1), 1, 1, 0.3], [I.ROTTEN_FLESH, 1, 1, 0.4], [I.EMERALD, 1, 1, 0.25], [I.WHEAT, 2, 3, 0.4]];
+const IGLOO: Table = [[I.APPLE, 1, 3, 0.6], [I.COAL, 1, 4, 0.6], [I.GOLD_NUGGET, 1, 3, 0.5], [toolId(1, 1), 1, 1, 0.3], [I.ROTTEN_FLESH, 1, 1, 0.4], [I.EMERALD, 1, 1, 0.25], [I.WHEAT, 2, 3, 0.4], [I.DISC_BASE + 8, 1, 1, 0.2]];
 const OUTPOST: Table = [[I.CROSSBOW, 1, 1, 0.5], [I.ARROW, 2, 7, 0.7], [I.WHEAT, 3, 5, 0.6], [I.POTATO, 2, 5, 0.5], [I.CARROT, 3, 5, 0.5], [DARK_OAK_LOG_ITEM(), 2, 3, 0.4], [I.STRING, 1, 6, 0.4], [I.IRON_INGOT, 1, 3, 0.3], [I.EXPERIENCE_BOTTLE, 1, 1, 0.2], [I.ENCHANTED_BOOK, 1, 1, 0.12]];
 const SHIP_SUPPLY: Table = [[I.PAPER, 1, 12, 0.6], [I.POTATO, 2, 6, 0.5], [I.COAL, 2, 8, 0.5], [I.CARROT, 4, 8, 0.4], [I.WHEAT, 8, 21, 0.4], [I.ROTTEN_FLESH, 5, 24, 0.4], [armorId(0, 0), 1, 1, 0.2], [armorId(0, 1), 1, 1, 0.2], [B.TNT, 1, 2, 0.15], [B.PUMPKIN, 1, 3, 0.25], [I.GUNPOWDER, 1, 5, 0.3], [I.BAKED_POTATO, 2, 6, 0.3]];
 const SHIP_MAP: Table = [[I.PAPER, 1, 10, 0.8], [I.COMPASS, 1, 1, 0.35], [I.BOOK, 1, 5, 0.4], [I.FEATHER, 1, 5, 0.4], [I.CLOCK, 1, 1, 0.12], [I.EMERALD, 1, 2, 0.1]];
@@ -794,16 +794,55 @@ interface Compiled { vox: Map<number, Int32Array>; fill: Map<number, Int32Array>
 const compiled = new Map<string, Compiled>();
 const ck = (cx: number, cz: number) => (cx + 0x8000) * 0x10000 + (cz + 0x8000);
 
+const LATE: Partial<Record<LandmarkKind, (b: Build) => void>> = {
+  pillager_outpost(b) {
+    b.origin(4, 4);
+    const PL = DARK_OAK_PLANKS, LOG = DARK_OAK_LOG;
+    const u0 = -6, w0 = 2;
+    for (let u = 0; u <= 2; u++) for (let w = 0; w <= 2; w++) {
+      b.found(u0 + u, -1, w0 + w, B.COBBLESTONE);
+      b.set(u0 + u, 0, w0 + w, PL);
+      b.set(u0 + u, 4, w0 + w, PL);
+      for (let y = 1; y <= 3; y++) b.set(u0 + u, y, w0 + w, u !== 1 && w !== 1 ? LOG : u === 1 && w === 1 ? AIR : fence(5));
+    }
+    b.mob(u0 + 1, 1, w0 + 1, 'chimewisp');
+  },
+  desert_pyramid(b) {
+    b.origin(10, 10);
+    const r = new Rng(mix32(b.p.seed ^ 0xa4c6));
+    for (const [ua, ub] of [[2, 4], [16, 18]]) {
+      const spots: [number, number][] = [];
+      for (let u = ua; u <= ub; u++) for (let w = 8; w <= 12; w++) { b.set(u, 0, w, B.SAND); spots.push([u, w]); }
+      for (let k = 0; k < 2; k++) { const [u, w] = spots.splice(r.int(spots.length), 1)[0]; b.set(u, 0, w, makeBlock(1401, 0)); }
+    }
+  },
+  desert_well(b) {
+    b.origin(0, 0);
+    b.set(1, -3, 0, makeBlock(1401, 1));
+  },
+  ocean_ruin(b) {
+    b.origin(0, 0);
+    const warm = b.p.biome === 'warm_ocean';
+    for (const sub of b.p.subs ?? []) {
+      const r = new Rng(mix32(sub.seed ^ 0x51d6)), n = sub.size === 2 ? 6 : sub.size === 1 ? 4 : 3;
+      for (let k = 0; k < 1 + sub.size; k++) b.set(sub.u + r.int(2 * n - 1) - n + 1, sub.dy, sub.w + r.int(2 * n - 1) - n + 1, warm ? makeBlock(1401, 2) : makeBlock(1402, 3));
+    }
+  },
+};
+export const LATE_LEVEL = 34;
+
 const DESIGNS: Record<LandmarkKind, (b: Build) => void> = {
   desert_pyramid: pyramid, jungle_temple: jungleTemple, swamp_hut: swampHut, igloo, desert_well: well, pillager_outpost: outpost,
   shipwreck, ocean_ruin: oceanRuin, ocean_monument: monument, dungeon, mineshaft,
 };
 
-export function compileLandmark(p: LandmarkPlan): Compiled {
-  const hit = compiled.get(p.id);
+export function compileLandmark(p: LandmarkPlan, lv = 0): Compiled {
+  const late = lv >= LATE_LEVEL && !!LATE[p.kind], key = late ? `${p.id}+` : p.id;
+  const hit = compiled.get(key);
   if (hit) return hit;
   const b = new Build(p, new Rng(mix32(p.seed ^ 0x1a9d)));
   DESIGNS[p.kind](b);
+  if (late) LATE[p.kind]!(b);
   const vox = new Map<number, number[]>(), fill = new Map<number, number[]>(), ents = new Map<number, GenBlockEntity[]>();
   const push = <T>(m: Map<number, T[]>, k: number, ...v: T[]) => { let a = m.get(k); if (!a) m.set(k, (a = [])); a.push(...v); };
   const decode = (key: number): [number, number, number] => { const Y = key % 512, rest = Math.floor(key / 512); return [Math.floor(rest / 1024) - 512, Y, (rest % 1024) - 512]; };
@@ -830,7 +869,7 @@ export function compileLandmark(p: LandmarkPlan): Compiled {
   for (const [k, a] of vox) out.vox.set(k, Int32Array.from(a));
   for (const [k, a] of fill) out.fill.set(k, Int32Array.from(a));
   if (compiled.size > 40) compiled.clear();
-  compiled.set(p.id, out);
+  compiled.set(key, out);
   return out;
 }
 
@@ -855,8 +894,8 @@ export function landmarkTouches(p: LandmarkPlan, cx: number, cz: number): boolea
   return c.vox.has(k) || c.fill.has(k) || c.ents.has(k);
 }
 
-export function stampLandmark(p: LandmarkPlan, bx: number, bz: number, set: (x: number, y: number, z: number, v: number) => void, get: (x: number, y: number, z: number) => number, entities: GenBlockEntity[]): boolean {
-  const c = compileLandmark(p);
+export function stampLandmark(p: LandmarkPlan, bx: number, bz: number, set: (x: number, y: number, z: number, v: number) => void, get: (x: number, y: number, z: number) => number, entities: GenBlockEntity[], lv = 0): boolean {
+  const c = compileLandmark(p, lv);
   const k = ck(Math.floor(bx / S), Math.floor(bz / S));
   const f = c.fill.get(k), v = c.vox.get(k), e = c.ents.get(k);
   if (!f && !v && !e) return false;

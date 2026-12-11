@@ -1,6 +1,9 @@
+import { freezeSlow } from '../core/sim/frost';
+import { FREEZE_START } from '../core/sim/wild';
 import { NETHER_EDGE, borderBox } from '../core/dimension';
-import { Body, moveStep, sampleMedium, boxCollides, BlockReader, Medium, bubbleColumn, bubbleSurface, slipperiness } from '../core/physics';
-import { getBlock, blockId, B, isSoulSand, X, XV } from '../core/blocks';
+import { GRACE_FRICTION } from '../core/sim/tide';
+import { SOFT, Body, moveStep, sampleMedium, boxCollides, BlockReader, Medium, bubbleColumn, bubbleSurface, slipperiness } from '../core/physics';
+import { matDef, getBlock, blockId, B, isSoulSand, X, XV } from '../core/blocks';
 import { MF } from '../core/sim/WorldSim';
 import type { InputState } from '../controls/InputState';
 import type { GameMode } from '../core/constants';
@@ -27,6 +30,8 @@ export class LocalPlayer {
   yaw = 0;
   pitch = 0;
   crouching = false;
+  leatherFeet = false;
+  jumpHeld = false;
   sprinting = false;
   flying = false;
   medium: Medium = { water: false, lava: false, ladder: false, eyeWater: false, cactus: false };
@@ -48,6 +53,17 @@ export class LocalPlayer {
   blocking = false;
   inBubbles = 0;
   levitateT = 0;
+  spinT = 0;
+  slowT = 0;
+  slowLv = 1;
+  slowFallT = 0;
+  frostT = 0;
+  chill = 0;
+  leatherOn = false;
+  speedT = 0; speedLv = 0; jumpT = 0; jumpLv = 0; hasteT = 0; hasteLv = 0;
+  graceT = 0;
+  fatigueT = 0;
+  conduitT = 0;
   elytra = false;
   soulSpeed = 0;
   gliding = false;
@@ -68,12 +84,14 @@ export class LocalPlayer {
   private jumpWas = false;
   depthStrider = 0;
   flow: ((x: number, y: number, z: number) => [number, number] | null) | null = null;
+  geyser: ((x: number, y: number, z: number) => number) | null = null;
   border = 0;
   borderHit = false;
   hooks: PlayerHooks | null = null;
   mayFly = false;
   flySpeed = 0.05;
   stepOverride: number | null = null;
+  platforms: number[] = [];
   safeWalk = false;
   airTop = 0;
   get fallDistance(): number { return this.body.onGround ? 0 : Math.max(0, this.airTop - this.body.y); }
@@ -135,6 +153,7 @@ export class LocalPlayer {
     if (this.flying) f |= MF.FLY;
     if (this.gliding) f |= MF.GLIDE;
     if (this.levitateT > 0) f |= MF.LEVITATE;
+    if (this.spinT > 0) f |= MF.SPIN;
     if (m.water) f |= MF.WATER;
     if (m.eyeWater) f |= MF.EYE_WATER;
     if (m.lava) f |= MF.LAVA;
@@ -231,9 +250,21 @@ export class LocalPlayer {
 
     if (this.noJumpDelay > 0) this.noJumpDelay--;
     const inFluid = m.water || m.lava;
+    this.jumpHeld = input.jump;
     const jumpEdge = input.jump && !this.jumpWas;
     this.jumpWas = input.jump;
     if (this.levitateT > 0) this.levitateT--;
+    if (this.spinT > 0) this.spinT--;
+    if (this.slowT > 0) this.slowT--;
+    if (this.slowFallT > 0) this.slowFallT--;
+    if (this.frostT > 0) this.frostT--;
+    this.chill = this.frostT > 0 && !this.leatherOn ? Math.min(FREEZE_START, this.chill + 1) : Math.max(0, this.chill - 2);
+    if (this.speedT > 0) this.speedT--;
+    if (this.jumpT > 0) this.jumpT--;
+    if (this.hasteT > 0) this.hasteT--;
+    if (this.graceT > 0) this.graceT--;
+    if (this.fatigueT > 0) this.fatigueT--;
+    if (this.conduitT > 0) this.conduitT--;
     if (this.gliding && (b.onGround || inFluid || !this.elytra || this.flying || this.levitateT > 0)) this.gliding = false;
     else if (!this.gliding && jumpEdge && this.elytra && !b.onGround && !inFluid && !this.flying && !m.ladder && this.levitateT <= 0) this.gliding = true;
     if (!this.gliding) { this.rocketT = 0; this.glideTicks = 0; }
@@ -259,7 +290,7 @@ export class LocalPlayer {
       if (inFluid) b.vy += 0.04;
       else if (b.onGround && this.noJumpDelay === 0) {
         const jb = blockId(world.getBlock(Math.floor(b.x), Math.floor(b.y - 0.5000001), Math.floor(b.z)));
-        const base = jb === B.HONEY_BLOCK ? 0.21 : 0.42, hooked = this.hooks?.jump ? this.hooks.jump(base) : base;
+        const base = (jb === B.HONEY_BLOCK ? 0.21 : 0.42) + (this.jumpT > 0 ? 0.1 * this.jumpLv : 0), hooked = this.hooks?.jump ? this.hooks.jump(base) : base;
         if (hooked !== null) {
           b.vy = hooked;
           if (this.sprinting) { b.vx += -sin * 0.2; b.vz += -cos * 0.2; }
@@ -285,6 +316,7 @@ export class LocalPlayer {
       let ds = Math.min(3, this.depthStrider) / 3;
       if (!b.onGround) ds *= 0.5;
       if (ds > 0) { f += (0.546 - f) * ds; acc += (0.1 * (this.sprinting ? 1.3 : 1) - acc) * ds; }
+      if (this.graceT > 0) f = Math.max(f, GRACE_FRICTION);
       const cur = this.flow?.(b.x, b.y, b.z);
       if (cur) { b.vx += cur[0] * 0.014; b.vz += cur[1] * 0.014; }
       if (swimming) {
@@ -300,7 +332,7 @@ export class LocalPlayer {
       const bc = bubbleColumn(world, b.x, b.y + 0.2, b.z);
       if (bc) {
         const top = bubbleSurface(world, b.x, b.y + 0.2, b.z);
-        b.vy = bc === 2 ? Math.min(top ? 2.4 : 1.2, b.vy + (top ? 0.5 : 0.18)) : bc > 0 ? Math.min(top ? 1.8 : 0.7, b.vy + (top ? 0.1 : 0.06)) : Math.max(top ? -0.9 : -0.3, b.vy - 0.03);
+        b.vy = bc > 0 ? Math.min(top ? 1.8 : 0.7, b.vy + (top ? 0.1 : 0.06)) : Math.max(top ? -0.9 : -0.3, b.vy - 0.03);
         this.inBubbles = bc;
       } else this.inBubbles = 0;
       if (!this.sprinting) b.vy -= GRAVITY / 16;
@@ -319,13 +351,14 @@ export class LocalPlayer {
       const f = slip * 0.91;
       const soulBlock = b.onGround && (isSoulSand(under) || under === X(XV.SOUL_SOIL));
       const base = 0.1 + (soulBlock && this.soulSpeed > 0 ? 0.03 * (1 + this.soulSpeed * 0.35) : 0);
-      const speed = b.onGround ? base * (this.sprinting ? 1.3 : 1) * (0.21600002 / (slip * slip * slip)) : this.sprinting ? 0.025999999 : 0.02;
+      const slow = (this.slowT > 0 ? Math.max(0, 1 - 0.15 * this.slowLv) : 1) * (this.speedT > 0 ? 1 + 0.2 * this.speedLv : 1) * freezeSlow(this.chill, FREEZE_START);
+      const speed = (b.onGround ? base * (this.sprinting ? 1.3 : 1) * (0.21600002 / (slip * slip * slip)) : this.sprinting ? 0.025999999 : 0.02) * slow;
       moveRelative(speed);
       if (m.ladder) {
         b.vx = Math.max(-0.15, Math.min(0.15, b.vx));
         b.vz = Math.max(-0.15, Math.min(0.15, b.vz));
         b.vy = Math.max(b.vy, -0.15);
-        if (this.crouching && b.vy < 0) b.vy = 0;
+        if (this.crouching && b.vy < 0 && !m.scaffold) b.vy = 0;
       }
       const vyPre = b.vy;
       this.move(world, b.vx, b.vy, b.vz);
@@ -337,9 +370,11 @@ export class LocalPlayer {
         if (this.soulSpeed === 0 && isSoulSand(world.getBlock(Math.floor(b.x), Math.floor(b.y - 0.2), Math.floor(b.z)))) { b.vx *= 0.4; b.vz *= 0.4; }
       }
       if ((b.hitH || input.jump) && m.ladder) b.vy = 0.2;
-      b.vy = this.levitateT > 0 ? b.vy + (0.05 - b.vy) * 0.2 : (b.vy - GRAVITY) * 0.98;
+      b.vy = this.levitateT > 0 ? b.vy + (0.05 - b.vy) * 0.2 : this.slowFallT > 0 && b.vy <= 0 ? (b.vy - 0.01) * 0.98 : (b.vy - GRAVITY) * 0.98;
       b.vx *= f; b.vz *= f;
     }
+    const lift = this.flying ? 0 : this.geyser?.(b.x, b.y + 0.1, b.z) ?? 0;
+    if (lift) { b.vy = Math.min(lift, Math.max(b.vy, 0) + 0.2); this.airTop = b.y; }
     if (b.onGround && !wasGround && vyBefore < -0.4) this.landed = true;
     if (b.onGround || this.flying || m.water || m.ladder) this.airTop = b.y; else this.airTop = Math.max(this.airTop, b.y);
     this.hooks?.postTick?.();
@@ -353,7 +388,7 @@ export class LocalPlayer {
         this.stepAcc = 0;
         if (!this.crouching) {
           const under = world.getBlock(Math.floor(b.x), Math.floor(b.y - 0.2), Math.floor(b.z));
-          if (blockId(under) !== 0) this.stepSound?.(getBlock(under).sound);
+          if (blockId(under) !== 0) this.stepSound?.(matDef(under).sound);
         }
       }
     }
@@ -374,10 +409,13 @@ export class LocalPlayer {
       if (dz !== b.vz) b.vz = dz;
     }
     if (this.medium.web && !this.flying) { dx *= 0.25; dy *= 0.05; dz *= 0.25; b.vx = 0; b.vy = 0; b.vz = 0; }
+    else if (this.medium.powder && !this.flying) { dx *= 0.45; dz *= 0.45; dy = this.leatherFeet && this.jumpHeld ? 0.08 : Math.max(dy * 0.3, -0.04); b.vy = Math.max(b.vy, -0.1); }
+    SOFT.drop = this.crouching; SOFT.powderWalk = this.leatherFeet; SOFT.platforms = this.platforms.length ? this.platforms : null;
     const box = this.border > 0 ? borderBox(b.x, this.border) : null;
     const wasIn = !!box && b.x >= box.x0 && b.x <= box.x1 && b.z >= box.z0 && b.z <= box.z1;
     const step = this.stepOverride ?? STEP_HEIGHT;
     moveStep(b, dx, dy, dz, world, this.flying || this.medium.water ? STEP_HEIGHT : b.onGround ? step : 0);
+    SOFT.drop = false; SOFT.powderWalk = false; SOFT.platforms = null;
     if (box && wasIn) {
       const lo = (v: number, m: number) => v < m + HW;
       const hi = (v: number, m: number) => v > m - HW;

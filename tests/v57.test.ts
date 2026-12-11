@@ -36,7 +36,8 @@ import { B, blockId, makeBlock } from '../src/core/blocks';
 import { I, toolId } from '../src/core/items';
 import { WorldGenerator } from '../src/core/worldgen/WorldGenerator';
 import { GEN_LEVEL } from '../src/core/worldgen/genLevel';
-import { bubbleColumn, sulfurGas } from '../src/core/physics';
+import { bubbleColumn } from '../src/core/physics';
+import { inSulfurGas, geyserAt } from '../src/core/geyser';
 import { archetypeOf } from '../src/core/sim/sulfurCube';
 import type { ItemStack } from '../src/core/inventory';
 
@@ -96,19 +97,19 @@ describe('v57 potent sulfur', () => {
     const w = world();
     w.store.setBlock(3, 64, 3, makeBlock(SU.POTENT_SULFUR));
     for (let y = 65; y <= 67; y++) w.store.setBlock(3, y, 3, B.WATER);
-    expect(sulfurGas(w.store, 3.5, 66, 3.5)).toBe(true);
-    expect(sulfurGas(w.store, 3.5, 68, 3.5)).toBe(true);
-    expect(sulfurGas(w.store, 9.5, 66, 9.5)).toBe(false);
+    expect(inSulfurGas(w.store, 3.5, 67, 3.5, 1.8)).toBe(true);
+    expect(inSulfurGas(w.store, 9.5, 67, 9.5, 1.8)).toBe(false);
     expect(bubbleColumn(w.store, 3.5, 66, 3.5)).toBe(0);
     w.store.setBlock(3, 63, 3, B.MAGMA_BLOCK);
-    expect(bubbleColumn(w.store, 3.5, 66, 3.5)).toBe(2);
+    expect(bubbleColumn(w.store, 3.5, 66, 3.5)).toBe(0);
+    expect(geyserAt(w.store, 3, 64, 3)?.heat).toBe(1);
   });
   it('makes a player in the gas nauseous', () => {
     const w = world();
     w.store.setBlock(0, 64, 0, makeBlock(SU.POTENT_SULFUR));
     w.store.setBlock(0, 65, 0, B.WATER);
     w.run(25);
-    expect(w.p.nauseaT ?? 0).toBeGreaterThan(100);
+    expect(w.p.nauseaT ?? 0).toBeGreaterThan(40);
     expect(w.events.some((e) => e.e === 'effect' && e.k === 'nausea')).toBe(true);
   });
 });

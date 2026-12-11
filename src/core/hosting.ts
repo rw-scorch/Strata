@@ -13,6 +13,8 @@ export interface HostState {
   sub: string | null;
   customer: string | null;
   comp?: boolean;
+  sup?: number;
+  supPid?: string;
   ev?: string[];
 }
 
@@ -25,6 +27,7 @@ export interface HostView {
   purgeAt: number;
   paid: boolean;
   renewing: boolean;
+  sup: boolean;
 }
 
 export function freshHost(now: number, days: number): HostState {
@@ -34,16 +37,23 @@ export function freshHost(now: number, days: number): HostState {
 const LIVE = new Set(['active', 'trialing', 'past_due']);
 
 export function hostView(h: HostState | null | undefined, now: number): HostView {
-  if (!h) return { phase: 'off', until: 0, lockAt: 0, purgeAt: 0, paid: false, renewing: false };
-  const until = Math.max(h.free, h.paid);
+  if (!h) return { phase: 'off', until: 0, lockAt: 0, purgeAt: 0, paid: false, renewing: false, sup: false };
+  const sup = h.sup ?? 0;
+  const until = Math.max(h.free, h.paid, sup);
   const lockAt = until + HOST_GRACE;
   const purgeAt = lockAt + HOST_PURGE_DAYS * DAY;
   const renewing = !!h.sub && LIVE.has(h.status ?? '');
-  const base = { until, lockAt, purgeAt, paid: h.paid > now, renewing };
+  const base = { until, lockAt, purgeAt, paid: h.paid > now, renewing, sup: sup > now && sup >= h.paid && sup > h.free };
   if (h.comp) return { ...base, phase: 'comp' };
   if (now < lockAt) return { ...base, phase: 'active' };
   if (now < purgeAt) return { ...base, phase: 'locked' };
   return { ...base, phase: 'purge' };
+}
+
+export function coverBySupporter(h: HostState, until: number): boolean {
+  if (!Number.isFinite(until) || until <= (h.sup ?? 0)) return false;
+  h.sup = until;
+  return true;
 }
 
 export interface SubEvent { event: string; sub: string; status: string; until: number; customer?: string | null }
@@ -73,6 +83,7 @@ export function hostLine(v: HostView, now: number): string {
     case 'off': return '';
     case 'comp': return 'Hosted free by the server admin.';
     case 'active':
+      if (v.sup) return `Hosted free with your Supporter membership, covered until ${fmtDay(v.until)}.`;
       if (v.renewing) return `Realm Hosting active, renews ${fmtDay(v.until)}.`;
       if (v.paid) return `Hosting paid until ${fmtDay(v.until)} (not renewing).`;
       return `Free hosting ends in ${daysLeft(v.until, now)} day${daysLeft(v.until, now) === 1 ? '' : 's'} (${fmtDay(v.until)}).`;

@@ -36,7 +36,7 @@ function world(opts: { roof: boolean; torches?: boolean }) {
   return { sim, p };
 }
 
-const hostiles = (sim: WorldSim) => [...sim.entities.values()].filter((e) => e.kind === 'mob' && MOBS[e.type as MobType].hostile);
+const hostiles = (sim: WorldSim) => [...sim.entities.values()].filter((e) => e.kind === 'mob' && MOBS[e.type as MobType].hostile && e.type !== 'bogslime');
 
 it('monsters spawn in a dark roofed room during the day but not on the sunny surface', () => {
   const { sim } = world({ roof: true });

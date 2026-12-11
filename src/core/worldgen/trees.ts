@@ -1,4 +1,4 @@
-import { B, makeBlock, FACING_DIRS, sp, SPECIES, X, XV, bid, PB, SHELF_GROWN } from '../blocks';
+import { B, makeBlock, FACING_DIRS, sp, SPECIES, X, XV, bid, PB, SHELF_GROWN, VB, MOSS_TIP, heartMeta, HEART_DORMANT } from '../blocks';
 
 export type TreeSet = (x: number, y: number, z: number, v: number, leaf: boolean) => void;
 
@@ -132,16 +132,16 @@ export function cherry(set: TreeSet, x: number, y: number, z: number, h: number,
   }
 }
 
-export function mangrove(set: TreeSet, x: number, y: number, z: number, h: number, rnd: (n: number) => number, depth: number): void {
-  const log = sp(B.OAK_LOG, SPECIES.MANGROVE), leaf = sp(B.OAK_LEAVES, SPECIES.MANGROVE);
+export function mangrove(set: TreeSet, x: number, y: number, z: number, h: number, rnd: (n: number) => number, depth: number, roots = 0): void {
+  const log = sp(B.OAK_LOG, SPECIES.MANGROVE), leaf = sp(B.OAK_LEAVES, SPECIES.MANGROVE), root = roots || log;
   const base = y + 2;
   for (let i = 0; i < h; i++) set(x, base + i, z, log, false);
   for (const [dx, dz] of [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [-1, -1]]) {
     if (rnd(4) === 0) continue;
     const reach = 1 + rnd(2);
     let rx = x, ry = base, rz = z;
-    for (let i = 0; i < reach; i++) { rx += dx; rz += dz; ry -= i === 0 ? 0 : 1; set(rx, ry, rz, log, false); }
-    for (let yy = ry - 1; yy >= y - depth - 1; yy--) set(rx, yy, rz, log, false);
+    for (let i = 0; i < reach; i++) { rx += dx; rz += dz; ry -= i === 0 ? 0 : 1; set(rx, ry, rz, root, false); }
+    for (let yy = ry - 1; yy >= y - depth - 1; yy--) set(rx, yy, rz, root, false);
   }
   const top = base + h;
   for (let dy = -2; dy <= 1; dy++) {
@@ -217,4 +217,26 @@ export function poplar(set: TreeSet, x: number, y: number, z: number, h: number,
     for (let oz = -1; oz <= 1; oz++) for (let ox = -1; ox <= 1; ox++) for (let oy = 0; oy <= 1; oy++) if (rnd(5)) set(x + dx * 3 + ox, by + oy, z + dz * 3 + oz, leaf, true);
   }
   for (let k = 1; k <= 3; k++) shelfMushroom(set, x, y + k, z, rnd, 9);
+}
+
+export function paleOak(set: TreeSet, x: number, y: number, z: number, h: number, rnd: (n: number) => number, heart = false): void {
+  const log = makeBlock(VB.PALE_OAK_LOG), leaf = makeBlock(VB.PALE_OAK_LEAVES);
+  for (let i = 0; i < h; i++) for (const [a, c] of [[0, 0], [1, 0], [0, 1], [1, 1]]) set(x + a, y + i, z + c, log, false);
+  if (heart) { const [a, c] = [[0, 0], [1, 0], [0, 1], [1, 1]][rnd(4)]; set(x + a, y + 2 + rnd(Math.max(1, h - 4)), z + c, makeBlock(VB.CREAKING_HEART, heartMeta(0, HEART_DORMANT, true)), false); }
+  const top = y + h;
+  for (let ly = top - 2; ly <= top + 1; ly++) {
+    const r = ly === top + 1 ? 2 : ly === top - 2 ? 3 : 4;
+    for (let ox = -r; ox <= r + 1; ox++) for (let oz = -r; oz <= r + 1; oz++) {
+      const ex = ox < 0 ? -ox : ox > 1 ? ox - 1 : 0, ez = oz < 0 ? -oz : oz > 1 ? oz - 1 : 0;
+      if (ex + ez > r + (ly === top ? 1 : 0)) continue;
+      if (ex === r && ez === r && rnd(2)) continue;
+      set(x + ox, ly, z + oz, leaf, true);
+      if (ly === top - 2 && (ex > 0 || ez > 0) && rnd(4) === 0) {
+        const n = 1 + rnd(3);
+        for (let k = 1; k <= n; k++) set(x + ox, ly - k, z + oz, makeBlock(VB.PALE_HANGING_MOSS, k === n ? MOSS_TIP : 0), true);
+      }
+    }
+  }
+  const stubs: [number, number][] = [[-1, rnd(2)], [2, rnd(2)], [rnd(2), -1], [rnd(2), 2]];
+  for (let i = 0; i < 4; i++) if (rnd(3) === 0) { const [ox, oz] = stubs[i]; set(x + ox, top - 2 - rnd(2), z + oz, log, false); }
 }

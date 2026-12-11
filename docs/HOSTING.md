@@ -24,3 +24,6 @@ Server admin console > Hosting on any world: free hosting on or off (a free worl
 
 ## Exports
 Export to singleplayer streams the whole world (changed chunks, chests and other block entities, structure progress, the owner's inventory and position, and the world's hidden generation seed so untouched land regenerates identically) and saves it into Singleplayer on that device, with an option to download the file. Files import through Singleplayer > Import.
+
+## Supporters
+A Supporter gets one online world hosted free while the membership runs. The world page shows "Hosted free with your Supporter membership" and the date the cover runs to. See `docs/SUPPORTER.md`.

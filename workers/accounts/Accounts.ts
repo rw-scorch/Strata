@@ -1,5 +1,6 @@
 import { DurableObject } from 'cloudflare:workers';
 import { COS_BY_ID, CRATES, CRATE_BY_ID, KEY_CAP, cleanEquipped, crateOffer, dayIndex, priceOf, type Equipped } from '../../src/core/shop';
+import { SUPPORTER_WELCOME_SHARDS, shardsEarned, welcomeSession, claimHostSlot } from '../../src/core/supporter';
 
 export const NAME_RE = /^[A-Za-z0-9_]{3,16}$/;
 const ITER = 100000;
@@ -43,6 +44,7 @@ export class Accounts extends DurableObject<Record<string, unknown>> {
     this.sql.exec('CREATE TABLE IF NOT EXISTS crates (pid TEXT NOT NULL, crate TEXT NOT NULL, n INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (pid, crate))');
     this.sql.exec('CREATE TABLE IF NOT EXISTS staff (pid TEXT PRIMARY KEY, role TEXT NOT NULL, by TEXT, at INTEGER NOT NULL)');
     this.sql.exec('CREATE TABLE IF NOT EXISTS shard_orders (session TEXT PRIMARY KEY, pid TEXT NOT NULL, shards INTEGER NOT NULL, at INTEGER NOT NULL)');
+    this.sql.exec('CREATE TABLE IF NOT EXISTS sup_host (pid TEXT PRIMARY KEY, room TEXT NOT NULL, at INTEGER NOT NULL)');
   }
 
   private limited(ip: string, max: number): boolean {
@@ -67,7 +69,7 @@ export class Accounts extends DurableObject<Record<string, unknown>> {
       const u = this.user(name);
       return out({ registered: !!u, owner: !!u && u.pid === pid, name: u?.name ?? null });
     }
-    if (url.pathname === '/supporter') return out(this.supporter(url.searchParams.get('pid') ?? ''));
+    if (url.pathname === '/supporter') { const pid = url.searchParams.get('pid') ?? ''; const welcome = this.welcome(pid); return out({ ...this.supporter(pid), welcome }); }
     if (url.pathname === '/cosmetics') return out(this.equippedOf(url.searchParams.get('pid') ?? ''));
     if (url.pathname === '/shop/balance') { const pid = url.searchParams.get('pid') ?? ''; return out({ shards: this.wallet(pid).shards, exempt: this.exempt(pid) }); }
     if (url.pathname === '/staff') return out({ role: this.roleOf(url.searchParams.get('pid') ?? '') });
@@ -191,6 +193,17 @@ export class Accounts extends DurableObject<Record<string, unknown>> {
 
   private exempt(pid: string): boolean { return this.roleOf(pid) === 'owner'; }
 
+  private welcome(pid: string): boolean {
+    if (!pid || !this.supporter(pid).active) return false;
+    if (!this.sql.exec('SELECT pid FROM users WHERE pid = ?', pid).toArray().length) return false;
+    const key = welcomeSession(pid);
+    if (this.sql.exec('SELECT session FROM shard_orders WHERE session = ?', key).toArray().length) return false;
+    this.sql.exec('INSERT INTO shard_orders (session, pid, shards, at) VALUES (?, ?, ?, ?)', key, pid, SUPPORTER_WELCOME_SHARDS, Date.now());
+    this.ensureWallet(pid);
+    this.sql.exec('UPDATE wallet SET shards = shards + ? WHERE pid = ?', SUPPORTER_WELCOME_SHARDS, pid);
+    return true;
+  }
+
   private grant(pid: string, item: string, how: string): void {
     this.sql.exec('INSERT OR IGNORE INTO owned (pid, item, at, how) VALUES (?, ?, ?, ?)', pid, item, Date.now(), how);
   }
@@ -214,8 +227,10 @@ export class Accounts extends DurableObject<Record<string, unknown>> {
       if (!pid || n <= 0 || n > 10) return out({ error: 'Bad earn' }, 400);
       if (!this.sql.exec('SELECT pid FROM users WHERE pid = ?', pid).toArray().length) return out({ error: 'No such player' }, 404);
       this.ensureWallet(pid);
-      this.sql.exec('UPDATE wallet SET shards = shards + ? WHERE pid = ?', n, pid);
-      return out({ ok: true, shards: this.wallet(pid).shards });
+      this.welcome(pid);
+      const got = shardsEarned(n, this.supporter(pid).active);
+      this.sql.exec('UPDATE wallet SET shards = shards + ? WHERE pid = ?', got, pid);
+      return out({ ok: true, shards: this.wallet(pid).shards, got });
     }
     if (path === '/shop/spend') {
       const pid = str('pid'), n = typeof b.shards === 'number' ? Math.floor(b.shards) : 0;
@@ -241,7 +256,7 @@ export class Accounts extends DurableObject<Record<string, unknown>> {
     const u = this.sql.exec<UserRow>('SELECT * FROM users WHERE pid = ?', str('id')).toArray()[0];
     if (!u || !same(u.psecret, str('secret'))) return out({ error: 'Sign in again to use the shop.' }, 401);
     const pid = u.pid;
-    if (path === '/shop/state') return out(this.shopState(pid));
+    if (path === '/shop/state') { this.welcome(pid); return out(this.shopState(pid)); }
     if (path === '/shop/daily') {
       const w = this.wallet(pid), day = dayIndex(Date.now());
       if (w.daily >= day) return out({ error: 'You have already claimed today\'s key. Come back tomorrow.' }, 409);
@@ -318,7 +333,8 @@ export class Accounts extends DurableObject<Record<string, unknown>> {
       const u = this.sql.exec<UserRow>('SELECT * FROM users WHERE pid = ?', str('id')).toArray()[0];
       if (!u || !same(u.psecret, str('secret'))) return out({ error: 'Sign in again to manage your supporter status.' }, 401);
       const row = this.sql.exec<{ customer: string | null; [k: string]: SqlStorageValue }>('SELECT customer FROM supporters WHERE pid = ?', u.pid).toArray()[0];
-      return out({ ...this.supporter(u.pid), ok: true, name: u.name, pid: u.pid, customerId: row?.customer ?? null });
+      const welcome = this.welcome(u.pid);
+      return out({ ...this.supporter(u.pid), ok: true, name: u.name, pid: u.pid, customerId: row?.customer ?? null, welcome });
     }
     if (path === '/sup/event') {
       const id = str('event');
@@ -336,7 +352,18 @@ export class Accounts extends DurableObject<Record<string, unknown>> {
       const cur = this.sql.exec('SELECT pid FROM supporters WHERE pid = ?', pid).toArray()[0];
       if (!cur) this.sql.exec('INSERT INTO supporters (pid, customer, sub, status, until) VALUES (?, ?, ?, ?, ?)', pid, customer || null, sub || null, status, until ?? 0);
       else this.sql.exec('UPDATE supporters SET customer = COALESCE(?, customer), sub = COALESCE(?, sub), status = COALESCE(?, status), until = COALESCE(?, until) WHERE pid = ?', customer || null, sub || null, status, until, pid);
+      this.welcome(pid);
       return out({ ok: true, pid });
+    }
+    if (path === '/sup/host') {
+      const pid = str('pid'), room = str('room');
+      const sup = pid && room ? this.supporter(pid) : null;
+      if (!sup?.active) return out({ ok: false });
+      const row = this.sql.exec<{ room: string; at: number; [k: string]: SqlStorageValue }>('SELECT room, at FROM sup_host WHERE pid = ?', pid).toArray()[0];
+      const c = claimHostSlot(row ? { room: row.room, at: row.at } : null, room, Date.now());
+      if (!c.ok) return out({ ok: false, room: c.slot.room });
+      this.sql.exec('INSERT OR REPLACE INTO sup_host (pid, room, at) VALUES (?, ?, ?)', pid, c.slot.room, c.slot.at);
+      return out({ ok: true, until: sup.until });
     }
     if (path === '/sup/color') {
       const u = this.sql.exec<UserRow>('SELECT * FROM users WHERE pid = ?', str('id')).toArray()[0];

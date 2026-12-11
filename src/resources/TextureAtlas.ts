@@ -1,12 +1,15 @@
 import { leafFringe } from './leafFringe';
+import { defaultParticleSprites, DEFAULT_PARTICLES } from './defaultParticles';
 import { COLORS } from '../core/blocks';
 import { DRAGON_HEAD_PARTS, DRAGON_HEAD_UV, HEAD_TILE_KEYS, headBox, headLocalFace, headTileKey } from '../core/dragonHead';
 import * as THREE from 'three';
-import { isSlabId, isStairsId, SLAB2, STAIRS2, gateVisual } from '../core/blocks';
-import { CB, BLOCKS, BlockDef, B, SHAPE_MATS, customBoxes, CUSTOM_BOX, ID_LIMIT, isBaseId, CAVE_TEX, makeBlock, SPRITE_BLOCKS } from '../core/blocks';
-import { ITEMS, ItemDef, ITEM_BY_KEY } from '../core/items';
+import { isSlabId, isStairsId, shapeOffset, gateVisual, isShelf, isStatue, statueStage } from '../core/blocks';
+import { golemTexture } from '../core/sim/echo';
+import { CB, EB, BLOCKS, BlockDef, B, SHAPE_MATS, customBoxes, CUSTOM_BOX, ID_LIMIT, isBaseId, CAVE_TEX, makeBlock, SPRITE_BLOCKS, STRAW_BED } from '../core/blocks';
+import { ITEMS, ItemDef, ITEM_BY_KEY, I } from '../core/items';
+import { potionColor } from '../core/brewing';
 import { BIOMES } from '../core/worldgen/biomes';
-import { defaultBlockTexture, defaultItemTexture, cloudTexture, hudIcon, Px } from './DefaultTextures';
+import { defaultBlockTexture, defaultItemTexture, defaultHeldTexture, cloudTexture, hudIcon, Px } from './DefaultTextures';
 import type { ComposedPack, ImageSource } from './ResourcePackManager';
 import type { AnimInfo } from './ResourcePackImporter';
 import { decodeTrim, trimRGB, trimDarker, armorMaterialIndex, TRIM_PATTERNS } from '../core/trims';
@@ -17,7 +20,7 @@ const SAME_TRIM: Record<string, number> = { iron: 1, gold: 5, aetherite: 7, cind
 export const FACE_SLOTS = 8;
 export const ATLAS_COLS = 32;
 export const ICON_SIZE = 32;
-type IsoBox = { b: number[]; top: number; left: number; right: number; ct?: number[]; cs?: number[] };
+type IsoBox = { b: number[]; top: number; left: number; right: number; ct?: number[]; cs?: number[]; cr?: number[] };
 export const ICON_COLS = 16;
 
 export interface AnimatedTile {
@@ -71,6 +74,8 @@ function grayscaleLike(c: HTMLCanvasElement): boolean {
   return n > 0 && gray / n >= 0.75;
 }
 
+const TIDE_SIZES = new Set(['cod:32x32', 'salmon:32x32', 'pufferfish:32x32', 'tropical_a:32x32', 'tropical_b:32x32', 'frog:48x48', 'tadpole:16x16', 'fox:48x32', 'fox_sleep:48x32', 'fox_snow:48x32', 'fox_snow_sleep:48x32', 'parrot_red_blue:32x32', 'parrot_blue:32x32', 'parrot_green:32x32', 'parrot_yellow_blue:32x32', 'parrot_grey:32x32', 'allay:32x32', 'sniffer:192x192', 'vex:32x32', 'vex_charging:32x32', 'pot_base:32x32', 'pot_side:16x16']);
+
 export class TextureAtlas {
   readonly canvas: HTMLCanvasElement;
   readonly texture: THREE.CanvasTexture;
@@ -83,6 +88,7 @@ export class TextureAtlas {
   fireFrames = 1;
   readonly entityTextures = new Map<string, THREE.Texture>();
   readonly entityCanvases = new Map<string, HTMLCanvasElement>();
+  readonly particleTiles: Record<string, number[]> = {};
   sunTexture!: THREE.Texture;
   endSkyTexture!: THREE.Texture;
   moonTexture!: THREE.Texture;
@@ -130,6 +136,8 @@ export class TextureAtlas {
     };
 
     const chestTex = this.chestFaces();
+    const copperTex = this.chestFaces('ent_chest_copper', 'copper_');
+    const stageTex = ['exposed', 'weathered', 'oxidized'].map((st) => this.chestFaces(`ent_chest_copper_${st}`, `${st}_copper_`));
     for (const [k, c] of Object.entries(this.dragonHeadFaces() ?? {})) sources.set(k, { canvas: c, fromPack: true });
     for (const b of BLOCKS) {
       if (!b) continue;
@@ -138,6 +146,10 @@ export class TextureAtlas {
       const o = b.id * FACE_SLOTS;
       if (b.id === B.CHEST && chestTex) {
         for (const [k, c] of Object.entries(chestTex)) sources.set(k, { canvas: c, fromPack: true });
+      }
+      if (b.id === EB.COPPER_CHEST && copperTex) {
+        for (const [k, c] of Object.entries(copperTex)) sources.set(k, { canvas: c, fromPack: true });
+        for (const t of stageTex) if (t) for (const [k, c] of Object.entries(t)) sources.set(k, { canvas: c, fromPack: true });
       }
       blockTiles[o] = get(faceKey('px'));
       blockTiles[o + 1] = get(faceKey('nx'));
@@ -164,6 +176,8 @@ export class TextureAtlas {
     special.waterFlow = get('water_flow');
     special.lavaFlow = get('lava_flow');
     special.waterSide = special.water;
+    if (pack) for (const [k, v] of pack.special) if (k.startsWith('ptc_')) this.particleTiles[k.slice(4)] = v.split('|').map((p) => get(p));
+    for (const k of DEFAULT_PARTICLES) if (!this.particleTiles[k]?.length) this.particleTiles[k] = defaultParticleSprites(k).map((c, i) => { sources.set(`strata_ptc_${k}_${i}`, { canvas: c, fromPack: false }); return get(`strata_ptc_${k}_${i}`); });
 
     if (pack) {
       const grassTop = this.tileCanvases[blockTiles[B.GRASS * FACE_SLOTS + 2]];
@@ -189,7 +203,9 @@ export class TextureAtlas {
     }
 
     let tileSize = 16;
-    for (const c of this.tileCanvases) tileSize = Math.max(tileSize, c.width);
+    const hiRes = new Set<number>();
+    for (const b of BLOCKS) if (b && isShelf(b.id)) hiRes.add(blockTiles[b.id * FACE_SLOTS]);
+    this.tileCanvases.forEach((c, i) => { if (!hiRes.has(i)) tileSize = Math.max(tileSize, c.width); });
     tileSize = Math.min(maxTile, 1 << Math.ceil(Math.log2(tileSize)));
     const n = this.tileCanvases.length;
     const rows = Math.ceil(n / ATLAS_COLS);
@@ -253,11 +269,11 @@ export class TextureAtlas {
   private buildEntities(): void {
     if (!this.pack) { this.shulkerFallback(); return; }
     for (const [k, path] of this.pack.special) {
-      if (!k.startsWith('ent_') || k.startsWith('ent_vprof_') || k === 'ent_villager_type') continue;
+      if (!k.startsWith('ent_') || k.startsWith('ent_vprof_') || k.startsWith('ent_vtype_') || k.startsWith('ent_zvprof_') || k.startsWith('ent_zvtype_') || k === 'ent_villager_type') continue;
       const src = this.pack.files.get(path);
       if (!src) continue;
       const c = toCanvas(src);
-      if (!((k.startsWith('ent_arrow') || k.startsWith('ent_breeze')) && c.width === 32 && c.height === 32) && ((c.width !== 64 && c.width !== 128) || ![32, 64, 128].includes(c.height))) continue;
+      if (k !== 'ent_beacon_beam' && !k.startsWith('ent_map_') && k !== 'ent_fishing_hook' && k !== 'ent_lead_knot' && !k.startsWith('ent_painting_') && k !== 'ent_trident' && k !== 'ent_trident_riptide' && !((k.startsWith('ent_arrow') || k.startsWith('ent_breeze')) && c.width === 32 && c.height === 32) && !TIDE_SIZES.has(`${k.slice(4).replace(/_pattern_\d$/, '').replace(/^(axolotl|frog)_.*/, '$1')}:${c.width}x${c.height}`) && !(k.startsWith('ent_potp_') && c.width === 16 && c.height === 16) && ((c.width !== 64 && c.width !== 128) || ![32, 64, 128].includes(c.height))) continue;
       const t = new THREE.CanvasTexture(c);
       t.magFilter = THREE.NearestFilter;
       t.minFilter = THREE.NearestMipmapLinearFilter;
@@ -282,10 +298,44 @@ export class TextureAtlas {
       this.entityTextures.set(`${k}_saddled`, t);
       this.entityCanvases.set(`${k}_saddled`, c);
     }
+    const wl = ['warden_bioluminescent_layer', 'warden_heart', 'warden_pulsating_spots_1', 'warden_pulsating_spots_2'].map((k) => this.entityCanvases.get(k)).filter((c): c is HTMLCanvasElement => !!c);
+    if (wl.length) {
+      const c = document.createElement('canvas');
+      c.width = wl[0].width; c.height = wl[0].height;
+      const g = c.getContext('2d')!;
+      for (const l of wl) g.drawImage(l, 0, 0, c.width, c.height);
+      const t = new THREE.CanvasTexture(c);
+      t.magFilter = THREE.NearestFilter; t.minFilter = THREE.NearestMipmapLinearFilter; t.generateMipmaps = true; t.flipY = false; t.colorSpace = THREE.NoColorSpace;
+      this.entityTextures.set('warden_glow', t);
+      this.entityCanvases.set('warden_glow', c);
+    }
+    const zbase = this.entityCanvases.get('zombie_villager');
+    if (zbase && zbase.width === 64 && zbase.height === 64) {
+      const layer = (key: string) => { const pth = this.pack!.special.get(key); const src = pth ? this.pack!.files.get(pth) : undefined; if (!src) return null; const c = toCanvas(src); return c.width === 64 && c.height === 64 ? c : null; };
+      for (const vt of ['plains', 'desert', 'jungle', 'savanna', 'snow', 'swamp', 'taiga']) {
+        const typeC = layer(`ent_zvtype_${vt}`);
+        if (vt !== 'plains' && !typeC) continue;
+        for (const pr of ['none', 'farmer', 'librarian', 'toolsmith', 'armorer', 'butcher', 'fletcher', 'cleric', 'mason', 'fisherman', 'cartographer', 'leatherworker', 'shepherd', 'weaponsmith']) {
+          const pc = pr === 'none' ? null : layer(`ent_zvprof_${pr}`);
+          if (!typeC && !pc) continue;
+          const c = document.createElement('canvas');
+          c.width = 64; c.height = 64;
+          const g = c.getContext('2d')!;
+          g.drawImage(zbase, 0, 0);
+          if (typeC) g.drawImage(typeC, 0, 0);
+          if (pc) g.drawImage(pc, 0, 0);
+          const t = new THREE.CanvasTexture(c);
+          t.magFilter = THREE.NearestFilter; t.minFilter = THREE.NearestMipmapLinearFilter; t.generateMipmaps = true; t.flipY = false; t.colorSpace = THREE.NoColorSpace;
+          this.entityTextures.set(vt === 'plains' ? `zombie_villager_${pr}` : `zombie_villager_${vt}_${pr}`, t);
+        }
+      }
+    }
     const base = this.entityCanvases.get('villager');
     if (base) {
       const layer = (key: string) => { const pth = this.pack!.special.get(key); const src = pth ? this.pack!.files.get(pth) : undefined; if (!src) return null; const c = toCanvas(src); return c.width === 64 && c.height === 64 ? c : null; };
-      const typeC = layer('ent_villager_type');
+      for (const vt of ['plains', 'desert', 'jungle', 'savanna', 'snow', 'swamp', 'taiga']) {
+      const typeC = layer(vt === 'plains' ? 'ent_villager_type' : `ent_vtype_${vt}`);
+      if (vt !== 'plains' && !typeC) continue;
       for (const pr of ['none', 'farmer', 'librarian', 'toolsmith', 'armorer', 'butcher', 'fletcher', 'cleric', 'mason', 'fisherman', 'cartographer', 'leatherworker', 'shepherd', 'weaponsmith']) {
         const c = document.createElement('canvas');
         c.width = 64; c.height = 64;
@@ -300,7 +350,8 @@ export class TextureAtlas {
         t.generateMipmaps = true;
         t.flipY = false;
         t.colorSpace = THREE.NoColorSpace;
-        this.entityTextures.set(`villager_${pr}`, t);
+        this.entityTextures.set(vt === 'plains' ? `villager_${pr}` : `villager_${vt}_${pr}`, t);
+      }
       }
     }
   }
@@ -405,6 +456,88 @@ export class TextureAtlas {
     return t;
   }
 
+  private potionIcons = new Map<string, string>();
+  potionLayer(id: number): HTMLCanvasElement | null {
+    const k = id === I.TIPPED_ARROW ? 'tipped_arrow_head' : 'potion_overlay';
+    const p = this.pack?.special.get(`tex:${k}`);
+    if (p && this.pack!.files.has(p)) return toCanvas(this.pack!.files.get(p)!);
+    const d = defaultItemTexture(k);
+    return d ? toCanvas(d) : null;
+  }
+  potionIconStyle(id: number, pt: number): string {
+    const key = `${id}:${pt}`;
+    let url = this.potionIcons.get(key);
+    if (url === undefined) {
+      const src = this.potionLayer(id);
+      if (!src) { this.potionIcons.set(key, ''); return ''; }
+      const col = potionColor(pt), r = col >> 16, g0 = (col >> 8) & 255, b = col & 255;
+      const c = document.createElement('canvas');
+      c.width = c.height = ICON_SIZE;
+      const g = c.getContext('2d')!;
+      g.imageSmoothingEnabled = false;
+      g.drawImage(src, 0, 0, src.width, src.width, 0, 0, ICON_SIZE, ICON_SIZE);
+      const d = g.getImageData(0, 0, ICON_SIZE, ICON_SIZE);
+      for (let i = 0; i < d.data.length; i += 4) { d.data[i] = d.data[i] * r / 255; d.data[i + 1] = d.data[i + 1] * g0 / 255; d.data[i + 2] = d.data[i + 2] * b / 255; }
+      g.putImageData(d, 0, 0);
+      url = c.toDataURL('image/png');
+      this.potionIcons.set(key, url);
+    }
+    return url ? `background-image:url(${url});background-size:100% 100%` : '';
+  }
+
+  private strawBedIcon(): HTMLCanvasElement | null {
+    const tp = this.pack?.special.get('ent_straw_bed'), ts = tp ? this.pack!.files.get(tp) : undefined;
+    const tex = ts ? toCanvas(ts) : null, head = this.packModel('straw_bed_head'), foot = this.packModel('straw_bed_foot');
+    const top = (els: unknown[] | null): number[] | null => {
+      const e = els?.find((q) => Array.isArray((q as { faces?: { up?: { uv?: number[] } } }).faces?.up?.uv)) as { faces: { up: { uv: number[] } } } | undefined;
+      return e ? e.faces.up.uv : null;
+    };
+    const hu = top(head), fu = top(foot);
+    if (!tex || !hu || !fu) { const d = defaultItemTexture('straw_bed'); return d ? toCanvas(d) : null; }
+    const c = document.createElement('canvas');
+    c.width = c.height = 32;
+    const g = c.getContext('2d')!;
+    g.imageSmoothingEnabled = false;
+    const k = tex.width / 16;
+    const draw = (uv: number[], dy: number) => {
+      const sx = Math.min(uv[0], uv[2]) * k, sy = Math.min(uv[1], uv[3]) * k, sw = Math.abs(uv[2] - uv[0]) * k, sh = Math.abs(uv[3] - uv[1]) * k;
+      if (sw > 0 && sh > 0) g.drawImage(tex, sx, sy, sw, sh, 6, dy, 20, 14);
+    };
+    draw(hu, 2); draw(fu, 16);
+    return c;
+  }
+
+  packModel(name: string): unknown[] | null {
+    const raw = this.pack?.special.get(`model:${name}`);
+    if (!raw) return null;
+    try { const v = JSON.parse(raw); return Array.isArray(v) ? v : null; } catch { return null; }
+  }
+
+  private potionCanvases = new Map<string, HTMLCanvasElement>();
+  potionCanvas(id: number, pt: number): HTMLCanvasElement {
+    const key = `${id}:${pt}`;
+    let c = this.potionCanvases.get(key);
+    if (c) return c;
+    c = document.createElement('canvas');
+    c.width = c.height = ICON_SIZE;
+    const g = c.getContext('2d')!;
+    g.imageSmoothingEnabled = false;
+    const p = this.iconPos(id);
+    g.drawImage(this.iconCanvas, p.x, p.y, ICON_SIZE, ICON_SIZE, 0, 0, ICON_SIZE, ICON_SIZE);
+    const src = this.potionLayer(id);
+    if (src) {
+      const o = document.createElement('canvas'); o.width = o.height = ICON_SIZE;
+      const og = o.getContext('2d')!; og.imageSmoothingEnabled = false;
+      og.drawImage(src, 0, 0, src.width, src.width, 0, 0, ICON_SIZE, ICON_SIZE);
+      const d = og.getImageData(0, 0, ICON_SIZE, ICON_SIZE), col = potionColor(pt);
+      for (let i = 0; i < d.data.length; i += 4) { d.data[i] = d.data[i] * (col >> 16) / 255; d.data[i + 1] = d.data[i + 1] * ((col >> 8) & 255) / 255; d.data[i + 2] = d.data[i + 2] * (col & 255) / 255; }
+      og.putImageData(d, 0, 0);
+      g.drawImage(o, 0, 0);
+    }
+    this.potionCanvases.set(key, c);
+    return c;
+  }
+
   private trimIcons = new Map<string, string>();
   trimIconStyle(id: number, code: number): string {
     const t = decodeTrim(code);
@@ -442,7 +575,7 @@ export class TextureAtlas {
     if (key.includes('/')) return key;
     const bedrock = this.pack.special.get(`tex:${key}`);
     if (bedrock) return bedrock;
-    const alias: Record<string, string> = { aetherite_ore: 'diamond_ore', deepslate_aetherite_ore: 'deepslate_diamond_ore', aetherite_block: 'diamond_block', cinderite_block: 'netherite_block' };
+    const alias: Record<string, string> = { pitcher_plant_top: 'pitcher_crop_top_stage_4', pitcher_plant_bottom: 'pitcher_crop_bottom_stage_4', aetherite_ore: 'diamond_ore', deepslate_aetherite_ore: 'deepslate_diamond_ore', aetherite_block: 'diamond_block', cinderite_block: 'netherite_block' };
     return `block/${alias[key] ?? key}`;
   }
 
@@ -473,8 +606,8 @@ export class TextureAtlas {
     return out;
   }
 
-  private chestFaces(): Record<string, HTMLCanvasElement> | null {
-    const p = this.pack?.special.get('chest');
+  private chestFaces(key = 'chest', pre = ''): Record<string, HTMLCanvasElement> | null {
+    const p = this.pack?.special.get(key);
     const src = p ? this.pack!.files.get(p) : undefined;
     if (!src) return null;
     const c = toCanvas(src);
@@ -502,7 +635,7 @@ export class TextureAtlas {
     const tg = top.getContext('2d')!;
     tg.imageSmoothingEnabled = false;
     tg.drawImage(c, 14 * s, 0, 14 * s, 14 * s, 0, 0, 16 * s, 16 * s);
-    return { chest_front: front, chest_side: side, chest_top: top };
+    return { [`${pre}chest_front`]: front, [`${pre}chest_side`]: side, [`${pre}chest_top`]: top };
   }
 
   private biomeColors(): number[][] {
@@ -511,7 +644,7 @@ export class TextureAtlas {
       ocean: [0.5, 0.5], deep_ocean: [0.5, 0.5], beach: [0.8, 0.4], river: [0.5, 0.5], plains: [0.8, 0.4], forest: [0.7, 0.8], birch_forest: [0.6, 0.6],
       desert: [1, 0], mountains: [0.2, 0.3], snowy_mountains: [0, 0.5], snowy_tundra: [0, 0.5], taiga: [0.25, 0.8], swamp: [0.8, 0.9], jungle: [0.95, 0.9], island: [0.8, 0.4],
       savanna: [1, 0], dark_forest: [0.7, 0.8], meadow: [0.5, 0.8], old_growth_taiga: [0.3, 0.8],
-      mushroom_fields: [0.9, 1], ice_spikes: [0, 0.5], warm_ocean: [0.5, 0.5],
+      mushroom_fields: [0.9, 1], ice_spikes: [0, 0.5], warm_ocean: [0.5, 0.5], tower_karst: [0.95, 0.95], pillar_forest: [0.75, 0.9],
     };
     const sample = (key: string): ((t: number, d: number) => number[] | null) => {
       const p = this.pack?.special.get(key);
@@ -610,7 +743,7 @@ export class TextureAtlas {
     const px = (a: number[]) => a.map((n) => n / 16);
     const it = ITEMS[id];
     if (it?.places !== undefined && (isSlabId(it.places) || isStairsId(it.places))) {
-      const m = SHAPE_MATS[(it.placeMeta ?? 0) + (it.places === SLAB2 || it.places === STAIRS2 ? 32 : 0)], mo = m.id * FACE_SLOTS;
+      const m = SHAPE_MATS[(it.placeMeta ?? 0) + shapeOffset(it.places)], mo = m.id * FACE_SLOTS;
       const tl = { top: t[mo + 2], left: t[mo + 4], right: t[mo] };
       if (isSlabId(it.places)) return [{ b: [0, 0, 0, 1, 0.5, 1], ...tl }];
       return [{ b: [0, 0, 0, 1, 0.5, 1], ...tl }, { b: [0, 0.5, 0, 1, 1, 0.5], ...tl }];
@@ -624,7 +757,11 @@ export class TextureAtlas {
     if (BLOCKS[id]?.render === 'trapdoor') return [{ b: [0, 0, 0, 1, 3 / 16, 1], top: t[o + 2], left: t[o + 4], right: t[o] }];
     if (id === CB.POINTED_DRIPSTONE || id === 1267) return null;
     const sk = BLOCKS[id]?.key;
-    if (sk && SPRITE_BLOCKS.includes(sk) && sk !== 'hopper') { const p = this.pack?.itemTextures.get(sk); if (p && this.pack!.files.has(p)) return null; }
+    if (sk && SPRITE_BLOCKS.includes(sk) && sk !== 'hopper') { const p = this.pack?.itemTextures.get(sk); if ((p && this.pack!.files.has(p)) || defaultItemTexture(sk)) return null; }
+    if (id === B.LANTERN || id === CB.SOUL_LANTERN) {
+      const q = 1 / 16, tile = t[o];
+      return [{ b: [3 * q, 0, 3 * q, 13 * q, 12 * q, 13 * q], top: tile, left: tile, right: tile, ct: [0, 9 * q, 6 * q, 15 * q], cs: [0, 2 * q, 6 * q, 9 * q] }, { b: [5 * q, 12 * q, 5 * q, 11 * q, 15 * q, 11 * q], top: tile, left: tile, right: tile, ct: [q, 10 * q, 5 * q, 14 * q], cs: [q, 0, 5 * q, 2 * q] }];
+    }
     if (id === CB.CAMPFIRE || id === CB.SOUL_CAMPFIRE) {
       const log = t[o], lit = (id === CB.SOUL_CAMPFIRE ? sp.soul_campfire_log_lit : sp.campfire_log_lit) ?? log;
       return [[1, 0, 0, 5, 4, 16], [11, 0, 0, 15, 4, 16], [0, 3, 1, 16, 7, 5], [0, 3, 11, 16, 7, 15]].map((b) => ({ b: px(b), top: lit, left: log, right: log }));
@@ -642,6 +779,14 @@ export class TextureAtlas {
       { b: px([6, 0, 6, 10, 1, 10]), top: t[o], left: t[o], right: t[o], ct: px([2, 2, 6, 6]), cs: px([2, 6, 6, 7]) },
       { b: px([7, 1, 7, 9, 16, 9]), top: t[o], left: t[o], right: t[o], ct: px([2, 0, 4, 2]), cs: px([0, 0, 2, 15]) },
     ];
+    if (isShelf(id)) {
+      const tile = t[o];
+      return [
+        { b: [0, 0, 0, 1, 1, 3 / 16], top: tile, left: tile, right: tile, ct: px([8, 3.5, 16, 5]), cs: px([0, 2, 8, 6]), cr: px([14.5, 0, 16, 8]) },
+        { b: [0, 0, 3 / 16, 1, 4 / 16, 5 / 16], top: tile, left: tile, right: tile, ct: px([8, 3.5, 16, 4.5]), cs: px([0, 6, 8, 8]), cr: px([5.5, 6, 6.5, 8]) },
+        { b: [0, 12 / 16, 3 / 16, 1, 1, 5 / 16], top: tile, left: tile, right: tile, ct: px([8, 5, 16, 6]), cs: px([0, 0, 8, 2]), cr: px([5.5, 0, 6.5, 2]) },
+      ];
+    }
     if (isBaseId(id) && CUSTOM_BOX[id]) return customBoxes(makeBlock(id, 0)).map((b) => ({ b: [...b], top: t[o + 2], left: t[o + 4], right: t[o + 4] }));
     if (id === B.STONE_PRESSURE_PLATE || id === B.OAK_PRESSURE_PLATE) return [{ b: px([1, 7, 1, 15, 8, 15]), top: t[o + 2], left: t[o + 2], right: t[o + 2] }];
     if (id === B.STONE_BUTTON || id === B.OAK_BUTTON) return [{ b: px([5, 6, 6, 11, 10, 10]), top: t[o + 2], left: t[o + 2], right: t[o + 2] }];
@@ -682,12 +827,31 @@ export class TextureAtlas {
     };
     g.imageSmoothingEnabled = false;
     const order = [...boxes].sort((a, b) => a.b[1] - b.b[1] || (a.b[0] + a.b[2]) - (b.b[0] + b.b[2]));
-    for (const { b, top, left, right, ct, cs } of order) {
+    for (const { b, top, left, right, ct, cs, cr } of order) {
       const [x1, y1, z1, x2, y2, z2] = b;
       face(top, 1, P(x1, y2, z1), P(x2, y2, z1), P(x1, y2, z2), ct ?? [x1, z1, x2, z2]);
       face(left, 0.78, P(x1, y2, z2), P(x2, y2, z2), P(x1, y1, z2), cs ?? [x1, 1 - y2, x2, 1 - y1]);
-      face(right, 0.6, P(x2, y2, z2), P(x2, y2, z1), P(x2, y1, z2), cs ?? [1 - z2, 1 - y2, 1 - z1, 1 - y1]);
+      face(right, 0.6, P(x2, y2, z2), P(x2, y2, z1), P(x2, y1, z2), cr ?? cs ?? [1 - z2, 1 - y2, 1 - z1, 1 - y1]);
     }
+  }
+
+  private statueIcon(stage: number): HTMLCanvasElement {
+    const c = document.createElement('canvas');
+    c.width = c.height = 24;
+    const g = c.getContext('2d')!;
+    g.imageSmoothingEnabled = false;
+    const path = this.pack?.special.get(`ent_${golemTexture(stage)}`);
+    const src = path ? this.pack!.files.get(path) : undefined;
+    const parts: [number, number, number, number, number, number][] = [[41, 4, 4, 4, 10, 1], [58, 2, 2, 3, 11, 5], [10, 10, 8, 5, 8, 8], [39, 10, 2, 4, 11, 11], [6, 21, 8, 6, 8, 13], [40, 20, 3, 10, 5, 13], [54, 20, 3, 10, 16, 13], [4, 31, 4, 5, 8, 19], [20, 31, 4, 5, 12, 19]];
+    if (src) {
+      const t = toCanvas(src), k = t.width / 64;
+      for (const [u, v, w, h, dx, dy] of parts) g.drawImage(t, u * k, v * k, w * k, h * k, dx, dy, w, h);
+    } else {
+      const base = ['#c9714f', '#a5816a', '#6c9a71', '#4fa38c'][stage & 3], dark = ['#8f4a33', '#7a5c4a', '#4c7452', '#367463'][stage & 3];
+      parts.forEach(([, , w, h, dx, dy], i) => { g.fillStyle = i === 0 || i === 3 ? dark : base; g.fillRect(dx, dy, w, h); });
+      g.fillStyle = dark; g.fillRect(9, 10, 2, 2); g.fillRect(13, 10, 2, 2);
+    }
+    return c;
   }
 
   private buildIcons(): void {
@@ -701,8 +865,10 @@ export class TextureAtlas {
     for (const it of list) {
       const x = (i % ICON_COLS) * ICON_SIZE, y = Math.floor(i / ICON_COLS) * ICON_SIZE;
       const b = it.kind === 'block' && it.blockIcon ? BLOCKS[it.id] : null;
+      if (isStatue(it.id)) { const sc = this.statueIcon(statueStage(it.id)); g.drawImage(sc, 0, 0, sc.width, sc.height, x, y, ICON_SIZE, ICON_SIZE); this.iconIndex.set(it.id, i); i++; continue; }
+      if (it.id === STRAW_BED) { const sb = this.strawBedIcon(); if (sb) { g.drawImage(sb, 0, 0, sb.width, sb.height, x, y, ICON_SIZE, ICON_SIZE); this.iconIndex.set(it.id, i); i++; continue; } }
       const boxes = it.kind === 'block' ? this.iconBoxes(it.id) : null;
-      const sprite = it.kind === 'block' && !boxes && SPRITE_BLOCKS.includes(it.key) && this.pack?.itemTextures.has(it.key) ? this.itemSource(it) : it.id === B.HOPPER && !boxes ? this.itemSource(it) : null;
+      const sprite = it.kind === 'block' && !boxes && SPRITE_BLOCKS.includes(it.key) && (this.pack?.itemTextures.has(it.key) || defaultItemTexture(it.key)) ? this.itemSource(it) : it.id === B.HOPPER && !boxes ? this.itemSource(it) : null;
       if (boxes) this.drawIsoBoxes(g, boxes, x + 1, y + 1, ICON_SIZE - 2);
       else if (sprite) g.drawImage(sprite, 0, 0, sprite.width, sprite.width, x, y, ICON_SIZE, ICON_SIZE);
       else if (b) this.drawIsoBlock(g, b, x + 1, y + 1, ICON_SIZE - 2);
@@ -827,6 +993,18 @@ export class TextureAtlas {
     const url = c.toDataURL('image/png');
     this.tileURLs.set(k, url);
     return url;
+  }
+
+  private heldCanvases = new Map<string, HTMLCanvasElement | null>();
+
+  heldCanvas(key: string): HTMLCanvasElement | null {
+    if (this.heldCanvases.has(key)) return this.heldCanvases.get(key)!;
+    const path = this.pack?.special.get(`held_${key}`);
+    const src = path ? this.pack!.files.get(path) : undefined;
+    const d = src ? null : defaultHeldTexture(key);
+    const c = src ? toCanvas(src) : d ? toCanvas(d) : null;
+    this.heldCanvases.set(key, c);
+    return c;
   }
 
   iconPos(id: number): { x: number; y: number } {
@@ -1004,6 +1182,7 @@ function proceduralFire(): HTMLCanvasElement {
 
 const ARMOR_COLORS: Record<string, [number, number, number]> = {
   leather: [0x5a3416, 0x9a5e2e, 0xc08a58], iron: [0x6a6a6a, 0xc6c6c6, 0xf2f2f2], gold: [0x8a6a10, 0xe8c228, 0xfff2a0], aetherite: [0x0e5f5a, 0x3fd8cc, 0xb8fff8],
+  cinderite: [0x1e1a20, 0x4a4248, 0x7a6e78], copper: [0x6a3018, 0xc06a48, 0xf0b090], chainmail: [0x2a2a2e, 0x8a8c92, 0xc8cad0],
 };
 
 function defaultArmorCanvas(mat: string, layer: 1 | 2): HTMLCanvasElement {
@@ -1020,7 +1199,7 @@ function defaultArmorCanvas(mat: string, layer: 1 | 2): HTMLCanvasElement {
       for (let yy = 0; yy < rh; yy++) for (let xx = 0; xx < rw; xx++) {
         const edge = xx === 0 || yy === 0 || xx === rw - 1 || yy === rh - 1;
         const r = rnd();
-        g.fillStyle = rgb(edge ? dk : r < 0.18 ? lt : r > 0.9 ? dk : md);
+        g.fillStyle = rgb(edge ? dk : mat === 'chainmail' ? ((xx + yy) & 1 ? dk : r < 0.3 ? lt : md) : r < 0.18 ? lt : r > 0.9 ? dk : md);
         g.fillRect(x + xx, y + yy, 1, 1);
       }
     }

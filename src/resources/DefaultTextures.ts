@@ -1,5 +1,7 @@
 import { TRIM_PATTERNS } from '../core/trimData';
 import { Rng, hashString } from '../core/rng';
+import { COLORS, COLOR_RGB } from '../core/blocks';
+import { SHERD_ART } from '../rendering/bannerArt';
 
 export type RGBA = [number, number, number, number];
 
@@ -322,21 +324,30 @@ function wool(key: string, c: RGBA): Px {
   return p;
 }
 
-function door(top: boolean): Px {
-  const p = planks('oak_door', hex(0xa07a45));
-  for (let i = 0; i < 16; i++) { p.set(0, i, hex(0x6b4f2a)); p.set(15, i, hex(0x6b4f2a)); }
+function door(top: boolean, key = 'oak_door', base = hex(0xa07a45), metal = false): Px {
+  const p = metal ? noise(key, base, 0.05) : planks(key, base);
+  const edge = key === 'oak_door' ? hex(0x6b4f2a) : shade(base, metal ? 0.7 : 0.66);
+  for (let i = 0; i < 16; i++) { p.set(0, i, edge); p.set(15, i, edge); }
   if (top) {
+    const xw = key.includes('copper');
     for (let y = 3; y < 13; y++) for (let x = 3; x < 13; x++) {
-      if (x === 7 || x === 8 || y === 7 || y === 8) p.set(x, y, hex(0x6b4f2a));
+      const bar = xw ? Math.abs(x - y) < 2 || Math.abs(x + y - 15) < 2 : x === 7 || x === 8 || y === 7 || y === 8;
+      if (bar) p.set(x, y, edge);
       else p.set(x, y, [0, 0, 0, 0]);
     }
-    for (let i = 0; i < 16; i++) p.set(i, 0, hex(0x6b4f2a));
+    for (let i = 0; i < 16; i++) p.set(i, 0, edge);
   } else {
-    for (let i = 0; i < 16; i++) p.set(i, 15, hex(0x6b4f2a));
+    for (let i = 0; i < 16; i++) p.set(i, 15, edge);
+    if (metal) for (let y = 3; y < 13; y += 4) for (let x = 3; x < 13; x++) p.set(x, y, edge);
     p.set(12, 3, hex(0x3a3a3a)); p.set(12, 4, hex(0x3a3a3a));
   }
   return p;
 }
+
+export const DOOR_TONES: Record<string, number> = {
+  spruce: 0x6e5134, birch: 0xd2bf88, jungle: 0xa87656, acacia: 0xb05d37, dark_oak: 0x4a3220, cherry: 0xe3b3ad, mangrove: 0x773631,
+  crimson: 0x6a3448, warped: 0x2c7a74, pale_oak: 0xe4d8d0, bamboo: 0xd8c050, poplar: 0x958a80, iron: 0xc8c8c8,
+};
 
 function trapdoorTex(key: string, base: RGBA, metal = false): Px {
   const p = metal ? noise(key, base, 0.05) : planks(key + '_td', base);
@@ -368,6 +379,64 @@ function litterSprite(key: string, gray: boolean): Px {
     const cx = r.int(16), cy = r.int(16), c = pal[r.int(pal.length)], dir = r.int(2);
     for (let k = -1; k <= 1; k++) p.set((cx + (dir ? k : 0) + 16) % 16, (cy + (dir ? 0 : k) + 16) % 16, c);
     p.set((cx + 1) % 16, (cy + 1) % 16, shade(c, 0.8));
+  }
+  return p;
+}
+
+function coralBlockArt(key: string, base: RGBA): Px {
+  const p = noise(key, base, 0.08), r = rngFor(key + 'h');
+  for (let i = 0; i < 22; i++) { const x = r.int(16), y = r.int(16); p.set(x, y, shade(base, 0.6)); }
+  return p;
+}
+
+function coralArt(c: RGBA) {
+  return (p: Px, r: Rng) => {
+    for (const bx of [4, 8, 11]) { let x = bx; for (let y = 15; y > 3 + r.int(4); y--) { p.set(x, y, shade(c, 0.8 + r.next() * 0.3)); if (r.next() < 0.3) x += r.next() < 0.5 ? -1 : 1; x = Math.max(1, Math.min(14, x)); if (r.next() < 0.25) p.set(x + 1, y - 1, c); } }
+  };
+}
+
+function fanArt(c: RGBA) {
+  return (p: Px, r: Rng) => {
+    for (let y = 2; y < 16; y++) for (let x = 0; x < 16; x++) {
+      const dx = x - 7.5, dy = 15 - y, d = Math.hypot(dx, dy), a = Math.abs(Math.atan2(dx, dy));
+      if (d < 13 && a < 1.2 && (Math.round(a * 9) % 2 === 0 || d > 11 || r.next() < 0.3)) p.set(x, y, shade(c, 0.75 + r.next() * 0.35));
+    }
+  };
+}
+
+function rootsArt(key: string, muddy: boolean): Px {
+  const p = muddy ? noise(key, hex(0x3c302a), 0.1) : new Px(), r = rngFor(key);
+  const wood = hex(0x6a4a2e);
+  for (let i = 0; i < 7; i++) { let x = r.int(16), y = 0; const d = r.next() < 0.5 ? -1 : 1; while (y < 16) { p.set((x + 16) % 16, y, shade(wood, 0.8 + r.next() * 0.3)); p.set((x + 17) % 16, y, shade(wood, 0.7)); y++; if (r.next() < 0.35) x += d; } }
+  return p;
+}
+
+function stemArt(attached: boolean) {
+  return (p: Px) => {
+    const c: RGBA = [200, 200, 200, 255], d: RGBA = [150, 150, 150, 255];
+    if (!attached) { for (let y = 0; y < 16; y++) { p.set(7, y, y % 3 ? c : d); p.set(8, y, d); } for (let y = 3; y < 16; y += 4) { p.set(6, y, c); p.set(9, y - 1, c); } return; }
+    for (let y = 6; y < 16; y++) { p.set(7, y, c); p.set(8, y, d); }
+    for (let x = 0; x < 8; x++) { p.set(x, 6, x % 3 ? c : d); p.set(x, 7, d); }
+  };
+}
+
+function podArt(stage: number): Px {
+  const p = new Px(), r = rngFor(`pod${stage}`);
+  const base = [hex(0x6a8a2a), hex(0xa07028), hex(0x8a4a1c)][stage];
+  const w = 4 + stage * 2, h = 5 + stage * 2, t = [4, 6, 7][stage], sx = 15 - w;
+  for (let y = 0; y < t; y++) for (let x = 0; x < t; x++) p.set(x, y, shade(base, 0.9 + r.next() * 0.2));
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) p.set(sx + x, y + 4, shade(base, x === 0 || x === w - 1 ? 0.75 : (x + y) % 3 ? 1 : 0.88));
+  for (let y = 0; y < 4; y++) for (let x = 12; x < 16; x++) if (x - 12 === y || x === 15) p.set(x, y, hex(0x5a4a1e));
+  return p;
+}
+
+function bedArt(key: string, pal: RGBA[], leaf: RGBA): Px {
+  const p = new Px(), r = rngFor(key);
+  for (let i = 0; i < 26; i++) { const x = r.int(16), y = r.int(16); p.set(x, y, leaf); }
+  for (let i = 0; i < 9; i++) {
+    const cx = 1 + r.int(14), cy = 1 + r.int(14), c = pal[r.int(pal.length)];
+    for (const [dx, dy] of [[0, -1], [-1, 0], [1, 0], [0, 1]]) p.set(cx + dx, cy + dy, c);
+    p.set(cx, cy, pal[2]);
   }
   return p;
 }
@@ -458,6 +527,35 @@ const TEX: Record<string, () => Px> = {
   red_poplar_leaves: () => autumnLeaves('rpl', 0x992c27, 0xc8483a, 0x6a1a18),
   poplar_sapling: () => plant('psap', (p) => { stem(p, 7, 8, 15, hex(0x4f3c2a)); for (let y = 1; y < 9; y++) for (let x = 4; x < 12; x++) if ((x - 7.5) ** 2 / 9 + (y - 4.5) ** 2 / 14 < 1 && (x + 3 * y) % 4) p.set(x, y, (x + y) % 3 ? hex(0xbc5617) : hex(0xe88a2a)); }),
   leaf_litter: () => litterSprite('litter', true),
+  ...Object.fromEntries((['tube', 'brain', 'bubble', 'fire', 'horn'] as const).flatMap((c, i) => {
+    const col = [0x3456d0, 0xd060a8, 0xa040c8, 0xc83a32, 0xd8c040][i];
+    return [
+      [`dead_${c}_coral_block`, () => coralBlockArt(`dc${c}`, hex(0x9a9690))],
+      [`dead_${c}_coral`, () => plant(`dco${c}`, coralArt(hex(0x9a9690)))],
+      [`${c}_coral_fan`, () => plant(`cf${c}`, fanArt(hex(col)))],
+      [`dead_${c}_coral_fan`, () => plant(`dcf${c}`, fanArt(hex(0x9a9690)))],
+    ];
+  })),
+  mangrove_roots_side: () => rootsArt('mrs', false),
+  mangrove_roots_top: () => rootsArt('mrt', false),
+  muddy_mangrove_roots_side: () => rootsArt('mmrs', true),
+  muddy_mangrove_roots_top: () => rootsArt('mmrt', true),
+  melon_stem: () => plant('mstem', stemArt(false)),
+  pumpkin_stem: () => plant('pstem', stemArt(false)),
+  attached_melon_stem: () => plant('amstem', stemArt(true)),
+  attached_pumpkin_stem: () => plant('apstem', stemArt(true)),
+  cocoa_stage0: () => podArt(0),
+  cocoa_stage1: () => podArt(1),
+  cocoa_stage2: () => podArt(2),
+  pink_petals: () => bedArt('petals', [hex(0xf0a8c8), hex(0xe080b0), hex(0xf8d0e0)], hex(0x6a9a3a)),
+  wildflowers: () => bedArt('wild', [hex(0xf5d72b), hex(0xffffff), hex(0xe8c020)], hex(0x5a8a2e)),
+  wither_rose: () => plant('wrose', flower(hex(0x1c1a1e), hex(0x3a2e2a))),
+  bush: () => plant('bush', (p, r) => { for (let y = 5; y < 16; y++) for (let x = 1; x < 15; x++) if ((x - 7.5) ** 2 / 50 + (y - 11) ** 2 / 36 < 1 && r.next() < 0.8) { const g = 110 + r.int(90); p.set(x, y, [g, g, g, 255]); } }),
+  firefly_bush: () => plant('ffbush', (p, r) => { for (let y = 2; y < 16; y++) for (let x = 1; x < 15; x++) if ((x - 7.5) ** 2 / 50 + (y - 9.5) ** 2 / 60 < 1 && r.next() < 0.75) p.set(x, y, shade(hex(0x4a7a2e), 0.7 + r.next() * 0.5)); }),
+  firefly_bush_emissive: () => { const p = new Px(), r = rngFor('ffglow'); for (let i = 0; i < 6; i++) { const x = 2 + r.int(12), y = 3 + r.int(10); p.set(x, y, hex(0xf0ff9a)); } return p; },
+  short_dry_grass: () => plant('sdry', (p, r) => { for (let i = 0; i < 9; i++) { const x = 1 + r.int(14), top = 9 + r.int(4); for (let y = top; y < 16; y++) p.set(x + (y < top + 2 && r.next() < 0.4 ? 1 : 0), y, shade(hex(0xc8b478), 0.75 + r.next() * 0.35)); } }),
+  tall_dry_grass: () => plant('tdry', (p, r) => { for (let i = 0; i < 11; i++) { const x = 1 + r.int(14), top = 2 + r.int(6); for (let y = top; y < 16; y++) p.set(x + (y < top + 3 && r.next() < 0.4 ? (r.next() < 0.5 ? -1 : 1) : 0), y, shade(hex(0xc8b478), 0.75 + r.next() * 0.35)); } }),
+  cactus_flower: () => plant('cflower', (p) => { for (let y = 8; y < 16; y++) for (let x = 3; x < 13; x++) { const d = (x - 7.5) ** 2 + (y - 11.5) ** 2; if (d < 18) p.set(x, y, d < 3 ? hex(0xf5d060) : d < 9 ? hex(0xe878a8) : hex(0xd05088)); } }),
   red_shrub: () => plant('rshrub', (p, r) => { for (let y = 5; y < 16; y++) for (let x = 1; x < 15; x++) { const d = (x - 7.5) ** 2 / 44 + (y - 11) ** 2 / 30; if (d < 1 && r.next() > 0.22) p.set(x, y, r.next() > 0.7 ? hex(0xa8321e) : r.next() > 0.5 ? hex(0x6e1e14) : hex(0x88261a)); } stem(p, 7, 13, 15, hex(0x4a2a1a)); }),
   shelf_mushroom_stage0: () => bracket('shelf0', false),
   shelf_mushroom_stage1: () => bracket('shelf1', true),
@@ -575,7 +673,9 @@ const TEX: Record<string, () => Px> = {
   chiseled_sandstone: () => { const p = noise('chss', hex(0xd8c88f), 0.04); for (let i = 0; i < 16; i++) { p.set(i, 1, hex(0xc4b47a)); p.set(i, 14, hex(0xc4b47a)); } for (let y = 4; y < 12; y++) for (let x = 4; x < 12; x++) if (Math.abs(x - 7.5) + Math.abs(y - 7.5) < 4.5 && Math.abs(x - 7.5) + Math.abs(y - 7.5) > 2.5) p.set(x, y, hex(0xb8a86e)); return p; },
   coal_block: () => speckle(noise('coalb', hex(0x161616), 0.25), 'coalb', [hex(0x2c2c2c), hex(0x0a0a0a)], 40),
   hay_block_side: () => { const p = noise('hays', hex(0xc9a42b), 0.08); const r = rngFor('hay'); for (let x = 0; x < 16; x++) for (let y = 0; y < 16; y++) if ((x + r.int(2)) % 3 === 0) p.set(x, y, hex(0xa98a20)); for (let x = 0; x < 16; x++) { p.set(x, 3, hex(0x7a5a1a)); p.set(x, 12, hex(0x7a5a1a)); } return p; },
+  straw_bed_particle: () => noise('strawp', hex(0xd0aa3a), 0.12),
   hay_block_top: () => { const p = noise('hayt', hex(0xb8962a), 0.12); for (let i = 0; i < 16; i++) { p.set(i, 0, hex(0x7a5a1a)); p.set(i, 15, hex(0x7a5a1a)); p.set(0, i, hex(0x7a5a1a)); p.set(15, i, hex(0x7a5a1a)); } return p; },
+  blue_ice: () => { const p = noise('bice', hex(0x74a8f8), 0.05); const r = rngFor('bice'); for (let i = 0; i < 7; i++) { let x = r.int(16), y = r.int(16); for (let k = 0; k < 7; k++) { p.set(x, y, hex(0xb4d4ff)); x = (x + 1) % 16; y = (y + r.int(2)) % 16; } } for (let i = 0; i < 10; i++) p.set(r.int(16), r.int(16), hex(0x5a8ee8)); return p; },
   packed_ice: () => { const p = noise('pice', hex(0x8db4f0), 0.06); const r = rngFor('pice'); for (let i = 0; i < 6; i++) { let x = r.int(16), y = r.int(16); for (let k = 0; k < 6; k++) { p.set(x, y, hex(0xc8dcff)); x = (x + 1) % 16; y = (y + r.int(2)) % 16; } } return p; },
   terracotta: () => noise('terra', hex(0x985e43), 0.05),
   bone_block_side: () => { const p = noise('bones', hex(0xe3dcc4), 0.04); for (let x = 0; x < 16; x++) { p.set(x, 0, hex(0xc9c0a4)); p.set(x, 15, hex(0xc9c0a4)); } for (let y = 1; y < 15; y += 3) for (let x = 0; x < 16; x++) if ((x + y) % 7 === 0) p.set(x, y, hex(0xcfc6a8)); return p; },
@@ -585,6 +685,7 @@ const TEX: Record<string, () => Px> = {
   stone_bricks: () => bricks('stone_bricks', hex(0x7c7c7c), hex(0x5c5c5c), 8, 16),
   mossy_stone_bricks: () => { const p = bricks('mstone_bricks', hex(0x7c7c7c), hex(0x5c5c5c), 8, 16); const r = rngFor('moss'); for (let i = 0; i < 70; i++) { const x = r.int(16), y = r.int(16); p.set(x, y, mixc(p.get(x, y), hex(0x5c7f3a), 0.7)); } return p; },
   oak_door_top: () => door(true),
+  ...Object.fromEntries(Object.entries(DOOR_TONES).flatMap(([w, c]) => [[`${w}_door_top`, () => door(true, `${w}_door`, hex(c), w === 'iron')], [`${w}_door_bottom`, () => door(false, `${w}_door`, hex(c), w === 'iron')]])),
   oak_door_bottom: () => door(false),
   ladder: () => { const p = new Px(); for (let y = 0; y < 16; y++) { p.set(2, y, hex(0x7a5836)); p.set(3, y, hex(0x9a7646)); p.set(12, y, hex(0x7a5836)); p.set(13, y, hex(0x9a7646)); } for (const y of [1, 5, 9, 13]) for (let x = 2; x < 14; x++) { p.set(x, y, hex(0xa8834d)); p.set(x, y + 1, hex(0x7a5836)); } return p; },
   white_wool: () => wool('wwool', hex(0xe9ecec)),
@@ -605,6 +706,24 @@ const TEX: Record<string, () => Px> = {
 for (let i = 0; i < 8; i++) TEX[`wheat_stage${i}`] = () => plant(`wheat${i}`, wheatStage(i));
 const OAKC = hex(0xa2824e), SPRC = hex(0x6b4f2e), BIRC = hex(0xc4b07a), STONEC = hex(0x8a8a8a), DARKS = hex(0x4a4a4e), IRONC = hex(0x5e5e64);
 const box = (base: Px, c: RGBA, x0: number, y0: number, x1: number, y1: number) => { for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) base.set(x, y, c); return base; };
+const lanternSheet = (glow: number, hot: number): Px => {
+  const p = new Px(), iron = hex(0x30303a), hi = hex(0x56566a), lo = hex(0x1a1a20);
+  box(p, iron, 0, 2, 5, 8);
+  for (let x = 0; x <= 5; x++) { p.set(x, 2, hi); p.set(x, 8, lo); }
+  box(p, hex(glow), 1, 3, 4, 7);
+  box(p, hex(hot), 2, 4, 3, 6);
+  p.set(1, 3, shade(hex(glow), 1.15)); p.set(4, 7, shade(hex(glow), 0.8));
+  box(p, iron, 0, 9, 5, 14);
+  box(p, hi, 1, 10, 4, 13);
+  box(p, lo, 2, 11, 3, 12);
+  box(p, hi, 1, 0, 4, 0); box(p, iron, 1, 1, 4, 1);
+  for (let x = 11; x <= 13; x++) p.set(x, 1, hi);
+  for (let y = 2; y <= 4; y++) { p.set(11, y, iron); p.set(13, y, iron); }
+  for (let y = 6; y <= 9; y++) p.set(12, y, y % 2 ? iron : hi);
+  for (let x = 11; x <= 13; x++) p.set(x, 10, hi);
+  p.set(11, 11, iron); p.set(13, 11, iron);
+  return p;
+};
 const rim = (base: Px, c: RGBA) => { for (let i = 0; i < 16; i++) { base.set(i, 0, c); base.set(i, 15, c); base.set(0, i, c); base.set(15, i, c); } return base; };
 Object.assign(TEX, {
   composter_side: () => { const p = planks('comp', OAKC); for (let x = 0; x < 16; x += 5) box(p, shade(OAKC, 0.6), x, 0, x, 15); return p; },
@@ -619,7 +738,7 @@ Object.assign(TEX, {
   smoker_front: () => { const p = box(cobble('smkf', STONEC, shade(STONEC, 0.6)), SPRC, 0, 12, 15, 15); box(p, hex(0x1a1a1a), 4, 5, 11, 10); return p; },
   fletching_table_side: () => planks('fls', BIRC), fletching_table_top: () => box(planks('flt', BIRC), hex(0x9a8a6a), 3, 3, 12, 12),
   fletching_table_front: () => { const p = planks('flf', BIRC); for (let i = 0; i < 6; i++) { p.set(4 + i, 4 + i, hex(0xf0f0f0)); p.set(5 + i, 4 + i, hex(0xd0d0d0)); } box(p, hex(0x4a4a4a), 10, 10, 12, 12); return p; },
-  brewing_stand_base: () => noise('brb', STONEC, 0.08), brewing_stand: () => { const p = new Px(); box(p, hex(0xb08a3a), 7, 1, 8, 13); box(p, hex(0x9ad0f0), 2, 8, 4, 13); box(p, hex(0x9ad0f0), 11, 8, 13, 13); return p; },
+  brewing_stand_base: () => noise('brb', STONEC, 0.08), brewing_stand: () => brewStandArt(),
   stonecutter_side: () => box(noise('stcs', STONEC, 0.06), shade(STONEC, 0.7), 0, 0, 15, 2), stonecutter_bottom: () => noise('stcb', STONEC, 0.06),
   stonecutter_top: () => { const p = noise('stct', STONEC, 0.06); box(p, hex(0xc8c8c8), 1, 7, 14, 8); return p; },
   barrel_side: () => { const p = planks('brs', SPRC); box(p, IRONC, 0, 2, 15, 2); box(p, IRONC, 0, 13, 15, 13); return p; },
@@ -644,7 +763,7 @@ Object.assign(TEX, {
   shulker_box: () => { const p = rim(noise('shb', hex(0x8e5e9a), 0.05), hex(0x6a4076)); for (let x = 1; x < 15; x++) p.set(x, 5, hex(0x6a4076)); return p; },
   dragon_head: () => speckle(noise('dhd', hex(0x1c1a20), 0.1), 'dhd', [hex(0x2c2834), hex(0x0e0c10)], 30, 2),
   soul_torch: () => { const p = new Px(); for (let y = 6; y < 16; y++) { p.set(7, y, hex(0x6b5233)); p.set(8, y, hex(0x4f3b22)); } p.set(7, 6, hex(0x9af0ff)); p.set(8, 6, hex(0x60d8f0)); p.set(7, 7, hex(0x3ab8d8)); p.set(8, 7, hex(0x2a98c0)); p.set(7, 5, hex(0xe0fcff)); p.set(8, 5, hex(0x9af0ff)); return p; },
-  soul_lantern: () => { const p = box(new Px(), hex(0x3a3a40), 4, 2, 11, 15); box(p, hex(0x7ae8f8), 5, 5, 10, 12); return p; },
+  soul_lantern: () => lanternSheet(0x5ad8e8, 0xc8fbff),
   campfire_log: () => campLog(false, false),
   campfire_log_lit: () => campLog(true, false),
   soul_campfire_log_lit: () => campLog(true, true),
@@ -665,7 +784,7 @@ Object.assign(TEX, {
   grindstone_side: () => rim(noise('gss', hex(0x9a9a9a), 0.05), hex(0x6a6a6a)), grindstone_round: () => noise('gsr', hex(0x8a8a8a), 0.05), grindstone_pivot: () => planks('gsp', SPRC),
   bell_side: () => noise('bls', hex(0xe8c040), 0.05), bell_top: () => noise('blt', hex(0xd0a830), 0.05), bell_bottom: () => box(noise('blb', hex(0xd0a830), 0.05), hex(0x5a4010), 5, 5, 10, 10),
   chain: () => chainTex(),
-  lantern: () => { const p = box(new Px(), hex(0x3a3a40), 4, 2, 11, 15); box(p, hex(0xffc860), 5, 5, 10, 12); return p; },
+  lantern: () => lanternSheet(0xf0a838, 0xfff0a0),
   pumpkin_side: () => { const p = noise('pks', hex(0xd08a1a), 0.06); for (let x = 1; x < 16; x += 4) box(p, hex(0xb06a10), x, 0, x, 15); return p; },
   pumpkin_top: () => { const p = noise('pkt', hex(0xc8821a), 0.06); box(p, hex(0x5a7a2a), 7, 7, 8, 8); return p; },
   melon_side: () => { const p = noise('mls', hex(0x6a9a2a), 0.06); for (let x = 2; x < 16; x += 4) box(p, hex(0xb8c840), x, 0, x, 15); return p; },
@@ -737,6 +856,28 @@ function cage(key: string, bar: RGBA, glow: RGBA | null): Px {
   for (const [c, hx] of Object.entries(COLOR_HEX)) {
     const col = hex(hx);
     if (!TEX[`${c}_wool`]) TEX[`${c}_wool`] = () => wool(`${c}_wool`, col);
+    const blanket = (key: string) => wool(`${c}_bed_${key}`, col);
+    TEX[`${c}_bed_head_up`] = () => {
+      const p = blanket('hu'), pil = noise(`pillow_${c}`, hex(0xe6e6e2), 0.03);
+      for (let y = 0; y < 6; y++) for (let x = 0; x < 16; x++) p.set(x, y, x === 0 || x === 15 || y === 0 || y === 5 ? hex(0xc4c4c0) : x === 1 || x === 14 || y === 4 ? hex(0xd6d6d2) : pil.get(x, y));
+      for (let x = 0; x < 16; x++) { p.set(x, 6, shade(col, 0.72)); p.set(x, 7, mixc(col, hex(0xffffff), 0.18)); }
+      return p;
+    };
+    TEX[`${c}_bed_foot_up`] = () => { const p = blanket('fu'); for (let i = 0; i < 16; i++) { p.set(0, i, shade(col, 0.82)); p.set(15, i, shade(col, 0.82)); p.set(i, 15, shade(col, 0.72)); } return p; };
+    const side = (key: string, pillow: number) => () => {
+      const p = new Px(), b = blanket(key), w = planks(`bed_${key}`, hex(0xa8834d)), pil = hex(0xe6e6e2);
+      for (let x = 0; x < 16; x++) {
+        for (let y = 7; y < 11; y++) p.set(x, y, pillow >= 0 && x >= pillow && x < pillow + 5 ? (y === 7 ? hex(0xf4f4f0) : pil) : y === 7 ? mixc(col, hex(0xffffff), 0.18) : b.get(x, y));
+        p.set(x, 11, w.get(x, 11)); p.set(x, 12, shade(hex(0xa8834d), 0.7));
+        for (let y = 13; y < 16; y++) p.set(x, y, x % 3 === 0 || y === 15 ? shade(hex(0xa8834d), 0.66) : w.get(x, y));
+      }
+      return p;
+    };
+    TEX[`${c}_bed_head_east`] = side('he', 11);
+    TEX[`${c}_bed_head_west`] = side('hw', 0);
+    TEX[`${c}_bed_foot_east`] = side('fe', -1);
+    TEX[`${c}_bed_foot_west`] = side('fw', -1);
+    TEX[`${c}_bed_foot_south`] = side('fs', -1);
     TEX[`${c}_shulker_box`] = () => { const p = rim(noise(`${c}_shb`, mixc(col, hex(0x8e5e9a), 0.15), 0.05), shade(col, 0.72)); for (let x = 1; x < 15; x++) p.set(x, 5, shade(col, 0.72)); return p; };
     TEX[`${c}_terracotta`] = () => noise(`${c}_terra`, mixc(col, hex(0x985e43), 0.45), 0.05);
     TEX[`${c}_concrete`] = () => noise(`${c}_conc`, col, 0.025);
@@ -763,8 +904,42 @@ function cage(key: string, bar: RGBA, glow: RGBA | null): Px {
   TEX.potent_sulfur = () => { const p = speckle(noise('potent', hex(0xb8c43a), 0.14), 'potent', [hex(0x86902a), hex(0xe8f070)], 40); const r = rngFor('potent_pits'); for (let i = 0; i < 9; i++) { const x = r.int(15), y = r.int(15); p.set(x, y, hex(0x4a5218)); p.set(x + 1, y, hex(0x5a6220)); } return p; };
   TEX.copper_block = () => framed(speckle(noise('cub', hex(0xc06a48), 0.06), 'cub', [hex(0xe08a62), hex(0x9a4e34)], 25), hex(0xeaa07a), hex(0x8a4430));
   TEX.cut_copper = () => { const p = noise('cutc', hex(0xc06a48), 0.05); for (let i = 0; i < 16; i++) { p.set(i, 0, hex(0xe8a07a)); p.set(0, i, hex(0xe8a07a)); p.set(i, 7, hex(0x8a4430)); p.set(7, i, hex(0x8a4430)); p.set(i, 8, hex(0xe8a07a)); p.set(8, i, hex(0xe8a07a)); p.set(i, 15, hex(0x8a4430)); p.set(15, i, hex(0x8a4430)); } return p; };
+  [0xb0603e, 0xa47d67, 0x6c9a6e, 0x52a38a].forEach((c, st) => {
+    const pre = ['', 'exposed_', 'weathered_', 'oxidized_'][st];
+    for (const lit of [false, true]) for (const pw of [false, true]) TEX[`${pre}copper_bulb${lit ? '_lit' : ''}${pw ? '_powered' : ''}`] = () => {
+      const p = cage(`cbulb${st}`, hex(c), null), k = [1, 0.8, 0.55, 0.3][st];
+      for (let y = 1; y < 15; y++) for (let x = 1; x < 15; x++) if (x % 5 && y % 5) p.set(x, y, lit ? mixc(hex(0xffe8a0), hex(0xffb040), (x + y) / 30 + (1 - k) * 0.6) : mixc(hex(0x3a2c24), hex(0x24201c), (x + y) / 30));
+      if (pw) for (const [x, y] of [[7, 7], [8, 7], [7, 8], [8, 8]]) p.set(x, y, hex(0xff3020));
+      return p;
+    };
+  });
+  TEX.bed_down = () => planks('bed_down', hex(0x9a7646));
+  TEX.bed_head_north = () => {
+    const p = new Px(), w = planks('bed_hn', hex(0xa8834d)), dk = shade(hex(0xa8834d), 0.68);
+    for (let x = 0; x < 16; x++) {
+      for (let y = 7; y < 11; y++) p.set(x, y, x === 0 || x === 15 || y === 7 ? dk : w.get(x, y));
+      p.set(x, 11, w.get(x, 11)); p.set(x, 12, dk);
+      for (let y = 13; y < 16; y++) p.set(x, y, x % 3 === 0 || y === 15 ? dk : w.get(x, y));
+    }
+    return p;
+  };
   TEX.copper_lamp = () => { const p = cage('clamp', hex(0xb0603e), null); for (let y = 1; y < 15; y++) for (let x = 1; x < 15; x++) if (x % 5 && y % 5) p.set(x, y, mixc(hex(0xffe8a0), hex(0xffb040), (x + y) / 30)); return p; };
   TEX.copper_ore = () => oreTex('copper_ore', hex(0xd07a4a), hex(0x3e8a6a));
+  const CU: [number, number, number][] = [[0xc06a48, 0xe8a07a, 0x8a4430], [0xa47d67, 0xc9a38c, 0x7a5a48], [0x6c9a6e, 0x8fbc8e, 0x4e7656], [0x52a38a, 0x78c4aa, 0x3a7a68]];
+  ['', 'exposed_', 'weathered_', 'oxidized_'].forEach((pre, st) => {
+    const [b, l, d] = CU[st].map((c) => hex(c));
+    const k = `cu${st}`;
+    if (st) {
+      TEX[`${pre}copper`] = () => framed(speckle(noise(k + 'b', b, 0.06), k + 'b', [l, d], 25), l, d);
+      TEX[`${pre}cut_copper`] = () => { const q = noise(k + 'c', b, 0.05); for (let i = 0; i < 16; i++) for (const [x, y, c] of [[i, 0, l], [0, i, l], [i, 7, d], [7, i, d], [i, 8, l], [8, i, l], [i, 15, d], [15, i, d]] as [number, number, RGBA][]) q.set(x, y, c); return q; };
+    }
+    TEX[`${pre}chiseled_copper`] = () => { const q = framed(noise(k + 'h', b, 0.05), l, d); for (let i = 3; i < 13; i++) { q.set(i, 3, d); q.set(3, i, d); q.set(i, 12, l); q.set(12, i, l); } for (let y = 6; y < 10; y++) for (let x = 6; x < 10; x++) q.set(x, y, x === 6 || y === 6 ? d : l); return q; };
+    TEX[`${pre}copper_grate`] = () => { const q = new Px(); for (let y = 0; y < 16; y++) for (let x = 0; x < 16; x++) { const bar = x % 4 === 0 || y % 4 === 0 || x === 15 || y === 15; if (bar) q.set(x, y, (x + y) % 3 ? b : x % 4 === 0 ? d : l); } return q; };
+    TEX[`${pre}copper_door_top`] = () => door(true, `${pre}copper_door`, b, true);
+    TEX[`${pre}copper_door_bottom`] = () => door(false, `${pre}copper_door`, b, true);
+    TEX[`${pre}copper_trapdoor`] = () => trapdoorTex(`${pre}copper`, b, true);
+  });
+  for (const w of ['crimson', 'warped', 'pale_oak', 'bamboo', 'poplar']) TEX[`${w}_trapdoor`] = () => trapdoorTex(w, hex(DOOR_TONES[w]));
   const dust = (key: string, kind: 'dot' | 'v' | 'h') => plant(key, (p, r) => {
     const put = (x: number, y: number) => { const g = 200 + r.int(55); p.set(x, y, [g, g, g, 255]); };
     if (kind === 'dot') { for (let y = 5; y < 11; y++) for (let x = 5; x < 11; x++) if ((x - 7.5) ** 2 + (y - 7.5) ** 2 < 8 + r.next() * 3) put(x, y); }
@@ -1017,6 +1192,23 @@ function cage(key: string, bar: RGBA, glow: RGBA | null): Px {
   ['up', 'down'].forEach((d, di) => ['tip_merge', 'tip', 'frustum', 'middle', 'base'].forEach((t, ti) => { T[`pointed_dripstone_${d}_${t}`] = () => drip(di === 0, ti); }));
   const spike = (up: boolean, thick: number) => { const p = new Px(); const r = rngFor(`spike${up}${thick}`); const base = [2, 3, 4.5, 5.5, 6.5][thick], tip = [0.5, 0.5, 2, 4.5, 5.5][thick]; for (let y = 0; y < 16; y++) { const t = up ? y / 15 : 1 - y / 15; const w = tip + (base - tip) * t; if (thick <= 1 && t < 0.3) continue; for (let x = 0; x < 16; x++) if (Math.abs(x - 7.5) < w) p.set(x, y, shade(hex((x + y) % 5 ? 0xd8c440 : 0xa8902a), 0.82 + r.next() * 0.3)); } return p; };
   ['up', 'down'].forEach((d, di) => ['tip_merge', 'tip', 'frustum', 'middle', 'base'].forEach((t, ti) => { T[`sulfur_spike_${d}_${t}`] = () => spike(di === 0, ti); }));
+  const icicle = (thick: number) => { const p = new Px(); const r = rngFor(`icicle${thick}`); const base = [2, 3, 4.5, 5.5, 6.5][thick], tip = [0.5, 0.5, 2, 4.5, 5.5][thick]; for (let y = 0; y < 16; y++) { const t = 1 - y / 15; const w = tip + (base - tip) * t; if (thick <= 1 && t < 0.3) continue; for (let x = 0; x < 16; x++) if (Math.abs(x - 7.5) < w) { const edge = Math.abs(x - 7.5) > w - 1.2; p.set(x, y, edge ? [120, 170, 235, 230] : shade([200, 225, 255, 215], 0.9 + r.next() * 0.12)); } } return p; };
+  ['tip_merge', 'tip', 'frustum', 'middle', 'base'].forEach((t, ti) => { T[`icicle_${t}`] = () => icicle(ti); });
+  T.icicle_side = () => { const p = new Px(); const r = rngFor('icside'); for (let x = 0; x < 16; x++) { const n = 2 + r.int(5); for (let y = 0; y < n; y++) p.set(x, y, [205, 228, 255, 170 + r.int(50)]); } return p; };
+  T.icicle_top = () => noise('ictop', [190, 220, 255, 150], 0.05);
+  const brittle = (age: number) => () => { const p = noise('brit', [160, 200, 250, 190], 0.05); const r = rngFor(`brit${age}`); for (let i = 0; i < age * 5 + 2; i++) { let x = r.int(16), y = r.int(16); for (let k = 0; k < 4 + age; k++) { p.set(x, y, [235, 245, 255, 235]); x = (x + (r.next() < 0.5 ? 1 : 15)) % 16; y = (y + 1) % 16; } } return p; };
+  for (let a = 0; a < 4; a++) T[`brittle_ice_${a}`] = brittle(a);
+  for (let a = 0; a < 4; a++) T[`frosted_ice_${a}`] = () => { const p = noise('frost', [140, 185, 240, 170], 0.06); const r = rngFor(`frost${a}`); for (let i = 0; i < 3 + a * 6; i++) { const x = r.int(16), y = r.int(16); p.set(x, y, [220, 238, 255, 220]); p.set((x + 1) % 16, y, [220, 238, 255, 220]); } return p; };
+  T.ice_crystal = () => { const p = new Px(); const r = rngFor('icecr'); for (const [cx, h, w] of [[7.5, 14, 2.6], [4, 9, 1.8], [11.5, 10, 1.9]] as [number, number, number][]) for (let y = 15; y > 15 - h; y--) { const t = (15 - y) / h, hw = w * (1 - t * 0.85); for (let x = 0; x < 16; x++) if (Math.abs(x - cx) < hw) p.set(x, y, Math.abs(x - cx) < hw * 0.4 ? [235, 250, 255, 255] : shade([150, 205, 250, 255], 0.9 + r.next() * 0.15)); } return p; };
+  T.packed_ice_bricks = () => { const p = bricks('pibr', hex(0x8db4f0), hex(0x5f86c8)); return p; };
+  T.chiseled_packed_ice = () => { const p = noise('cpice', hex(0x8db4f0), 0.04); for (let i = 0; i < 16; i++) { p.set(i, 0, hex(0x5f86c8)); p.set(i, 15, hex(0x5f86c8)); p.set(0, i, hex(0x5f86c8)); p.set(15, i, hex(0x5f86c8)); } for (let k = -4; k <= 4; k++) { p.set(8 + k, 8, hex(0xe6f0ff)); p.set(8, 8 + k, hex(0xe6f0ff)); p.set(8 + k, 8 + k, hex(0xc8dcff)); p.set(8 + k, 8 - k, hex(0xc8dcff)); } return p; };
+  T.snow_bricks = () => bricks('snbr', hex(0xf2f6f8), hex(0xc6d2dc));
+  T.calcite_pillar_side = () => { const p = noise('cpil', hex(0xdcdcd4), 0.03); for (let y = 0; y < 16; y++) for (const x of [2, 6, 9, 13]) p.set(x, y, hex(0xbdbdb4)); for (let x = 0; x < 16; x++) { p.set(x, 0, hex(0xc8c8c0)); p.set(x, 15, hex(0xc8c8c0)); } return p; };
+  T.calcite_pillar_top = () => { const p = noise('cpilt', hex(0xe2e2da), 0.03); for (let i = 1; i < 15; i++) { p.set(i, 1, hex(0xbdbdb4)); p.set(i, 14, hex(0xbdbdb4)); p.set(1, i, hex(0xbdbdb4)); p.set(14, i, hex(0xbdbdb4)); } return p; };
+  T.polished_calcite = () => { const p = noise('pcalc', hex(0xe4e4dc), 0.025); for (let i = 0; i < 16; i++) { p.set(i, 15, hex(0xc8c8c0)); p.set(15, i, hex(0xc8c8c0)); p.set(i, 0, hex(0xf2f2ec)); p.set(0, i, hex(0xf2f2ec)); } return p; };
+  T.polished_calcite_bricks = () => bricks('pcalcb', hex(0xe4e4dc), hex(0xbabab0));
+  T.polished_calcite_slab_side = () => T.polished_calcite();
+  T.chiseled_soulshale = () => { const p = speckle(noise('soulsh', hex(0x2f4a3e), 0.08), 'soulsh', [hex(0x243a30), hex(0x3e5e50)], 20); for (let i = 1; i < 15; i++) { p.set(i, 1, hex(0x1a2a22)); p.set(i, 14, hex(0x1a2a22)); p.set(1, i, hex(0x1a2a22)); p.set(14, i, hex(0x1a2a22)); } for (const [x, y] of [[5, 5], [6, 5], [9, 5], [10, 5], [5, 6], [10, 6]]) p.set(x, y, hex(0x6fe0c0)); for (let x = 5; x < 11; x++) p.set(x, 10, hex(0x1a2a22)); return p; };
   const sk: RGBA = hex(0x0b2a32), skL: RGBA = hex(0x2fd6d6);
   T.sculk = () => speckle(noise('sculk', sk, 0.18), 'sculk', [hex(0x0f3c46), skL], 14);
   T.sculk_vein = () => { const p = new Px(); const r = rngFor('svein'); for (let i = 0; i < 6; i++) { let x = r.int(16), y = r.int(16); for (let k = 0; k < 10; k++) { p.set(x, y, r.next() < 0.15 ? skL : sk); x = (x + r.int(3) + 15) % 16; y = (y + r.int(3) + 15) % 16; } } return p; };
@@ -1068,6 +1260,321 @@ function cage(key: string, bar: RGBA, glow: RGBA | null): Px {
   T.polished_basalt_top = () => { const p = rim(noise('pbat', hex(0x5c5c62), 0.05), hex(0x3c3c41)); for (let i = 4; i < 12; i++) { p.set(i, 4, hex(0x47474c)); p.set(i, 11, hex(0x47474c)); p.set(4, i, hex(0x47474c)); p.set(11, i, hex(0x47474c)); } return p; };
 }
 
+{
+  const T = TEX;
+  const clear = (): Px => new Px();
+  T.sea_pickle = () => {
+    const p = clear(), r = rngFor('pickle');
+    for (let y = 5; y < 12; y++) for (let x = 4; x < 8; x++) p.set(x, y, shade(hex(0x5c7a2c), 0.82 + r.next() * 0.3 + (x === 4 || x === 7 ? -0.12 : 0.06)));
+    for (const [ox, lit] of [[4, false], [8, true]] as const) for (let y = 1; y < 5; y++) for (let x = 0; x < 4; x++) {
+      const edge = x === 0 || x === 3 || y === 1 || y === 4;
+      p.set(ox + x, y, edge ? hex(0x4e6a26) : lit ? hex(0xdff5a0) : hex(0x8aa844));
+    }
+    for (const x of [1, 2, 13, 14]) for (let y = 0; y < 5; y++) if ((x + y) % 2 === 0 || y > 2) p.set(x, y, mixc(hex(0x9ad84a), hex(0x4e8a2a), y / 5));
+    return p;
+  };
+  const blades = (key: string, upper: boolean) => () => plant(key, (p, r) => {
+    for (let i = 0; i < 8; i++) {
+      const x0 = 1 + r.int(14), top = upper ? 2 + r.int(9) : 0, lean = r.next() < 0.5 ? -1 : 1;
+      for (let y = top; y < 16; y++) p.set(x0 + (upper && y < top + 4 ? lean : (y + i) % 7 === 0 ? lean : 0), y, mixc(hex(0x2c7428), hex(0x6cbc4c), (upper ? (16 - y) / 16 : 0.25) + r.next() * 0.22));
+    }
+  });
+  T.tall_seagrass_top = blades('tsg_top', true);
+  T.tall_seagrass_bottom = blades('tsg_bottom', false);
+  const sponge = (key: string, base: number, pore: number) => () => {
+    const p = noise(key, hex(base), 0.08), r = rngFor(key + 'p');
+    for (let i = 0; i < 22; i++) { const x = r.int(15), y = r.int(15), s = r.next() < 0.35 ? 2 : 1; for (let dy = 0; dy < s; dy++) for (let dx = 0; dx < s; dx++) p.set(x + dx, y + dy, shade(hex(pore), 0.85 + r.next() * 0.3)); }
+    return p;
+  };
+  T.sponge = sponge('sponge', 0xcbc84c, 0x9a9426);
+  T.wet_sponge = sponge('wet_sponge', 0xa9aa3e, 0x5c7a54);
+  T.conduit = () => {
+    const p = noise('conduit', hex(0xa58c68), 0.1);
+    for (let i = 0; i < 16; i++) { p.set(i, 5, hex(0x6e5a40)); p.set(i, 10, hex(0x6e5a40)); p.set(5, i, hex(0x6e5a40)); p.set(10, i, hex(0x6e5a40)); }
+    for (let y = 6; y < 10; y++) for (let x = 6; x < 10; x++) p.set(x, y, (x === 7 || x === 8) && (y === 7 || y === 8) ? hex(0x2a8ad8) : hex(0xd8c49a));
+    return p;
+  };
+  const froglight = (key: string, base: number, vein: number, top: boolean) => () => {
+    const p = noise(key, hex(base), 0.05), r = rngFor(key + 'v');
+    if (top) { for (let y = 0; y < 16; y++) for (let x = 0; x < 16; x++) { const d = Math.max(Math.abs(x - 7.5), Math.abs(y - 7.5)); if (d > 6.6 || (d > 2.6 && d < 3.6)) p.set(x, y, shade(hex(vein), 0.94 + r.next() * 0.12)); } return p; }
+    for (let x = 0; x < 16; x++) { p.set(x, 0, hex(vein)); p.set(x, 15, hex(vein)); }
+    for (let i = 0; i < 5; i++) { let x = 1 + r.int(14); for (let y = 1; y < 15; y++) { p.set(x, y, shade(hex(vein), 0.95 + r.next() * 0.1)); if (r.next() < 0.3) x = Math.max(0, Math.min(15, x + (r.next() < 0.5 ? -1 : 1))); } }
+    return p;
+  };
+  for (const [k, base, vein] of [['ochre', 0xf7e9a2, 0xe6b84e], ['verdant', 0xe3f6dc, 0x86cf80], ['pearlescent', 0xf6e9f1, 0xd79ccb]] as const) {
+    T[`${k}_froglight_side`] = froglight(`${k}_fls`, base, vein, false);
+    T[`${k}_froglight_top`] = froglight(`${k}_flt`, base, vein, true);
+  }
+  T.frogspawn = () => {
+    const p = clear(), r = rngFor('frogspawn');
+    for (let i = 0; i < 13; i++) {
+      const cx = 1 + r.int(13), cy = 1 + r.int(13);
+      for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) if (Math.abs(dx) + Math.abs(dy) < 2) p.set(cx + dx, cy + dy, hex(0xa8c0c8, 150));
+      p.set(cx, cy, hex(0x2a2a30, 235));
+    }
+    return p;
+  };
+  const egg = (key: string, cracks: number) => () => {
+    const p = clear(), r = rngFor('turtle_egg');
+    const body = (x: number, y: number) => p.set(x, y, shade(hex(0xe9e5d4), 0.92 + r.next() * 0.1));
+    for (let y = 0; y < 4; y++) for (let x = 0; x < 4; x++) body(x, y);
+    for (let y = 4; y < 11; y++) for (let x = 1; x < 5; x++) body(x, y);
+    for (const [x, y] of [[1, 1], [2, 2], [2, 6], [3, 8], [1, 9], [4, 5]]) p.set(x, y, hex(0xb9b29a));
+    const rc = rngFor(key);
+    for (let i = 0; i < cracks * 4; i++) { let x = 1 + rc.int(4), y = 4 + rc.int(6); for (let k = 0; k < 3; k++) { p.set(x, y, hex(0x4a463a)); x = Math.max(1, Math.min(4, x + rc.int(3) - 1)); y = Math.min(10, y + 1); } }
+    if (cracks) { p.set(1 + rc.int(2), 1 + rc.int(2), hex(0x4a463a)); if (cracks > 1) { p.set(2, 2, hex(0x4a463a)); p.set(1, 2, hex(0x4a463a)); } }
+    return p;
+  };
+  T.turtle_egg = egg('teg0', 0);
+  T.turtle_egg_slightly_cracked = egg('teg1', 1);
+  T.turtle_egg_very_cracked = egg('teg2', 2);
+}
+
+{
+  const T = TEX;
+  const clear = (): Px => new Px();
+  const comb = (key: string, wax: number, cell: number) => {
+    const p = noise(key, hex(wax), 0.06);
+    for (let y = 0; y < 16; y++) for (let x = 0; x < 16; x++) {
+      const ox = (Math.floor(y / 4) & 1) * 2, cx = (x + ox) % 4, cy = y % 4;
+      if (cx === 0 || cy === 0) p.set(x, y, shade(hex(cell), 0.9 + ((x * 5 + y * 3) % 4) * 0.04));
+    }
+    return p;
+  };
+  T.honeycomb_block = () => comb('hcb', 0xe8a828, 0xb87414);
+  const nestSide = (key: string) => { const p = noise(key, hex(0xd8b04a), 0.07); for (let x = 0; x < 16; x++) { for (const y of [3, 8, 13]) p.set(x, y, hex(0xa87a24)); p.set(x, 0, hex(0x8a6420)); p.set(x, 15, hex(0x8a6420)); } return p; };
+  T.bee_nest_side = () => nestSide('bns');
+  T.bee_nest_top = () => { const p = noise('bnt', hex(0xc89a3a), 0.06); for (let y = 0; y < 16; y++) for (let x = 0; x < 16; x++) { const d = Math.hypot(x - 7.5, y - 7.5); if (Math.floor(d) % 3 === 0) p.set(x, y, hex(0xa07028)); } return p; };
+  T.bee_nest_bottom = () => { const p = T.bee_nest_top(); for (let y = 6; y < 10; y++) for (let x = 6; x < 10; x++) p.set(x, y, hex(0x5a3c14)); return p; };
+  const nestFront = (honey: boolean) => () => { const p = nestSide('bnf'); for (let y = 9; y < 12; y++) for (let x = 6; x < 10; x++) p.set(x, y, hex(0x2a1a08)); if (honey) for (const [x, y] of [[4, 4], [5, 4], [5, 5], [10, 3], [11, 3], [11, 4], [11, 5], [7, 12], [8, 12], [8, 13], [8, 14]]) p.set(x, y, hex(0xf0b820)); return p; };
+  T.bee_nest_front = nestFront(false);
+  T.bee_nest_front_honey = nestFront(true);
+  T.beehive_side = () => { const p = planks('bhs', hex(0xb48a4c)); for (let x = 0; x < 16; x++) { p.set(x, 0, hex(0x7a5a2a)); p.set(x, 15, hex(0x7a5a2a)); } return p; };
+  T.beehive_end = () => { const p = noise('bhe', hex(0xc89c5a), 0.05); for (let i = 0; i < 16; i++) { p.set(i, 0, hex(0x7a5a2a)); p.set(i, 15, hex(0x7a5a2a)); p.set(0, i, hex(0x7a5a2a)); p.set(15, i, hex(0x7a5a2a)); } for (let y = 3; y < 13; y++) for (let x = 3; x < 13; x++) if ((x + y) % 4 === 0) p.set(x, y, hex(0xa87c40)); return p; };
+  const hiveFront = (honey: boolean) => () => { const p = T.beehive_side(); for (let x = 2; x < 14; x++) p.set(x, 9, hex(0x5a3c18)); for (let y = 10; y < 12; y++) for (let x = 5; x < 11; x++) p.set(x, y, hex(0x2a1a08)); if (honey) for (let y = 2; y < 8; y++) for (let x = 3; x < 13; x++) if ((x + y) % 3) p.set(x, y, hex(y < 4 ? 0xf8c830 : 0xe8a820)); return p; };
+  T.beehive_front = hiveFront(false);
+  T.beehive_front_honey = hiveFront(true);
+  const STALK = 0x5a9a2a, STALK_D = 0x3e7420, STALK_L = 0x8ac04a;
+  T.bamboo_stalk = () => {
+    const p = clear();
+    for (let y = 0; y < 16; y++) for (let x = 0; x < 3; x++) p.set(x, y, hex(y === 4 || y === 11 ? STALK_D : x === 0 ? STALK_L : STALK));
+    for (let y = 0; y < 3; y++) for (let x = 13; x < 16; x++) p.set(x, y, hex(0xc8d88a));
+    for (let y = 4; y < 7; y++) for (let x = 13; x < 16; x++) p.set(x, y, hex(0xb0c070));
+    return p;
+  };
+  const bambooLeaves = (key: string, n: number) => () => plant(key, (p, r) => {
+    for (let i = 0; i < n; i++) {
+      let x = 3 + r.int(10), y = 1 + r.int(12); const dx = r.next() < 0.5 ? -1 : 1;
+      for (let k = 0; k < 5; k++) { p.set(x, y, shade(hex(0x4e9a30), 0.8 + r.next() * 0.4)); p.set(x, y + 1, shade(hex(0x3a7a22), 0.85 + r.next() * 0.3)); x += dx; if (k % 2) y++; }
+    }
+  });
+  T.bamboo_small_leaves = bambooLeaves('bsl', 3);
+  T.bamboo_large_leaves = bambooLeaves('bll', 7);
+  T.bamboo_stage0 = () => plant('bst', (p) => { stem(p, 7, 9, 15, hex(STALK)); stem(p, 8, 10, 15, hex(STALK_D)); for (const [x, y] of [[6, 8], [5, 7], [4, 7], [9, 9], [10, 8], [11, 8], [7, 8], [8, 7]]) p.set(x, y, hex(0x5aa83a)); });
+  const bambooBlock = (key: string, base: number, dark: number, stripped: boolean) => () => {
+    const p = noise(key, hex(base), 0.05);
+    for (let y = 0; y < 16; y++) for (let x = 0; x < 16; x++) { if (x % 4 === 3) p.set(x, y, hex(dark)); else if (!stripped && (y === 5 || y === 12) && x % 4 !== 0) p.set(x, y, shade(hex(dark), 1.1)); }
+    return p;
+  };
+  T.bamboo_block = bambooBlock('bbs', 0x6aa036, 0x3e6e1e, false);
+  T.stripped_bamboo_block = bambooBlock('sbbs', 0xd8c860, 0xa89a3a, true);
+  const bambooTop = (key: string, rim: number, core: number) => () => { const p = noise(key, hex(core), 0.05); for (let y = 0; y < 16; y++) for (let x = 0; x < 16; x++) { const cx = x % 8, cy = y % 8; if (cx === 0 || cx === 7 || cy === 0 || cy === 7) p.set(x, y, hex(rim)); else if (cx >= 3 && cx <= 4 && cy >= 3 && cy <= 4) p.set(x, y, shade(hex(core), 0.7)); } return p; };
+  T.bamboo_block_top = bambooTop('bbt', 0x5a9030, 0xc8c070);
+  T.stripped_bamboo_block_top = bambooTop('sbbt', 0xc8b84a, 0xe0d488);
+  T.bamboo_planks = () => { const p = noise('bpl', hex(0xd8c050), 0.04); for (let y = 0; y < 16; y++) for (let x = 0; x < 16; x++) { if (y % 4 === 3) p.set(x, y, hex(0xa89028)); else if ((x + (Math.floor(y / 4) * 5)) % 8 === 0) p.set(x, y, hex(0xb8a034)); } return p; };
+  T.bamboo_mosaic = () => { const p = noise('bmo', hex(0xd8c050), 0.04); for (let y = 0; y < 16; y++) for (let x = 0; x < 16; x++) { const q = ((x >> 3) + (y >> 3)) & 1; if ((q ? x : y) % 8 === 0 || (q ? x : y) % 8 === 7) p.set(x, y, hex(0xa89028)); else if ((q ? y : x) % 4 === 0) p.set(x, y, hex(0xc0a83a)); } return p; };
+  const SCF = 0xc8a850, SCF_D = 0x8a7030;
+  T.scaffolding_side = () => {
+    const p = clear();
+    for (let i = 0; i < 16; i++) for (const k of [0, 1, 14, 15]) { p.set(k, i, hex(k === 0 || k === 15 ? SCF_D : SCF)); p.set(i, k === 0 || k === 1 ? k : k, hex(k === 0 ? SCF_D : SCF)); }
+    for (let i = 2; i < 14; i++) p.set(i, i, hex(SCF)), p.set(i + 1 < 14 ? i + 1 : i, i, hex(SCF_D));
+    return p;
+  };
+  T.scaffolding_top = () => { const p = clear(); for (let i = 0; i < 16; i++) for (const k of [0, 1, 14, 15]) { p.set(k, i, hex(SCF)); p.set(i, k, hex(SCF)); } for (let i = 2; i < 14; i++) for (const k of [5, 10]) p.set(i, k, hex(SCF_D)); return p; };
+  T.scaffolding_bottom = () => { const p = clear(); for (const [x0, y0] of [[0, 0], [14, 0], [0, 14], [14, 14]]) for (let y = 0; y < 2; y++) for (let x = 0; x < 2; x++) p.set(x0 + x, y0 + y, hex(SCF_D)); return p; };
+  T.powder_snow = () => { const p = noise('pws', hex(0xf4f8fc), 0.03); const r = rngFor('pws2'); for (let i = 0; i < 22; i++) p.set(r.int(16), r.int(16), hex(r.next() < 0.5 ? 0xdce6f0 : 0xffffff)); return p; };
+  const torch = (p: Px) => { const g = hex(0x3f7a2e); stem(p, 7, 8, 15, g); stem(p, 8, 9, 15, shade(g, 0.8)); p.set(6, 12, g); p.set(9, 11, g); for (let y = 2; y < 8; y++) for (let x = 5; x < 11; x++) { const d = Math.abs(x - 7.5) + Math.abs(y - 4.5); if (d < 3.6) p.set(x, y, hex(d < 1.6 ? 0xffe070 : y < 4 ? 0xff9a20 : 0xe86418)); } };
+  T.torchflower = () => plant('tfl', torch);
+  T.torchflower_crop_stage0 = () => plant('tfc0', (p) => { stem(p, 7, 11, 15, hex(0x4a8a2e)); p.set(6, 11, hex(0x5aa83a)); p.set(8, 11, hex(0x5aa83a)); });
+  T.torchflower_crop_stage1 = () => plant('tfc1', (p) => { stem(p, 7, 7, 15, hex(0x4a8a2e)); p.set(6, 10, hex(0x5aa83a)); p.set(8, 9, hex(0x5aa83a)); for (let y = 5; y < 8; y++) for (let x = 6; x < 9; x++) p.set(x, y, hex(y === 5 ? 0xff9a20 : 0x7a8a2a)); });
+  const pitcherStage = (n: number) => () => plant(`pcs${n}`, (p) => {
+    const g = hex(0x3a7a5a), top = 15 - n * 3;
+    stem(p, 7, top, 15, g); stem(p, 8, top + 1, 15, shade(g, 0.8));
+    for (let i = 0; i < n; i++) { p.set(6 - i, 14 - i * 2, hex(0x4a9a6a)); p.set(9 + i, 13 - i * 2, hex(0x4a9a6a)); }
+    if (n >= 3) for (let y = top - 2; y < top + 1; y++) for (let x = 6; x < 10; x++) p.set(x, y, hex(n === 4 ? 0x5ab0a0 : 0x4a8a7a));
+  });
+  for (let n = 1; n <= 4; n++) T[`pitcher_crop_bottom_stage_${n}`] = pitcherStage(n);
+  T.pitcher_plant_bottom = () => plant('ppb', (p) => { const g = hex(0x3a7a5a); stem(p, 7, 0, 15, g); stem(p, 8, 0, 15, shade(g, 0.8)); for (let y = 2; y < 14; y += 3) { p.set(5, y, hex(0x4a9a6a)); p.set(6, y + 1, hex(0x4a9a6a)); p.set(10, y + 1, hex(0x4a9a6a)); p.set(9, y, hex(0x4a9a6a)); } });
+  T.pitcher_plant_top = () => plant('ppt', (p) => {
+    stem(p, 7, 10, 15, hex(0x3a7a5a));
+    for (let y = 2; y < 11; y++) for (let x = 4; x < 12; x++) { const w = y < 4 ? 2 : y < 8 ? 4 : 3; if (Math.abs(x - 7.5) < w) p.set(x, y, hex(y < 4 ? 0x9a5ac8 : (x + y) % 3 ? 0x40a8b8 : 0x2a8a9a)); }
+    for (const [x, y] of [[3, 1], [12, 1], [2, 0], [13, 0]]) p.set(x, y, hex(0x9a5ac8));
+  });
+  const eggFace = (stage: number, dir: string) => () => {
+    const key = `seg${stage}${dir}`, p = noise(key, hex(0x9a3a2a), 0.06), r = rngFor(key);
+    for (let i = 0; i < 18; i++) { const x = r.int(16), y = r.int(16); p.set(x, y, hex(r.next() < 0.5 ? 0x3a7a3a : 0x5a9a4a)); if (r.next() < 0.4) p.set(x + 1, y, hex(0x3a7a3a)); }
+    const rc = rngFor(`segc${stage}`);
+    for (let c = 0; c < stage * 3; c++) { let x = 2 + rc.int(12), y = rc.int(4); for (let k = 0; k < 6; k++) { p.set(x, y, hex(0xe8d8a0)); y++; x = Math.max(0, Math.min(15, x + rc.int(3) - 1)); } }
+    return p;
+  };
+  ['not_cracked', 'slightly_cracked', 'very_cracked'].forEach((st, i) => { for (const d of ['north', 'south', 'east', 'west', 'top', 'bottom']) T[`sniffer_egg_${st}_${d}`] = eggFace(i, d); });
+}
+
+{
+  const T = TEX;
+  const clear = (): Px => new Px();
+  const wax = (c: string | null): number => c ? COLOR_RGB[c as keyof typeof COLOR_RGB] : 0xe8d8a8;
+  const candle = (c: string | null, lit: boolean) => () => {
+    const p = clear(), w = hex(wax(c));
+    for (let y = 6; y < 16; y++) for (let x = 0; x < 2; x++) p.set(x, y, shade(w, y < 8 ? 1.12 : y >= 14 ? 0.72 : x === 0 ? 1 : 0.86));
+    p.set(0, 5, hex(lit ? 0xffb040 : 0x2a2420));
+    return p;
+  };
+  for (const c of [null, ...COLORS]) { const n = `${c ? c + '_' : ''}candle`; T[n] = candle(c, false); T[`${n}_lit`] = candle(c, true); }
+  const dig = (key: string, base: () => Px, stage: number, tint: number) => () => {
+    const p = base(), r = rngFor(`${key}${stage}`);
+    for (let i = 0; i < 10; i++) { const x = r.int(15), y = r.int(15); p.set(x, y, shade(hex(tint), 0.78)); p.set(x + 1, y, shade(hex(tint), 0.85)); }
+    for (let k = 0; k < stage; k++) { const y = 3 + k * 4; for (let x = 2; x < 14; x++) if ((x + k) % 3) p.set(x, y, shade(hex(tint), 1.12)); }
+    if (stage >= 2) for (let y = 6; y < 10; y++) for (let x = 6; x < 10; x++) if ((x + y) % 2 === 0 || stage === 3) p.set(x, y, hex(stage === 3 ? 0x8a6a3a : 0x6a5a40));
+    return p;
+  };
+  for (let s = 0; s < 4; s++) { T[`suspicious_sand_${s}`] = dig('sus', TEX.sand, s, 0xdbcf9c); T[`suspicious_gravel_${s}`] = dig('sug', TEX.gravel, s, 0x857d7a); }
+  T.decorated_pot_side = () => { const p = noise('dps', hex(0x9a5a3e), 0.07); for (let x = 0; x < 16; x++) { p.set(x, 0, hex(0x6a3824)); p.set(x, 15, hex(0x6a3824)); } return p; };
+}
+
+{
+  const T = TEX;
+  const clear = (): Px => new Px();
+  const AM = [0x8a5ad0, 0xb48ae8, 0x6a3ab0, 0xd8c0f8];
+  const crystal = (key: string, budding: boolean) => () => {
+    const p = noise(key, hex(AM[0]), 0.06), r = rngFor(key);
+    for (let i = 0; i < 28; i++) { const x = r.int(16), y = r.int(16); p.set(x, y, hex(r.next() < 0.5 ? AM[1] : AM[2])); }
+    for (let i = 0; i < 5; i++) { const x = r.int(14), y = r.int(14); p.set(x, y, hex(AM[3])); p.set(x + 1, y + 1, hex(AM[1])); }
+    if (budding) for (let i = 0; i < 6; i++) { const x = 1 + r.int(13), y = 1 + r.int(13); for (const [dx, dy] of [[0, 0], [1, 0], [0, 1], [1, 1]]) p.set(x + dx, y + dy, hex(0x4a2a80)); p.set(x, y, hex(AM[3])); }
+    return p;
+  };
+  T.amethyst_block = crystal('amb', false);
+  T.budding_amethyst = crystal('bam', true);
+  const bud = (h: number, spikes: number) => () => {
+    const p = clear();
+    for (let k = 0; k < spikes; k++) {
+      const cx = 3 + Math.round((k + 0.5) * 10 / spikes), top = 16 - h + (k % 2) * Math.max(1, Math.floor(h / 4));
+      for (let y = top; y < 16; y++) { const w = Math.max(0, Math.round(((y - top) / Math.max(1, 16 - top)) * 1.6)); for (let x = cx - w; x <= cx + w; x++) p.set(x, y, hex(x === cx ? AM[3] : y < top + 2 ? AM[1] : AM[0])); }
+    }
+    return p;
+  };
+  T.small_amethyst_bud = bud(4, 2);
+  T.medium_amethyst_bud = bud(7, 3);
+  T.large_amethyst_bud = bud(10, 3);
+  T.amethyst_cluster = bud(14, 4);
+  T.tinted_glass = () => { const p = new Px(); for (let y = 0; y < 16; y++) for (let x = 0; x < 16; x++) { const edge = x === 0 || y === 0 || x === 15 || y === 15; p.set(x, y, edge ? hex(0x3a2a3e, 255) : hex(0x2a2030, (x + y) % 7 === 0 ? 200 : 150)); } return p; };
+  T.calcite = () => speckle(noise('calc', hex(0xdcdcd4), 0.04), 'calc', [hex(0xc4c4bc), hex(0xeeeee8)], 26, 2);
+  const tintPx = (src: Px, rgb: number): Px => { const r = (rgb >> 16) & 255, g = (rgb >> 8) & 255, b = rgb & 255; for (let y = 0; y < 16; y++) for (let x = 0; x < 16; x++) { const [a, , , al] = src.get(x, y); if (!al) continue; const k = a / 170; src.set(x, y, [Math.min(255, r * k), Math.min(255, g * k), Math.min(255, b * k), al]); } return src; };
+  T.pale_oak_planks = () => planks('pale_oak', hex(0xe4d8d0));
+  T.pale_oak_log = () => logSide('pale_oak_log', hex(0x5a514a), hex(0x433c37));
+  T.pale_oak_log_top = () => logTop('pale_oak_top', hex(0x5a514a), hex(0xe0d4cc));
+  T.stripped_pale_oak_log = () => strippedSide('stripped_pale_oak', hex(0xf0e6e0));
+  T.stripped_pale_oak_log_top = () => logTop('stripped_pale_oak_top', shade(hex(0xf0e6e0), 0.85), hex(0xf0e6e0));
+  T.pale_oak_leaves = () => tintPx(leaves('pale_oak_leaves'), 0x9aa08a);
+  T.pale_oak_sapling = () => plant('posap', (p) => { stem(p, 7, 9, 15, hex(0x6a625a)); for (let y = 2; y < 10; y++) for (let x = 4; x < 12; x++) if ((x - 7.5) ** 2 / 12 + (y - 5.5) ** 2 / 14 < 1 && (x + y) % 3) p.set(x, y, hex((x * 7 + y) % 4 ? 0x8a9078 : 0xa8ae98)); });
+  T.flower_pot = () => { const p = noise('fpot', hex(0x7a4232), 0.06); for (let x = 0; x < 16; x++) { p.set(x, 10, hex(0x5e3024)); p.set(x, 5, hex(0x8e5240)); } return p; };
+  T.crimson_roots_pot = () => (TEX.crimson_roots ? TEX.crimson_roots() : new Px());
+  T.warped_roots_pot = () => (TEX.warped_roots ? TEX.warped_roots() : new Px());
+  T.bamboo_singleleaf = () => { const p = new Px(); for (let i = 0; i < 9; i++) for (let w = 0; w < 3 - Math.abs(i - 4) / 2; w++) p.set(8 + i - 4, 6 + Math.round(i / 3) + w, hex(i % 3 ? 0x5a9a2e : 0x4a8424)); return p; };
+  T.potted_azalea_bush_plant = () => T.azalea_plant();
+  T.potted_flowering_azalea_bush_plant = () => T.azalea_plant();
+  T.potted_azalea_bush_side = () => T.azalea_side();
+  T.potted_flowering_azalea_bush_side = () => T.flowering_azalea_side();
+  T.potted_azalea_bush_top = () => T.azalea_top();
+  T.potted_flowering_azalea_bush_top = () => T.flowering_azalea_top();
+  T.stripped_crimson_stem = () => strippedSide('stripped_crimson', hex(0x8a3a4e));
+  T.stripped_crimson_stem_top = () => logTop('stripped_crimson_top', shade(hex(0x8a3a4e), 0.8), hex(0x9a4a5a));
+  T.stripped_warped_stem = () => strippedSide('stripped_warped', hex(0x3a8a80));
+  T.stripped_warped_stem_top = () => logTop('stripped_warped_top', shade(hex(0x3a8a80), 0.8), hex(0x4a9a8e));
+  const shelfWood: Record<string, number> = { oak: 0xa8834d, spruce: 0x725638, birch: 0xc4b27a, jungle: 0xa07350, acacia: 0xb05d37, dark_oak: 0x4a3220, mangrove: 0x773631, cherry: 0xe3b3ad, pale_oak: 0xe4d8d0, bamboo: 0xd8c050, crimson: 0x6a3448, warped: 0x2c7a74, poplar: 0x958a80 };
+  for (const [w, c] of Object.entries(shelfWood)) T[`${w}_shelf`] = () => {
+    const p = noise(`shelf_${w}`, hex(c), 0.05), dark = shade(hex(c), 0.62), edge = shade(hex(c), 0.8);
+    for (let x = 0; x < 8; x++) {
+      for (let y = 2; y < 6; y++) p.set(x, y, x === 0 || x === 7 ? edge : dark);
+      for (let y = 8; y < 16; y++) p.set(x, y, y % 4 === 0 || y % 4 === 3 ? edge : dark);
+      for (let y = 8; y < 16; y++) p.set(x + 8, y, y % 4 === 0 || y % 4 === 3 ? edge : dark);
+      p.set(x, 1, edge); p.set(x, 7, edge);
+    }
+    for (const [x0, y0] of [[0, 8], [8, 8], [0, 12], [8, 12]]) for (let x = 1; x < 7; x++) p.set(x0 + x, y0 + 1, hex(0xb02018));
+    return p;
+  };
+  T.pale_moss_block = () => speckle(noise('pmoss', hex(0x8f9688), 0.07), 'pmoss', [hex(0x7a8274), hex(0xa4aa9c)], 40, 1);
+  T.pale_moss_carpet = () => speckle(noise('pmossc', hex(0x8f9688), 0.07), 'pmossc', [hex(0x7a8274), hex(0xa4aa9c)], 40, 1);
+  T.pale_moss_carpet_side_small = () => { const p = clear(); const r = rngFor('pmss'); for (let x = 0; x < 16; x++) { const h = 1 + r.int(4); for (let y = 0; y < h; y++) p.set(x, y, hex(y === h - 1 ? 0x7a8274 : 0x8f9688)); } return p; };
+  const strand = (key: string, tip: boolean) => () => plant(key, (p, r) => { for (const cx of [4, 8, 11]) { const len = tip ? 6 + r.int(6) : 16; for (let y = 0; y < len; y++) p.set(cx + ((y >> 2) & 1), y, hex(y % 5 === 0 ? 0xa4aa9c : 0x8a9080)); } });
+  T.pale_hanging_moss = strand('phm', false);
+  T.pale_hanging_moss_tip = strand('phmt', true);
+  const blossom = (open: boolean) => () => plant(open ? 'eyeo' : 'eyec', (p) => {
+    stem(p, 7, 8, 15, hex(0x5a6a52)); p.set(6, 12, hex(0x6a7a62)); p.set(8, 11, hex(0x6a7a62));
+    if (open) { for (let y = 2; y < 8; y++) for (let x = 4; x < 12; x++) if ((x - 7.5) ** 2 + (y - 4.5) ** 2 < 11) p.set(x, y, hex(0xd8d4cc)); for (const [x, y] of [[7, 4], [8, 4], [7, 5], [8, 5]]) p.set(x, y, hex(0xf08a20)); }
+    else for (let y = 3; y < 9; y++) for (let x = 6; x < 10; x++) if (Math.abs(x - 7.5) < 2.2 - Math.abs(y - 6) * 0.3) p.set(x, y, hex(0x787878));
+  });
+  T.open_eyeblossom = blossom(true);
+  T.closed_eyeblossom = blossom(false);
+  T.open_eyeblossom_emissive = () => { const p = clear(); for (const [x, y] of [[7, 4], [8, 4], [7, 5], [8, 5]]) p.set(x, y, hex(0xf08a20)); return p; };
+  const heart = (top: boolean, st: 0 | 1 | 2) => () => {
+    const p = top ? logTop('chtop', hex(0x5a514a), hex(0xd8ccc4)) : logSide('chside', hex(0x5a514a), hex(0x433c37));
+    const glow = st === 2 ? 0xf89838 : st === 1 ? 0x8a5a2a : 0x3a2c22;
+    for (let y = 4; y < 12; y++) for (let x = 5; x < 11; x++) if ((x - 7.5) ** 2 / 9 + (y - 7.5) ** 2 / 16 < 1) p.set(x, y, hex((x + y) % 3 ? glow : shadeHex(glow, 0.75)));
+    return p;
+  };
+  const shadeHex = (c: number, k: number) => ((Math.round(((c >> 16) & 255) * k) << 16) | (Math.round(((c >> 8) & 255) * k) << 8) | Math.round((c & 255) * k));
+  T.creaking_heart = heart(false, 0); T.creaking_heart_top = heart(true, 0);
+  T.creaking_heart_dormant = heart(false, 1); T.creaking_heart_top_dormant = heart(true, 1);
+  T.creaking_heart_awake = heart(false, 2); T.creaking_heart_top_awake = heart(true, 2);
+  T.resin_clump = () => { const p = clear(); const r = rngFor('resc'); for (let i = 0; i < 9; i++) { const cx = 2 + r.int(12), cy = 2 + r.int(12), rr = 1 + r.int(2); for (let y = cy - rr; y <= cy + rr; y++) for (let x = cx - rr; x <= cx + rr; x++) if ((x - cx) ** 2 + (y - cy) ** 2 <= rr * rr + 0.5) p.set(x, y, hex((x + y) % 3 ? 0xe07818 : 0xf8a038)); } return p; };
+  T.resin_block = () => speckle(noise('resb', hex(0xd86a14), 0.08), 'resb', [hex(0xf09030), hex(0xb05008)], 30, 1);
+  T.resin_bricks = () => bricks('resbr', hex(0xd8701c), hex(0x8a3e0c));
+  T.chiseled_resin_bricks = () => { const p = bricks('cresbr', hex(0xd8701c), hex(0x8a3e0c), 8, 16); for (const [x, y] of [[5, 6], [10, 6], [5, 7], [10, 7]]) p.set(x, y, hex(0x3a1a06)); for (let x = 5; x < 11; x++) p.set(x, 11, hex(0x5a2a0a)); return p; };
+  const ghastFace = (hy: number, face: string) => () => {
+    const dry = [0x8a7a6a, 0xa8988a, 0xc8c0b8, 0xe8e4e0][hy], p = noise(`dg${hy}${face}`, hex(dry), 0.08);
+    if (face === 'north') { for (const x of [4, 5, 10, 11]) p.set(x, 7, hex(0x2a2a2a)); for (let x = 6; x < 10; x++) p.set(x, 10, hex(0x3a3a3a)); }
+    if (face === 'tentacles') { const q = clear(); for (const cx of [3, 6, 9, 12]) for (let y = 11; y < 16; y++) q.set(cx, y, hex(dry)); return q; }
+    return p;
+  };
+  for (let hy = 0; hy < 4; hy++) for (const f of ['top', 'bottom', 'north', 'south', 'east', 'west', 'tentacles']) T[`dried_ghast_hydration_${hy}_${f}`] = ghastFace(hy, f);
+  T.dried_ghast_side = ghastFace(0, 'south');
+  T.beacon = () => { const p = noise('beac', hex(0x7ae8e0), 0.06); for (let y = 3; y < 13; y++) for (let x = 3; x < 13; x++) if (Math.abs(x - 7.5) + Math.abs(y - 7.5) < 5) p.set(x, y, hex(0xe8fff8)); return p; };
+  T.wither_skeleton_skull_side = () => noise('wss', hex(0x2a2a2a), 0.05);
+  T.wither_skeleton_skull_top = () => noise('wst', hex(0x242424), 0.05);
+  T.wither_skeleton_skull_front = () => { const p = noise('wsf', hex(0x2a2a2a), 0.05); for (let y = 0; y < 16; y++) for (let x = 0; x < 16; x++) if (x < 4 || x > 11 || y < 4 || y > 11) p.set(x, y, hex(0x2a2a2a)); for (const [x0, y0] of [[5, 7], [9, 7]]) for (let y = y0; y < y0 + 2; y++) for (let x = x0; x < x0 + 2; x++) p.set(x, y, hex(0x080808)); for (let x = 6; x < 10; x++) p.set(x, 10, hex(0x101010)); return p; };
+  const rod = (on: boolean) => () => {
+    const p = clear(), c = on ? [0xffe8c0, 0xf8c890, 0xe0a070] : [0xe08a5a, 0xc06a3e, 0x9a5030];
+    for (let y = 0; y < 4; y++) for (let x = 0; x < 4; x++) p.set(x, y, hex(c[(x + y) % 3 === 0 ? 0 : 1]));
+    for (let y = 4; y < 16; y++) for (let x = 0; x < 2; x++) p.set(x, y, hex(c[x === 0 ? 1 : 2]));
+    return p;
+  };
+  T.lightning_rod = rod(false);
+  T.lightning_rod_on = rod(true);
+  const crafterFace = (key: string, mode: 'n' | 's' | 't' | 'b', state: '' | 'crafting' | 'triggered') => () => {
+    const p = noise(key, hex(0x5a5a5e), 0.05);
+    for (let i = 0; i < 16; i++) { p.set(i, 0, hex(0x3a3a3e)); p.set(i, 15, hex(0x3a3a3e)); p.set(0, i, hex(0x3a3a3e)); p.set(15, i, hex(0x3a3a3e)); }
+    const glow = state === 'triggered' ? 0xff4030 : state === 'crafting' ? 0xffc040 : 0x8a2a20;
+    if (mode === 'n') { for (let y = 3; y < 13; y++) for (let x = 3; x < 13; x++) p.set(x, y, hex((x === 3 || x === 12 || y === 3 || y === 12) ? 0x2a2a2e : 0x1a1a1e)); for (let y = 6; y < 10; y++) for (let x = 6; x < 10; x++) p.set(x, y, hex(state === 'crafting' ? 0xffe080 : 0x3a3a40)); }
+    else if (mode === 't') { for (let y = 2; y < 14; y++) for (let x = 2; x < 14; x++) p.set(x, y, hex(((x - 2) % 4 === 0 || (y - 2) % 4 === 0) ? 0x6a4a2a : 0xa07a4a)); }
+    else if (mode === 'b') { for (let y = 5; y < 11; y++) for (let x = 5; x < 11; x++) p.set(x, y, hex(0x2a2a2e)); }
+    else { for (let x = 3; x < 13; x++) p.set(x, 7, hex(glow)); for (let y = 4; y < 11; y++) p.set(7, y, hex(glow)); }
+    return p;
+  };
+  for (const [d, m] of [['north', 'n'], ['east', 's'], ['south', 's'], ['west', 's'], ['top', 't']] as const) for (const st of ['', 'crafting', 'triggered'] as const) T[`crafter_${d}${st ? '_' + st : ''}`] = crafterFace(`cf${d}${st}`, m, st);
+  T.crafter_bottom = crafterFace('cfb', 'b', '');
+  const rd = (key: string, top: boolean) => () => {
+    const p = noise(key, hex(0x2a2a30), 0.06);
+    for (let i = 0; i < 16; i++) { p.set(i, 0, hex(0x0f1418)); p.set(i, 15, hex(0x0f1418)); p.set(0, i, hex(0x0f1418)); p.set(15, i, hex(0x0f1418)); }
+    if (top) for (let y = 4; y < 12; y++) for (let x = 4; x < 12; x++) p.set(x, y, hex((x + y) % 2 ? 0x1a2a30 : 0x28383e));
+    else for (let y = 2; y < 14; y += 4) for (let x = 1; x < 15; x++) p.set(x, y, hex(0x3a5a5e));
+    return p;
+  };
+  T.reinforced_deepslate_side = rd('rds', false);
+  T.reinforced_deepslate_top = rd('rdt', true);
+  T.reinforced_deepslate_bottom = rd('rdb', true);
+}
+
 function dragonScale(key: string): Px {
   const p = speckle(noise(key, hex(0x1e1b24), 0.12), key, [hex(0x2e2a38), hex(0x0e0c12), hex(0x3a3446)], 34, 2);
   for (let y = 0; y < 16; y += 4) for (let x = (y >> 2) & 1 ? 2 : 0; x < 16; x += 4) p.set(x, y, hex(0x0a090c));
@@ -1093,6 +1600,89 @@ function dragonScale(key: string): Px {
   T.gilded_blackstone = () => speckle(T.blackstone(), 'gbk', [hex(0xe8b830), hex(0xf8dc70), hex(0xb08418)], 22, 2);
   T.cracked_polished_blackstone_bricks = () => crack(T.polished_blackstone_bricks(), 'cpbb', hex(0x100c12));
   T.chiseled_polished_blackstone = () => { const p = T.polished_blackstone(); for (let i = 4; i < 12; i++) { p.set(i, 4, hex(0x1c181e)); p.set(i, 11, hex(0x4a444e)); p.set(4, i, hex(0x1c181e)); p.set(11, i, hex(0x4a444e)); } for (let i = 6; i < 10; i++) { p.set(i, 7, hex(0x5a5460)); p.set(7, i, hex(0x5a5460)); } return p; };
+}
+
+{
+  const T = TEX;
+  const leaf = (p: Px, r: Rng, x0: number, y0: number, len: number, dir: number, c: RGBA) => { let x = x0; for (let i = 0; i < len; i++) { const y = y0 - i; p.set(x, y, c); if (i % 2 === 1) x += dir; if (i > 1 && r.next() < 0.4) p.set(x - dir, y, shade(c, 0.85)); } };
+  const stalk = (p: Px, x: number, y0: number, y1: number, c: RGBA) => { for (let y = y0; y <= y1; y++) p.set(x, y, c); };
+  const g: RGBA = hex(0x3f8a2e), gd: RGBA = hex(0x2e6a22);
+  const lowerLeaves = (key: string, stem: RGBA) => () => plant(key, (p, r) => { stalk(p, 7, 0, 15, stem); stalk(p, 8, 0, 15, shade(stem, 0.85)); for (const [y, d] of [[13, -1], [10, 1], [7, -1], [4, 1], [1, -1]] as [number, number][]) leaf(p, r, 7 + d, y, 5, d, r.next() < 0.5 ? g : gd); });
+  T.sunflower_bottom = lowerLeaves('sfb', hex(0x4a8a2a));
+  T.sunflower_top = () => plant('sft', (p, r) => { stalk(p, 7, 3, 15, hex(0x4a8a2a)); stalk(p, 8, 3, 15, hex(0x3a7a22)); leaf(p, r, 6, 15, 4, -1, g); leaf(p, r, 9, 11, 3, 1, gd); });
+  T.sunflower_front = () => { const p = new Px(); for (let y = 0; y < 16; y++) for (let x = 0; x < 16; x++) { const dx = x - 7.5, dy = y - 7.5, d = Math.hypot(dx, dy); if (d < 3.6) p.set(x, y, (x + y) % 3 === 0 ? hex(0x4a2a10) : hex(0x6a3a14)); else if (d < 7.4) p.set(x, y, d > 6.2 && ((Math.atan2(dy, dx) * 6) | 0) % 2 ? hex(0xd8a018) : hex(0xf4c828)); } return p; };
+  T.sunflower_back = () => { const p = new Px(); for (let y = 0; y < 16; y++) for (let x = 0; x < 16; x++) { const d = Math.hypot(x - 7.5, y - 7.5); if (d < 7.4) p.set(x, y, d < 3 ? hex(0x4a7a2a) : d > 6.2 ? hex(0xd8a018) : hex(0x5a8a32)); } return p; };
+  T.lilac_bottom = lowerLeaves('lib', hex(0x4a7a3a));
+  T.lilac_top = () => plant('lit', (p, r) => {
+    stalk(p, 7, 10, 15, hex(0x4a7a3a)); leaf(p, r, 6, 15, 4, -1, g); leaf(p, r, 9, 14, 4, 1, gd);
+    for (let i = 0; i < 70; i++) { const y = r.int(11), w = 2 + (y * 0.45), x = Math.round(7.5 + (r.next() - 0.5) * 2 * w); p.set(x, y, [hex(0xc89ad8), hex(0xb07ac8), hex(0xe0bce8), hex(0x9a66b8)][r.int(4)]); }
+  });
+  T.rose_bush_bottom = lowerLeaves('rbb', hex(0x3a6a2a));
+  T.rose_bush_top = () => plant('rbt', (p, r) => {
+    for (let i = 0; i < 90; i++) { const x = 1 + r.int(14), y = 3 + r.int(13); if (Math.hypot(x - 7.5, (y - 9) * 1.2) < 7.5) p.set(x, y, r.next() < 0.5 ? g : gd); }
+    for (const [cx, cy] of [[4, 4], [11, 5], [7, 9], [3, 11], [12, 12]]) for (let y = -1; y <= 1; y++) for (let x = -1; x <= 1; x++) p.set(cx + x, cy + y, (x + y) & 1 ? hex(0xa81420) : hex(0xd8242c));
+  });
+  T.peony_bottom = lowerLeaves('pob', hex(0x4a7a3a));
+  T.peony_top = () => plant('pot', (p, r) => {
+    stalk(p, 7, 9, 15, hex(0x4a7a3a)); leaf(p, r, 6, 15, 4, -1, g); leaf(p, r, 9, 13, 4, 1, gd);
+    for (const [cx, cy, rr] of [[5, 4, 3.2], [10, 5, 3], [8, 2, 2.6]]) for (let y = -4; y <= 4; y++) for (let x = -4; x <= 4; x++) { const d = Math.hypot(x, y); if (d < rr) p.set(cx + x, cy + y, d < 1 ? hex(0xf0a8c8) : (x * y) % 3 ? hex(0xe088b0) : hex(0xc86a98)); }
+  });
+  const tallBlades = (key: string, top: boolean) => () => plant(key, (p, r) => { for (let i = 0; i < 11; i++) { let x = 1 + r.int(14); const y0 = top ? 3 + r.int(10) : 0; for (let y = y0; y < 16; y++) { const v = 120 + r.int(100); p.set(x, y, [v, v, v, 255]); if (top && y < y0 + 3 && r.next() < 0.4) x += r.next() < 0.5 ? -1 : 1; } } });
+  T.tall_grass_bottom = tallBlades('tgb', false);
+  T.tall_grass_top = tallBlades('tgt', true);
+  const fronds = (key: string, top: boolean) => () => plant(key, (p, r) => {
+    for (const [x0, dir] of [[7, -1], [8, 1], [5, -1], [10, 1], [7, 1]] as [number, number][]) { let x = x0; const yEnd = top ? 2 + r.int(5) : 0; for (let y = 15; y >= yEnd; y--) { const v = 110 + r.int(100); p.set(x, y, [v, v, v, 255]); if (y % 2 === 0) p.set(x + dir, y, [v * 0.9, v * 0.9, v * 0.9, 255]); if (y % 3 === 0 && (top || y < 12)) x += dir; if (x < 0 || x > 15) break; } }
+  });
+  T.large_fern_bottom = fronds('lfb', false);
+  T.large_fern_top = fronds('lft', true);
+  const berry = (stage: number) => () => plant(`sbb${stage}`, (p, r) => {
+    const h = [6, 9, 13, 14][stage];
+    for (let i = 0; i < 40 + stage * 25; i++) { const x = 1 + r.int(14), y = 16 - 1 - r.int(h); if (Math.hypot(x - 7.5, (y - (16 - h / 2)) * (16 / h)) < 7.8) p.set(x, y, r.next() < 0.5 ? hex(0x3a6a2a) : hex(0x2a5222)); }
+    if (stage >= 2) for (let i = 0; i < (stage === 3 ? 9 : 5); i++) { const x = 2 + r.int(12), y = 16 - 2 - r.int(h - 2); p.set(x, y, stage === 3 ? hex(0xc81830) : hex(0x6aa040)); p.set(x + 1, y, stage === 3 ? hex(0x981020) : hex(0x5a8a30)); }
+  });
+  T.sweet_berry_bush_stage0 = berry(0); T.sweet_berry_bush_stage1 = berry(1); T.sweet_berry_bush_stage2 = berry(2); T.sweet_berry_bush_stage3 = berry(3);
+  const face = (lit: boolean) => () => {
+    const p = T.pumpkin_side(), d: RGBA = lit ? hex(0xffd84a) : hex(0x2a1606), d2: RGBA = lit ? hex(0xfff2a0) : hex(0x1a0c04);
+    for (const [x0, y0] of [[3, 4], [10, 4]]) for (let y = 0; y < 3; y++) for (let x = 0; x < 3; x++) if (y >= 2 - x || lit) p.set(x0 + x, y0 + y, y === 1 && x === 1 ? d2 : d);
+    for (let x = 3; x < 13; x++) { p.set(x, 10, d); p.set(x, 11, d); }
+    for (const x of [5, 9]) p.set(x, 10, T.pumpkin_side().get(x, 10));
+    for (const x of [4, 7, 11]) p.set(x, 12, d);
+    return p;
+  };
+  T.carved_pumpkin = face(false);
+  T.jack_o_lantern = face(true);
+  const frame = (p: Px, c: RGBA, w = 1) => { for (let i = 0; i < 16; i++) for (let k = 0; k < w; k++) { p.set(i, k, c); p.set(i, 15 - k, c); p.set(k, i, c); p.set(15 - k, i, c); } return p; };
+  T.note_block = () => {
+    const p = frame(planks('nb', hex(0x6e4428)), hex(0x3a2212));
+    const glyph = ['......##..', '......#.#.', '......#..#', '......#..#', '......#...', '......#...', '..####....', '.#####....', '.#####....', '..###.....'];
+    glyph.forEach((row, y) => [...row].forEach((ch, x) => { if (ch === '#') p.set(3 + x, 3 + y, hex(0x2a160a)); }));
+    return p;
+  };
+  T.jukebox_side = () => { const p = frame(planks('jbs', hex(0x6a4226)), hex(0x3a2212), 2); for (let i = 3; i < 13; i++) { p.set(i, 3, hex(0x8a5a34)); p.set(i, 12, hex(0x2e1a0c)); } return p; };
+  T.jukebox_top = () => {
+    const p = frame(planks('jbt', hex(0x6a4226)), hex(0x3a2212), 2);
+    for (let y = 6; y < 10; y++) for (let x = 2; x < 14; x++) p.set(x, y, y === 6 ? hex(0x0c0806) : hex(0x1e140c));
+    return p;
+  };
+  const rings = (p: Px, cx: number, cy: number) => { for (let y = 0; y < 16; y++) for (let x = 0; x < 16; x++) { const d = Math.hypot(x - cx, y - cy); if (d < 1.2 || (d > 2.6 && d < 3.8) || (d > 5.2 && d < 6.6)) p.set(x, y, d < 1.2 ? hex(0xd02a2a) : hex(0xc82424)); else if (d < 7.2) p.set(x, y, shade(hex(0xf0e8d8), 0.95 + ((x * 7 + y * 3) % 5) * 0.02)); } return p; };
+  T.target_side = () => rings(noise('tgs', hex(0xd8cfa8), 0.08), 7.5, 7.5);
+  T.target_top = () => { const p = noise('tgt', hex(0xc8b878), 0.12); const r = rngFor('tgt2'); for (let x = 0; x < 16; x++) for (let y = 0; y < 16; y++) if ((x + r.int(2)) % 3 === 0) p.set(x, y, hex(0xa89a58)); return rings(p, 7.5, 7.5); };
+  const daylight = (inv: boolean) => () => {
+    const p = noise(inv ? 'ddi' : 'ddt', inv ? hex(0x3a4a7a) : hex(0xb8d4e8), 0.05);
+    for (let i = 0; i < 16; i++) for (const k of [0, 5, 10, 15]) { p.set(i, k, hex(0xe8e0d4)); p.set(k, i, hex(0xe8e0d4)); }
+    for (const [x, y] of [[2, 2], [7, 3], [12, 2], [3, 7], [8, 8], [13, 7], [2, 12], [7, 13], [12, 12]]) p.set(x, y, inv ? hex(0x6a80c0) : hex(0xffffff));
+    return p;
+  };
+  T.daylight_detector_top = daylight(false);
+  T.daylight_detector_inverted_top = daylight(true);
+  T.daylight_detector_side = () => { const p = planks('dds', hex(0xa8834d)); for (let i = 0; i < 16; i++) p.set(i, 10, hex(0x6a4e2a)); return p; };
+  const copperize = (src: () => Px) => () => { const p = src(); for (let y = 0; y < 16; y++) for (let x = 0; x < 16; x++) { const [r, g, b, al] = p.get(x, y); if (r === g && g === b) continue; const l = (r * 0.3 + g * 0.59 + b * 0.11) / 150; p.set(x, y, [Math.min(255, 228 * l), Math.min(255, 122 * l), Math.min(255, 86 * l), al]); } return p; };
+  T.copper_chest_side = copperize(() => T.chest_side());
+  T.copper_chest_top = copperize(() => T.chest_top());
+  T.copper_chest_front = copperize(() => T.chest_front());
+  const stageChest = (st: number, src: () => Px) => () => { const p = src(), k = [[1, 1, 1], [0.86, 1.0, 1.1], [0.62, 1.16, 1.12], [0.5, 1.25, 1.32]][st]; for (let y = 0; y < 16; y++) for (let x = 0; x < 16; x++) { const [r, g, b, al] = p.get(x, y); if (r === g && g === b) continue; const l = (r + g + b) / 3; p.set(x, y, [Math.min(255, (r * 0.55 + l * 0.45) * k[0]), Math.min(255, (g * 0.55 + l * 0.45) * k[1]), Math.min(255, (b * 0.55 + l * 0.45) * k[2]), al]); } return p; };
+  ['exposed', 'weathered', 'oxidized'].forEach((st, i) => { for (const f of ['side', 'top', 'front']) T[`${st}_copper_chest_${f}`] = stageChest(i + 1, () => T[`copper_chest_${f}`]()); });
+  T.trapped_chest_front = () => { const p = T.chest_front(); for (let y = 4; y < 8; y++) for (let x = 7; x < 9; x++) p.set(x, y, hex(0xb83a2a)); for (let x = 1; x < 15; x++) p.set(x, 4, hex(0x8a2a1e)); return p; };
 }
 
 export function defaultBlockTexture(key: string): Px {
@@ -1177,7 +1767,25 @@ const MAT_PAL: Record<string, [number, number, number]> = {
   wooden: [0x4a3418, 0x8a6a3e, 0xb08d57], stone: [0x3a3a3a, 0x7a7a7a, 0xa8a8a8], iron: [0x4a4a4a, 0xc8c8c8, 0xf4f4f4],
   golden: [0x8a6a10, 0xf0cc2a, 0xfff2a0], aetherite: [0x0e5f5a, 0x3fd8cc, 0xb8fff8], leather: [0x5a3416, 0x9a5e2e, 0xb87a48],
   gold: [0x8a6a10, 0xf0cc2a, 0xfff2a0], cinderite: [0x1e1a20, 0x4a4248, 0x7a6e78], copper: [0x6a3018, 0xc06a48, 0xf0b090],
+  chainmail: [0x2a2a2e, 0x8a8c92, 0xc8cad0],
 };
+
+function brewStandArt(): Px {
+  return drawSprite([
+    '...aa......aa...', '...ab..cc..ab...', '..aabbcddcbbaa..', '..ab..cddc..ba..', '..a...cddc...a..', '.ka...cddc...ak.', '.ka...cddc...a..', 'gggg..cddc...a..',
+    'gwlg..cddc......', 'glll..cdec......', 'glll..cdec......', 'gwll..cdec......', '.gg...ceec......', '......ceec......', '.......ff.......', '.......ff.......',
+  ], { a: 0x2e2a2c, b: 0x5a5458, c: 0x6a4a1c, d: 0xf0c040, e: 0xe08a2a, f: 0xc0601e, k: 0x8a5a3a, g: 0xbcd8e8, w: 0xffffff, l: 0xd84a5a });
+}
+
+function potionBottle(kind: 0 | 1 | 2): Px {
+  const p = new Px(), glass = hex(0xdfe8f0, 230), dark = hex(0xa8b8c8, 230), cork = hex(0x8a6a3e);
+  for (let y = 6; y < 15; y++) for (let x = 3; x < 13; x++) { const dd = Math.hypot(x - 7.5, y - 10.5); if (dd < 4.6 && dd >= 3.8) p.set(x, y, y > 11 ? dark : glass); }
+  const top = kind === 1 ? 4 : 2;
+  for (let y = top; y < 7; y++) for (let x = 6; x < 10; x++) if (x === 6 || x === 9 || y === top) p.set(x, y, y === top ? cork : glass);
+  if (kind === 1) { p.set(5, 5, glass); p.set(10, 5, glass); p.set(4, 6, glass); p.set(11, 6, glass); }
+  if (kind === 2) { for (let x = 5; x < 11; x++) p.set(x, 3, cork); p.set(5, 4, cork); p.set(10, 4, cork); }
+  return p;
+}
 
 function drawSprite(rows: string[], pal: Record<string, number>): Px {
   const p = new Px();
@@ -1245,6 +1853,15 @@ const ITEM_MAP: Record<string, () => Px> = {
     for (let y = 13; y < 15; y++) { p.set(6, y, d); p.set(9, y, d); }
     return p;
   },
+  brewing_stand: () => drawSprite(['................', '.......aa.......', '......abba......', '.......cc.......', '..a....cc....a..', '.aba...cc...aba.', '.gwg...cc...gwg.', '.glg...cc...glg.', '.glg...cc...glg.', '.ggg...cc...ggg.', '.......cc.......', '..dddd.cc.dddd..', '.ddddddeeddddddd', '.dddd..ee..dddd.', '................', '................'], { a: 0x2e2a2c, b: 0x5a5458, c: 0xf0c040, e: 0xe08a2a, g: 0xbcd8e8, w: 0xffffff, l: 0xd84a5a, d: 0x7a7a80 }),
+  straw_bed: () => drawSprite(['................', '................', '................', '.........aaaaa..', '.......aabbbbba.', '.....aabccccbba.', '...aabcccccbbba.', '.aabbcccccbbbba.', 'abbbbbbbbbbbba..', 'addddddddddda...', 'adeeeeeeeeda....', '.aaaaaaaaaa.....', '................', '................', '................', '................'], { a: 0x6a4a14, b: 0xe8d070, c: 0xf8e8a8, d: 0xc89a2a, e: 0xa87a20 }),
+  potion: () => potionBottle(0),
+  splash_potion: () => potionBottle(1),
+  lingering_potion: () => potionBottle(2),
+  potion_overlay: () => { const p = new Px(); for (let y = 6; y < 15; y++) for (let x = 3; x < 13; x++) { const dd = Math.hypot(x - 7.5, y - 10.5); if (dd < 3.8) p.set(x, y, hex(y < 8 ? 0xffffff : (x + y) % 5 === 0 ? 0xe8e8e8 : x < 6 && y < 11 ? 0xf4f4f4 : 0xc8c8c8)); } return p; },
+  tipped_arrow: () => drawSprite(['................', '................', '................', '...........hh...', '..........hh....', '.........hh.....', '........hh......', '.......hh.......', '......hh........', '.....hh.........', '....hh..........', '.fffh...........', '.ff.............', '.f.f............', '................', '................'], { h: 0x7a5a36, f: 0xe8e8e8 }),
+  tipped_arrow_head: () => drawSprite(['..............aa', '.............aba', '............aba.', '............b...', '................', '................', '................', '................', '................', '................', '................', '................', '................', '................', '................', '................'], { a: 0xb8b8b8, b: 0xffffff }),
+  fermented_spider_eye: () => drawSprite(['................', '................', '.......gg.......', '.....gggmgg.....', '....aabbbbaa....', '...abbccccbba...', '..abbcdddccbba..', '..abcddeddcbba..', '..abcddddddcba..', '..abbcddddcbba..', '...abbccccbba...', '....aabbbbaa....', '......aaaa......', '................', '................', '................'], { a: 0x3a1418, b: 0x7a2a2a, c: 0xa04a3a, d: 0x5a1a40, e: 0xe0d0c0, g: 0xb07a4a, m: 0xd8c09a }),
   splash_potion_healing: () => {
     const p = new Px();
     for (let y = 6; y < 15; y++) for (let x = 3; x < 13; x++) { const dd = Math.hypot(x - 7.5, y - 10.5); if (dd < 4.6) p.set(x, y, dd > 3.8 ? hex(0xdfe8f0, 230) : y < 8 ? hex(0xff8a8a) : (x + y) % 5 === 0 ? hex(0xffb0b0) : hex(0xe0312f)); }
@@ -1334,7 +1951,21 @@ const ITEM_MAP: Record<string, () => Px> = {
       return drawSprite(rows, { a: 0x161c1f, b: 0x3a464c, c: 0x263034, d, e });
     };
   });
+  [0xc06a48, 0xa47d67, 0x6c9a6e, 0x52a38a].forEach((c, st) => {
+    const pre = ['', 'exposed_', 'weathered_', 'oxidized_'][st];
+    const k = (f: number) => ((Math.min(255, Math.round((c >> 16) * f)) << 16) | (Math.min(255, Math.round(((c >> 8) & 255) * f)) << 8) | Math.min(255, Math.round((c & 255) * f)));
+    for (const wx of ['', 'waxed_']) ITEM_MAP[`${wx}${pre}copper_door`] = () => drawSprite(SPRITES.door_item.rows, { a: k(0.6), b: c, c: 0x3a3a3a });
+  });
+  for (const [w, c] of Object.entries(DOOR_TONES)) {
+    const k = (f: number) => ((Math.min(255, Math.round((c >> 16) * f)) << 16) | (Math.min(255, Math.round(((c >> 8) & 255) * f)) << 8) | Math.min(255, Math.round((c & 255) * f)));
+    ITEM_MAP[`${w}_door`] = () => drawSprite(SPRITES.door_item.rows, { a: k(0.6), b: c, c: 0x3a3a3a });
+  }
   for (const [c, [a, b, d]] of Object.entries(DYE)) ITEM_MAP[`${c}_dye`] = () => drawSprite(SPRITES.dye.rows, { a, b, c: d });
+  COLORS.forEach((c) => {
+    const n = COLOR_RGB[c];
+    const k = (f: number) => ((Math.min(255, Math.round((n >> 16) * f)) << 16) | (Math.min(255, Math.round(((n >> 8) & 255) * f)) << 8) | Math.min(255, Math.round((n & 255) * f)));
+    ITEM_MAP[`${c}_cushion`] = () => drawSprite(['................', '................', '................', '................', '...abbbbbbbba...', '..abccccccccba..', '.abcccdccdcccba.', '.bccccccccccccb.', '.bcccdccccdcccb.', '.bccccccccccccb.', '.abbbbbbbbbbbba.', '..aaaaaaaaaaaa..', '................', '................', '................', '................'], { a: k(0.55), b: k(0.8), c: k(1.0), d: k(0.62) });
+  });
   ITEM_MAP.redstone = () => drawSprite(['................', '................', '................', '......aa........', '.....abba..a....', '....abbbba.ab...', '...abbccbba.....', '...abbbbbbba....', '....abbcbbba....', '.a...abbbba.....', 'aba...aaaa..a...', '.a.........aba..', '............a...', '................', '................', '................'], { a: 0x5a0808, b: 0xc01810, c: 0xff5a40 });
   ITEM_MAP.shears = () => drawSprite(['................', '................', '..........aa....', '.........abba...', '........abba....', '.......abba.....', '...cc.abba......', '..cddcaba.......', '..cd.dca........', '..cddcdc........', '...ccd.dc.......', '.....cddc.......', '......cc........', '................', '................', '................'], { a: 0x5a5a5a, b: 0xd8d8d8, c: 0x3a2010, d: 0xc04020 });
   ITEM_MAP.cookie = () => drawSprite(['................', '................', '................', '.....aaaaaa.....', '....abbbbbba....', '...abbcbbbbba...', '...abbbbbcbba...', '...abcbbbbbba...', '...abbbbcbbba...', '...abbbbbbcba...', '....abcbbbba....', '.....aaaaaa.....', '................', '................', '................', '................'], { a: 0x8a5420, b: 0xd8963a, c: 0x3a2010 });
@@ -1358,6 +1989,10 @@ const ITEM_MAP: Record<string, () => Px> = {
   ITEM_MAP.carrot = () => drawSprite(['..........g.g...', '..........ggg...', '.........aagg...', '........abba....', '.......abba.....', '......abba......', '.....abba.......', '....abba........', '...abba.........', '..abba..........', '..aba...........', '..aa............', '................', '................', '................', '................'], { a: 0xb05a10, b: 0xf08a20, g: 0x4a9a2a });
   ITEM_MAP.golden_carrot = () => drawSprite(['..........g.g...', '..........ggg...', '.........aagg...', '........abba....', '.......abca.....', '......abba......', '.....acba.......', '....abba........', '...abca.........', '..abba..........', '..aba...........', '..aa............', '................', '................', '................', '................'], { a: 0xb08a10, b: 0xf0d040, c: 0xfff0a0, g: 0x4a9a2a });
   ITEM_MAP.beetroot = () => drawSprite(['.......gg.......', '......g..g......', '.......gg.......', '.....aaaaaa.....', '....abbbbbba....', '....abbbbbba....', '....abbbbbba....', '.....abbbba.....', '......abba......', '.......aa.......', '.......a........', '................', '................', '................', '................', '................'], { a: 0x6a1020, b: 0xa02040, g: 0x4a8a2a });
+  ITEM_MAP.pink_petals = () => bedArt('petals_item', [hex(0xf0a8c8), hex(0xe080b0), hex(0xf8d0e0)], hex(0x6a9a3a));
+  ITEM_MAP.wildflowers = () => bedArt('wild_item', [hex(0xf5d72b), hex(0xffffff), hex(0xe8c020)], hex(0x5a8a2e));
+  ITEM_MAP.melon_seeds = () => drawSprite(['................', '................', '................', '....a.....b.....', '...aa....bb.....', '...ab.....a.b...', '.......b..aab...', '..b..aa.......a.', '.aab.ab...a..ab.', '..b.......ab....', '....a..b........', '...ab..aa..a....', '....b...b..ab...', '................', '................', '................'], { a: 0x2a2018, b: 0x5a4632 });
+  ITEM_MAP.pumpkin_seeds = () => drawSprite(['................', '................', '................', '....a.....b.....', '...aa....bb.....', '...ab.....a.b...', '.......b..aab...', '..b..aa.......a.', '.aab.ab...a..ab.', '..b.......ab....', '....a..b........', '...ab..aa..a....', '....b...b..ab...', '................', '................', '................'], { a: 0xe8dcb0, b: 0xc0ae78 });
   ITEM_MAP.beetroot_seeds = () => drawSprite(['................', '................', '................', '.....a...a......', '......b.....a...', '....a....b......', '.......a.....b..', '...b.......a....', '......a.b.......', '....a.......a...', '........a.......', '................', '................', '................', '................', '................'], { a: 0xc8b070, b: 0x8a7040 });
   ITEM_MAP.beetroot_soup = () => drawSprite(['................', '................', '................', '................', '................', '..aaaaaaaaaaaa..', '..abbbbbbbbbba..', '..abbbcbbbbbba..', '...abbbbbbbba...', '....aaaaaaaa....', '.....aaaaaa.....', '................', '................', '................', '................', '................'], { a: 0x6a4a2a, b: 0xa02040, c: 0xd04060 });
   ITEM_MAP.pumpkin_pie = () => drawSprite(['................', '................', '................', '.....aaaaaa.....', '...aabbbbbbaa...', '..abbbbcbbbbba..', '..abbcbbbbcbba..', '..abbbbbbbbbba..', '...aabbbbbbaa...', '.....aaaaaa.....', '................', '................', '................', '................', '................', '................'], { a: 0xb07a3a, b: 0xe0902a, c: 0xf8c070 });
@@ -1380,6 +2015,10 @@ const ITEM_MAP: Record<string, () => Px> = {
   for (const m of ['wooden', 'stone', 'iron', 'golden', 'aetherite', 'copper', 'cinderite']) { const c = MAT_PAL[m]; ITEM_MAP[`${m}_spear`] = () => drawSprite(['..............aa', '.............abb', '............abc.', '...........ab...', '..........h.....', '.........h......', '........h.......', '.......h........', '......h.........', '.....h..........', '....h...........', '...h............', '..h.............', '.h..............', 'h...............', '................'], { a: c[0], b: c[1], c: c[2], h: 0x7a5a36 }); }
   ITEM_MAP.blastpowder = () => drawSprite(['................', '................', '................', '......a.a.......', '.....abab.a.....', '....abbbbaba....', '...abbcbbbba....', '..abbbbbcbbba...', '..abcbbbbbbba...', '...abbbcbbba....', '....aabbbaa.....', '......aaa.......', '................', '................', '................', '................'], { a: 0x2a2a2a, b: 0x5a5a5a, c: 0x9a9a9a });
   ITEM_MAP.firestriker = () => drawSprite(['................', '................', '..aaaa..........', '.abbbba.........', '.ab..ba.........', '.ab..ba.........', '.abbbba...cc....', '..aaaa...cddc...', '........cdddc...', '.......cdddc....', '......cdddc.....', '.....cdddc......', '......ccc.......', '................', '................', '................'], { a: 0x3a3a3a, b: 0xb8b8b8, c: 0x1a1a20, d: 0x4a4a58 });
+  ITEM_MAP.ice_ball = () => drawSprite(['................', '................', '................', '.....aaaaa......', '....abbbbba.....', '...abbcccbba....', '...abccbbcba....', '...abcbbbbba....', '...abbbbbbba....', '...abbbbbcba....', '....abbbbba.....', '.....aaaaa......', '................', '................', '................', '................'], { a: 0x3a5ea8, b: 0x8ab6ee, c: 0xdcecff });
+  ITEM_MAP.icicle = () => drawSprite(['......aaaa......', '......abba......', '......abca......', '......abba......', '.......aba......', '.......abba.....', '.......aba......', '.......aba......', '........ba......', '.......aba......', '........a.......', '........a.......', '........a.......', '................', '................', '................'], { a: 0x6a9ad8, b: 0xbcd8ff, c: 0xf0f8ff });
+  ITEM_MAP.ice_crystal = () => drawSprite(['................', '................', '.......a........', '......aba.......', '......aba...a...', '..a...abca.aba..', '.aba..abca.aba..', '.abca.abca.abca.', '.abca.abca.abca.', '.abca.abca.abca.', '..aa..abca..aa..', '......abca......', '.......aa.......', '................', '................', '................'], { a: 0x4a7ac8, b: 0xa8ccff, c: 0xeaf4ff });
+  ITEM_MAP.music_disc_flurry = () => drawSprite(['................', '.....aaaaaa.....', '...aabbbbbbaa...', '..abbbbbbbbbba..', '..abbcccbbbbba..', '.abbcbbbbbbbbba.', '.abbcbbaabbbbba.', '.abbbbadda.bbba.', '.abbbbadda.bbba.', '.abbbbbaabbcbba.', '.abbbbbbbbbcbba.', '..abbbbbcccbba..', '..abbbbbbbbbba..', '...aabbbbbbaa...', '.....aaaaaa.....', '................'], { a: 0x101820, b: 0x2a3440, c: 0x9ad4ff, d: 0xd8ecff });
   ITEM_MAP.copper_ingot = () => drawSprite(SPRITES.ingot.rows, { a: 0x6a3018, b: 0xc06a48, c: 0xf0b090 });
   ITEM_MAP.trial_key = () => drawSprite(['................', '................', '..aaa...........', '.abbba..........', '.ab.ba..........', '.abbbaaaaaaaaa..', '..aaabbbbbbbbba.', '.....aaaaaba.ba.', '..........a..a..', '................', '................', '................', '................', '................', '................', '................'], { a: 0x4a3010, b: 0xe8b040 });
   ITEM_MAP.starshard = () => drawSprite(['................', '.......a........', '......aba.......', '......aca.......', '..aaaabcbaaaa...', '...abbcdcbba....', '....abcdcba.....', '.....abcba......', '....abbabba.....', '...aba...aba....', '...aa.....aa....', '................', '................', '................', '................', '................'], { a: 0x3a2a88, b: 0x9a8aff, c: 0xd8ccff, d: 0xfff6c8 });
@@ -1397,14 +2036,109 @@ const ITEM_MAP: Record<string, () => Px> = {
 
 ITEM_MAP.glow_berries = () => drawSprite(['................', '........a.......', '.......a........', '......a.........', '.....bb..bb.....', '....bccb.bccb...', '....bccb.bccb...', '.....bb...bb....', '.......a........', '......bb........', '.....bccb.......', '.....bccb.......', '......bb........', '................', '................', '................'], { a: 0x4f7a2a, b: 0xd07a10, c: 0xffc040 });
 
+ITEM_MAP.beef = () => drawSprite(SPRITES.meat.rows, { ...SPRITES.meat.pal, a: 0x6a1818, b: 0xc03838, c: 0xe88a8a });
+ITEM_MAP.cooked_beef = () => drawSprite(SPRITES.cooked.rows, { ...SPRITES.cooked.pal, a: 0x3a1c0c, b: 0x7a4422, c: 0xa86a3a });
+ITEM_MAP.rabbit = () => drawSprite(['................', '................', '......aaa.......', '.....abbba......', '....abbcbba.....', '....abbbbba.....', '...abbbbbbba....', '...abbbcbbba....', '...abbbbbbba....', '....abbbbba.....', '....aabbbaa.....', '...a..aaa..a....', '..a.........a...', '................', '................', '................'], { a: 0x8a3a2a, b: 0xe8a090, c: 0xf8d0c0 });
+ITEM_MAP.cooked_rabbit = () => drawSprite(['................', '................', '......aaa.......', '.....abbba......', '....abbcbba.....', '....abbbbba.....', '...abbbbbbba....', '...abbbcbbba....', '...abbbbbbba....', '....abbbbba.....', '....aabbbaa.....', '...a..aaa..a....', '..a.........a...', '................', '................', '................'], { a: 0x4a2410, b: 0xb0763a, c: 0xd8a060 });
+ITEM_MAP.cod = () => drawSprite(['................', '................', '................', '................', '.........aaaa...', '..aa...aabbbba..', '..aba.abbbbcbba.', '...abbbbbbbbbda.', '...abbbbbbbbba..', '..aba.abbbbbba..', '..aa...aaaaaa...', '................', '................', '................', '................', '................'], { a: 0x4a4a38, b: 0xb8a888, c: 0x1a1a1a, d: 0xd8c8a8 });
+ITEM_MAP.cooked_cod = () => drawSprite(['................', '................', '................', '................', '.........aaaa...', '..aa...aabbbba..', '..aba.abbbbcbba.', '...abbbbbbbbbda.', '...abbbbbbbbba..', '..aba.abbbbbba..', '..aa...aaaaaa...', '................', '................', '................', '................', '................'], { a: 0x5a3a1a, b: 0xd8b078, c: 0x3a2a1a, d: 0xf0d8a8 });
+ITEM_MAP.rabbit_hide = () => drawSprite(['................', '................', '...aaaaaaaaaa...', '..abbbbbbbbbba..', '..abbcbbbbcbba..', '..abbbbbbbbbba..', '...abbbbbbbba...', '...abbbcbbbba...', '...abbbbbbbba...', '..abbbbbbbbbba..', '..abcbbbbbbcba..', '..abbbbbbbbbba..', '...aaaaaaaaaa...', '................', '................', '................'], { a: 0x6a4a2a, b: 0xa88458, c: 0xc8a478 });
+ITEM_MAP.rabbit_foot = () => drawSprite(['................', '................', '.........aa.....', '........abba....', '........abba....', '.......abbba....', '.......abbba....', '......abbba.....', '.....abbbba.....', '....abbbbba.....', '...acbbbba......', '..accbbaa.......', '..acccc.........', '...aaaa.........', '................', '................'], { a: 0x5a3a20, b: 0xa07a50, c: 0xe8d8c8 });
+ITEM_MAP.rabbit_stew = () => drawSprite(['................', '................', '................', '................', '.....c..d.......', '..aaaaaaaaaaaa..', '..abbdbbcbbbba..', '..abcbbbbdbbba..', '...abbbcbbbba...', '....aaaaaaaa....', '.....aaaaaa.....', '................', '................', '................', '................', '................'], { a: 0x6a4a2a, b: 0xb06a30, c: 0xe8802a, d: 0xd8c8a8 });
+ITEM_MAP.milk_bucket = () => drawSprite(SPRITES.water_bucket.rows, { ...SPRITES.water_bucket.pal, w: 0xf4f4f0 });
+ITEM_MAP.sweet_berries = () => drawSprite(['................', '................', '........g.......', '.......gg.......', '......g..g......', '.....g....g.....', '....ab....ab....', '...abcb..abcb...', '...abbb..abbb...', '....bb....bb....', '.......ab.......', '......abcb......', '......abbb......', '.......bb.......', '................', '................'], { a: 0x780818, b: 0xc81830, c: 0xf06a7a, g: 0x3a6a2a });
+ITEM_MAP.snowball = () => drawSprite(['................', '................', '................', '................', '......aaaa......', '.....abbbba.....', '....abccbbba....', '....abcbbbba....', '....abbbbbba....', '....abbbbbba....', '.....abbbba.....', '......aaaa......', '................', '................', '................', '................'], { a: 0xa8b8c8, b: 0xe8f0f8, c: 0xffffff });
+ITEM_MAP.sugar = () => drawSprite(['................', '................', '................', '................', '................', '.......a........', '....a.aba.a.....', '...aba.a.aba....', '..a.a.aba.a.a...', '.aba.abbba.aba..', '..a.abbbbba.a...', '...abbbbbbba....', '..aaaaaaaaaaa...', '................', '................', '................'], { a: 0xd8d8e0, b: 0xffffff });
+ITEM_MAP.slime_ball = () => drawSprite(['................', '................', '................', '................', '.....aaaaa......', '....abbbbba.....', '...abccbbbba....', '...abcbbbbba....', '...abbbbbbba....', '...abbbbbdba....', '....abbbdba.....', '.....aaaaa......', '................', '................', '................', '................'], { a: 0x3a7a2a, b: 0x7ac85a, c: 0xc8f0a8, d: 0x5aa040 });
+ITEM_MAP.spider_eye = () => drawSprite(['................', '................', '................', '................', '......aaaa......', '....aabbbbaa....', '...abbccccbba...', '...abccddccba...', '...abccddccba...', '...abbccccbba...', '....aabbbbaa....', '......aaaa......', '................', '................', '................', '................'], { a: 0x4a1218, b: 0x9a2a34, c: 0xd84a5a, d: 0x1a0a0c });
+ITEM_MAP.glowstone_dust = () => drawSprite(['................', '................', '................', '.......a........', '....a..b...a....', '.....aba..aba...', '..a.abcba..a....', '.aba.bccb.a.....', '..a.abcba.aba...', '....aba.a..a....', '.a...a.aba..a...', 'aba.....b..aba..', '.a..a...a...a...', '...aba..........', '....a...........', '................'], { a: 0xa8781a, b: 0xe8b83a, c: 0xfff0a0 });
+ITEM_MAP.phantom_membrane = () => drawSprite(['................', '................', '...aa...........', '...abaa.........', '....abbaa.......', '....abcbbaa.....', '.....abcbbbaa...', '.....abbcbbbba..', '......abbcbbbba.', '......abbbcbba..', '.......abbbba...', '.......abbba....', '........aaa.....', '................', '................', '................'], { a: 0x4a4a6a, b: 0xb8b0c8, c: 0xe0dcec });
+const DISC_LABELS: [string, number, number][] = [['13', 0xd8a838, 0x8a5a18], ['cat', 0x5ac83a, 0x2a7a1a], ['blocks', 0xd8603a, 0x8a2a18], ['chirp', 0xc83a3a, 0x7a1a1a], ['far', 0x8ad86a, 0x3a8a2a], ['mall', 0x8a6ad8, 0x4a2a8a], ['mellohi', 0xd86ac8, 0x8a2a7a], ['stal', 0x4a4a4a, 0x1a1a1a]];
+for (const [k, l, d] of DISC_LABELS) ITEM_MAP[`music_disc_${k}`] = () => drawSprite(['................', '.....aaaaaa.....', '...aabbbbbbaa...', '..abbccccccbba..', '..abcbbbbbbcba..', '.abcbbllllbbcba.', '.abcbllddllbcba.', '.abcbldeedlbcba.', '.abcbldeedlbcba.', '.abcbllddllbcba.', '.abcbbllllbbcba.', '..abcbbbbbbcba..', '..abbccccccbba..', '...aabbbbbbaa...', '.....aaaaaa.....', '................'], { a: 0x0c0c10, b: 0x202028, c: 0x34343e, l, d, e: 0x0c0c10 });
+for (const c of ['white', 'orange', 'magenta', 'light_blue', 'yellow', 'lime', 'pink', 'gray', 'light_gray', 'cyan', 'purple', 'blue', 'brown', 'green', 'red', 'black']) {
+  const rgb: Record<string, number> = { white: 0xe9ecec, orange: 0xf07613, magenta: 0xbd44b3, light_blue: 0x3aafd9, yellow: 0xf8c627, lime: 0x70b919, pink: 0xed8dac, gray: 0x3e4447, light_gray: 0x8e8e86, cyan: 0x158991, purple: 0x792aac, blue: 0x35399d, brown: 0x724728, green: 0x546d1b, red: 0xa12722, black: 0x141519 };
+  const b = rgb[c], d = ((((b >> 16) & 255) * 0.7) << 16) | ((((b >> 8) & 255) * 0.7) << 8) | ((b & 255) * 0.7);
+  ITEM_MAP[`${c}_bed`] = () => drawSprite(['................', '................', '................', '................', '................', '.wwwwbbbbbbbbbb.', 'wwwwwbbbbbbbbbbd', 'wwwwbbbbbbbbbbbd', 'ddddddddddddddd.', 'pppppppppppppppp', 'p..............p', 'p..............p', '................', '................', '................', '................'], { w: 0xf0f0f0, b, d, p: 0x8a6a3e });
+}
+
+const FISH_ROWS = ['................', '................', '................', '................', '.........aaaa...', '..aa...aabbbba..', '..aba.abbbbcbba.', '...abbbbbbbbbda.', '...abbbbbbbbba..', '..aba.abbbbbba..', '..aa...aaaaaa...', '................', '................', '................', '................', '................'];
+ITEM_MAP.salmon = () => drawSprite(FISH_ROWS, { a: 0x5a2a22, b: 0xb04a3c, c: 0x1a1a1a, d: 0x6a8a52 });
+ITEM_MAP.cooked_salmon = () => drawSprite(FISH_ROWS, { a: 0x6a3a20, b: 0xd8824a, c: 0x3a2a1a, d: 0xe8a868 });
+ITEM_MAP.tropical_fish = () => drawSprite(['................', '................', '................', '.......aaaa.....', '..aa..abbwbba...', '..aba.abwbbcba..', '...abbbbwbbbba..', '...abbbbwbbbba..', '..aba.abwbbbba..', '..aa..abbwbba...', '.......aaaa.....', '................', '................', '................', '................', '................'], { a: 0x8a4a12, b: 0xf08a2a, w: 0xf8f4ec, c: 0x1a1a1a });
+ITEM_MAP.pufferfish = () => drawSprite(['................', '......a..a......', '...a.aaaaaa.a...', '....abbbbbba....', '..aabbbbbbbbaa..', '...abcbbbbcba...', '.aabbbbbbbbbbaa.', '...abbbddbbba...', '..aawwwwwwwwaa..', '...awwwwwwwwa...', '....awwwwwwa....', '...a.aaaaaa.a...', '......a..a......', '................', '................', '................'], { a: 0x8a6a12, b: 0xe0b83a, c: 0x1a1a1a, d: 0xc87a2a, w: 0xf4f0dc });
+const bucketOf = (rows: string[], pal: Record<string, number>) => () => drawSprite(SPRITES.water_bucket.rows.map((row, y) => (rows[y] ? row.slice(0, 4) + rows[y] + row.slice(12) : row)), { ...SPRITES.water_bucket.pal, ...pal });
+ITEM_MAP.cod_bucket = bucketOf(['', '', '', '..pppp..', '.ppqppp.', 'wwppppww'], { p: 0xb8a888, q: 0x1a1a1a });
+ITEM_MAP.salmon_bucket = bucketOf(['', '', '', '..pppp..', '.ppqppg.', 'wwppppww'], { p: 0xb04a3c, q: 0x1a1a1a, g: 0x6a8a52 });
+ITEM_MAP.tropical_fish_bucket = bucketOf(['', '', '', '..pxpp..', '.pxqxpp.', 'wwpxppww'], { p: 0xf08a2a, x: 0xf8f4ec, q: 0x1a1a1a });
+ITEM_MAP.pufferfish_bucket = bucketOf(['', '', '.p....p.', '..pppp..', '.pqppqp.', 'wxxxxxxw'], { p: 0xe0b83a, q: 0x1a1a1a, x: 0xf4f0dc });
+ITEM_MAP.axolotl_bucket = bucketOf(['', '', '.g....g.', '.gppppg.', '.pqppqp.', 'wwppppww'], { p: 0xf4b6cf, q: 0x2a1a22, g: 0xd24a80 });
+ITEM_MAP.tadpole_bucket = bucketOf(['', '', '', '...pp...', '..pqpp..', 'wwwppwww'], { p: 0x4e3c2a, q: 0xe8e8e0 });
+ITEM_MAP.sea_pickle = () => drawSprite(['................', '................', '................', '......cc........', '.....abba...cc..', '.....abba..abba.', '..cc.abba..abba.', '.abbaabba..abba.', '.abbaabbaa.abba.', '.abbaabbaabbbba.', '.abbaabbaabbaba.', '.abbaabbaabbaba.', '.aaaaaaaaaaaaaa.', '................', '................', '................'], { a: 0x3f4a1e, b: 0x7c8a2e, c: 0xcfe07a });
+ITEM_MAP.turtle_egg = () => drawSprite(['................', '................', '................', '.....aaa........', '....abbba.......', '...abbcbba..aa..', '...abbbbba.abba.', '...abcbbbaabbcba', '...abbbcbaabbbba', '...abbbbbaabcbba', '....abbba.abbbba', '.....aaa..abbba.', '...........aaa..', '................', '................', '................'], { a: 0x9a927c, b: 0xf0ead6, c: 0x4f9e8a });
+ITEM_MAP.turtle_scute = () => drawSprite(['................', '................', '................', '......aaaa......', '....aabbbbaa....', '...abbcbbcbba...', '..abbcbbbbcbba..', '..abbbbccbbbba..', '..abbcbbbbcbba..', '...abbcbbcbba...', '....aabbbbaa....', '......aaaa......', '................', '................', '................', '................'], { a: 0x2a5a26, b: 0x4e9a3a, c: 0x86c85e });
+ITEM_MAP.turtle_helmet = () => drawSprite(['................', '................', '....aaaaaaaa....', '...abbcbbcbba...', '..abbcbbbbcbba..', '..abcbbccbbcba..', '..abbbbbbbbbba..', '..abb.a..a.bba..', '..aba......aba..', '..aa........aa..', '................', '................', '................', '................', '................', '................'], { a: 0x2a5a26, b: 0x4e9a3a, c: 0x86c85e });
+ITEM_MAP.nautilus_shell = () => drawSprite(['................', '................', '.....aaaaaa.....', '...aabbccbbaa...', '..abbccbbccbba..', '..abcbbaabbcba..', '.abcbbabbabbcba.', '.abcbabccbabcba.', '.abcbabcbbabcba.', '..abcbabbabbca..', '..abbcbaabbcba..', '...abbccccbba...', '....aabbbbaa....', '......aaaa......', '................', '................'], { a: 0x7a4a22, b: 0xf0dcc0, c: 0xd9884a });
+ITEM_MAP.heart_of_the_sea = () => drawSprite(['................', '................', '.....aaaaaa.....', '....abbbbbba....', '...abbccccbba...', '..abbccddccbba..', '..abccdeedccba..', '..abccdeedccba..', '..abbccddccbba..', '...abbccccbba...', '....abbbbbba....', '.....aaaaaa.....', '................', '................', '................', '................'], { a: 0x143a6a, b: 0x1e6ab0, c: 0x2e9ad8, d: 0x7ad0f0, e: 0xe8fbff });
+
+{
+  const rows = ['................', '................', '......aaaa......', '.....a.cc.a.....', '......aaaa......', '.....abbbba.....', '....abbbbbba....', '...abbdbbbbba...', '...abdbbbbbba...', '..abbbbbbbbbba..', '..abbbbbbbbbba..', '..abbbbbbbbbea..', '...abbbbbbbea...', '....aaaaaaaa....', '................', '................'];
+  const tint: Record<string, number> = { white: 0xe8e8e8, orange: 0xe07018, magenta: 0xb040a8, light_blue: 0x48a8d8, yellow: 0xe8c020, lime: 0x70b820, pink: 0xe888a8, gray: 0x505860, light_gray: 0x9a9a94, cyan: 0x188890, purple: 0x7830a8, blue: 0x3840a0, brown: 0x7a4a28, green: 0x4a6a18, red: 0xa82820, black: 0x24242c };
+  const make = (b: number) => () => drawSprite(rows, { a: 0x4a2c14, b, c: 0xd8c8a0, d: 0xffffff, e: 0x3a2410 });
+  ITEM_MAP.bundle = make(0xa0683a);
+  for (const [c, hx] of Object.entries(tint)) ITEM_MAP[`${c}_bundle`] = make(hx);
+}
+ITEM_MAP.trident = () => drawSprite(['................', '..........a.a.a.', '..........abab..', '...........bbb..', '..........abbba.', '.........cb.....', '........cb......', '.......cb.......', '......cb........', '.....cb.........', '....cb..........', '...cb...........', '..cb............', '.cb.............', 'cb..............', '................'], { a: 0x7ad8c8, b: 0x3a9a8a, c: 0x2a6a6a });
+ITEM_MAP.painting = () => drawSprite(['................', '.aaaaaaaaaaaaaa.', '.abbbbbbbbbbbba.', '.abccccccccccba.', '.abcccccdddccba.', '.abccccdddddcba.', '.abcccccdddccba.', '.abeccccccccfba.', '.abeeccccccffba.', '.abeeeccccfffba.', '.abggggggggggba.', '.abggghgggghgba.', '.abggggggggggba.', '.abbbbbbbbbbbba.', '.aaaaaaaaaaaaaa.', '................'], { a: 0x5a3a18, b: 0x9a6a34, c: 0x8ac0e8, d: 0xf8e070, e: 0x4a7a3a, f: 0x6a9a4a, g: 0x5a8a3a, h: 0xd85a5a });
+ITEM_MAP.armor_stand = () => drawSprite(['................', '.......aa.......', '.......ab.......', '.......ab.......', '..aaaaaabaaaaa..', '..abbbbbbbbbba..', '......a..a......', '......ab.ab.....', '.....aaaaaa.....', '......ab.ab.....', '......ab.ab.....', '......ab.ab.....', '......ab.ab.....', '..cccccccccccc..', '..cddddddddddc..', '..cccccccccccc..'], { a: 0x6a4a24, b: 0xb08a52, c: 0x6a6a6a, d: 0xa8a8a8 });
+ITEM_MAP.fishing_rod = () => drawSprite(['................', '...........aab..', '..........abb.s.', '.........ab...s.', '........ab....s.', '.......ab.....s.', '......ab......s.', '.....ab.......s.', '....ab........s.', '...ab.........s.', '..ab.......h..s.', '.ab........hh.s.', 'ab..........hhs.', 'a...............', '................', '................'], { a: 0x4a3014, b: 0x7a5228, s: 0xc8c8c8, h: 0x9a9aa4 });
+ITEM_MAP.fishing_rod_cast = () => drawSprite(['................', '...........aab..', '..........abb.s.', '.........ab...s.', '........ab....s.', '.......ab.......', '......ab........', '.....ab.........', '....ab..........', '...ab...........', '..ab............', '.ab.............', 'ab..............', 'a...............', '................', '................'], { a: 0x4a3014, b: 0x7a5228, s: 0xc8c8c8 });
+ITEM_MAP.lead = () => drawSprite(['................', '......aaaa......', '.....ab..ba.....', '....ab....ba....', '....a......a....', '....ab....ba....', '.....abaaba.....', '.......ab.......', '........ab......', '.........ab.....', '..........ab....', '...........ab...', '............a...', '...........cc...', '...........cc...', '................'], { a: 0x6a4a28, b: 0xa8845a, c: 0x6ab84a });
+ITEM_MAP.honey_bottle = () => drawSprite(['................', '......aa........', '.....abba.......', '......aa........', '.....a..a.......', '....ahhhha......', '...ahhhhhha.....', '...ahyhhhha.....', '...ahyhhhha.....', '...ahhhhhha.....', '...ahhhhhha.....', '....ahhhha......', '.....aaaa.......', '................', '................', '................'], { a: 0x6a5a40, b: 0xa08050, h: 0xf0a820, y: 0xffe080 });
+ITEM_MAP.honeycomb = () => drawSprite(['................', '................', '....aaa..aaa....', '...abbba abbba..'.replace(' ', '.'), '...abcba.abcba..', '...abbba.abbba..', '....aaaaaaaa....', '......abbba.....', '......abcba.....', '......abbba.....', '....aaaaaaaa....', '...abbba.abbba..', '...abcba.abcba..', '...abbba.abbba..', '....aaa...aaa...', '................'], { a: 0xa86a10, b: 0xf0b030, c: 0xffe070 });
+ITEM_MAP.goat_horn = () => drawSprite(['................', '................', '..........aa....', '.........abba...', '........abbba...', '.......abbba....', '......abbba.....', '.....abbcba.....', '....abbcba......', '...abbcba.......', '..abbbba........', '..abbba.........', '...aaa..........', '................', '................', '................'], { a: 0x6a5a48, b: 0xc8b898, c: 0xe8dcc4 });
+ITEM_MAP.wolf_armor = () => drawSprite(['................', '................', '...aaaaaaaaaa...', '..abbcbbcbbcba..', '..abcbbcbbcbba..', '..abbbbbbbbbba..', '..ab........ba..', '..ab........ba..', '..aa........aa..', '................', '................', '................', '................', '................', '................', '................'], { a: 0x5a3e30, b: 0xa87a64, c: 0xd8a890 });
+ITEM_MAP.armadillo_scute = () => drawSprite(['................', '................', '................', '.....aaaaaa.....', '....abbbbbba....', '...abccbbccba...', '...abbbbbbbba...', '...abccbbccba...', '....abbbbbba....', '.....aaaaaa.....', '................', '................', '................', '................', '................', '................'], { a: 0x6a3e30, b: 0xb07060, c: 0xd8a090 });
+ITEM_MAP.torchflower_seeds = () => drawSprite(['................', '................', '................', '................', '.....a....a.....', '....aba..aba....', '.....a....a.....', '........a.......', '.......aba......', '...a....a....a..', '..aba.......aba.', '...a.........a..', '................', '................', '................', '................'], { a: 0x5a3a1a, b: 0xe8902a });
+ITEM_MAP.pitcher_pod = () => drawSprite(['................', '................', '.........a......', '........ab......', '.......abb......', '......abbca.....', '.....abbcba.....', '....abbcbba.....', '....abcbbba.....', '....abbbbba.....', '.....abbba......', '......aaa.......', '................', '................', '................', '................'], { a: 0x2a5a4a, b: 0x4a9a7a, c: 0x9ad0b0 });
+ITEM_MAP.powder_snow_bucket = () => drawSprite(['................', '................', '....aaaaaaaa....', '...a.wwwww..a...', '..a.wwswwww..a..', '..awwwwwwswwwa..', '..accccccccbba..', '...abcbbbbbba...', '...abbbbbbbba...', '....abbbbbba....', '....abbbbbba....', '.....aaaaaa.....', '................', '................', '................', '................'], { a: 0x3a3a3a, b: 0x9a9a9a, c: 0xd8d8d8, w: 0xf4f8fc, s: 0xc8d8e8 });
+ITEM_MAP.bamboo = () => drawSprite(['................', '.............aa.', '............abc.', '...........abc..', '..........abc...', '.........aac....', '........abc..dd.', '.......abc..d...', '......aac.......', '.....abc........', '....abc.........', '...abc..........', '..aac...........', '.abc............', '.bc.............', '................'], { a: 0x3e7420, b: 0x5a9a2a, c: 0x8ac04a, d: 0x4e9a30 });
+
+export function defaultHeldTexture(key: string): Px | null {
+  const m = key.match(/^(wooden|stone|iron|golden|aetherite|copper|cinderite)_spear$/);
+  if (!m) return null;
+  const [d, mid, l] = MAT_PAL[m[1]], p = new Px(32, 32);
+  const wood = [hex(0x5a3e20), hex(0x7a5a36), hex(0x9a7648)];
+  for (let i = 0; i < 22; i++) {
+    const x = 2 + i, y = 29 - i;
+    p.set(x, y, wood[1]); p.set(x + 1, y, wood[i % 5 === 0 ? 2 : 1]); p.set(x, y - 1, wood[0]);
+  }
+  for (const [x, y] of [[4, 27], [5, 26], [9, 22], [10, 21], [15, 16], [16, 15]]) p.set(x, y, hex(0x3e2a14));
+  for (const [x, y] of [[21, 9], [22, 8], [23, 9], [21, 7], [23, 11], [20, 10]]) p.set(x, y, hex(d));
+  for (let i = 0; i < 7; i++) {
+    const x = 24 + i, y = 7 - i;
+    p.set(x, y, hex(i > 4 ? l : mid)); p.set(x - 1, y, hex(d)); p.set(x, y + 1, hex(d));
+    if (i < 5) { p.set(x + 1, y + 1, hex(mid)); p.set(x - 1, y - 1, hex(i > 2 ? l : mid)); }
+  }
+  p.set(31, 0, hex(l)); p.set(30, 0, hex(d)); p.set(31, 1, hex(d));
+  const out = new Px(32, 32);
+  for (let y = 0; y < 32; y++) for (let x = 0; x < 32; x++) out.set(31 - x, y, p.get(x, y));
+  return out;
+}
+
 export function defaultItemTexture(key: string): Px | null {
   if (ITEM_MAP[key]) return ITEM_MAP[key]();
-  const tool = key.match(/^(wooden|stone|iron|golden|aetherite|cinderite)_(pickaxe|axe|shovel|sword|hoe)$/);
+  const tool = key.match(/^(wooden|stone|iron|golden|aetherite|cinderite|copper)_(pickaxe|axe|shovel|sword|hoe)$/);
   if (tool) {
     const [d, m, l] = MAT_PAL[tool[1]];
     return drawSprite(TOOL_SHAPES[tool[2]], { b: d, c: tool[1] === 'wooden' ? m : l, h: 0x4a3418, H: 0x8a6a3e });
   }
-  const armor = key.match(/^(leather|iron|gold|aetherite|cinderite)_(helmet|chestplate|leggings|boots)$/);
+  const statue = key.match(/^(?:waxed_)?(?:(exposed|weathered|oxidized)_)?copper_golem_statue$/);
+  if (statue) {
+    const st = ['', 'exposed', 'weathered', 'oxidized'].indexOf(statue[1] ?? '');
+    const pal = [[0x8f4a33, 0xc9714f, 0xe89a72], [0x7a5c4a, 0xa5816a, 0xc4a28a], [0x4c7452, 0x6c9a71, 0x8fbf93], [0x367463, 0x4fa38c, 0x76c7b0]][st];
+    return drawSprite(['.......dd.......', '.......dd.......', '.......bb.......', '....bbbbbbbb....', '....bccccccb....', '....bcdccdcb....', '....bcccbccb....', '....bbbbbbbb....', '..bbbbbbbbbbbb..', '..bcbccccccbcb..', '..bcbccccccbcb..', '..bcbccccccbcb..', '..bbbbbbbbbbbb..', '.....bb..bb.....', '.....bc..bc.....', '.....bb..bb.....'], { b: pal[0], c: pal[1], d: pal[2] });
+  }
+  const armor = key.match(/^(leather|iron|gold|aetherite|cinderite|copper|chainmail)_(helmet|chestplate|leggings|boots)$/);
   if (armor) {
     const [d, m] = MAT_PAL[armor[1]];
     const slot = ['helmet', 'chestplate', 'leggings', 'boots'].indexOf(armor[2]);
@@ -1477,4 +2211,69 @@ function anchorSide(charge: number): Px {
   for (let x = 0; x < 16; x++) { p.set(x, 0, hex(0x3a3a42)); p.set(x, 15, hex(0x3a3a42)); }
   for (let i = 0; i < 4; i++) for (let y = 3; y < 13; y++) p.set(2 + i * 4, y, hex(i < charge ? (y % 3 === 0 ? 0xf0b0ff : 0xa040e0) : 0x2c2238));
   return p;
+}
+
+{
+  const pole = 0x7a5a34;
+  const bannerSprite = (body: number, extra?: (p: Px) => void) => () => {
+    const p = new Px(16, 16);
+    for (let y = 0; y < 16; y++) p.set(4, y, hex(pole));
+    for (let x = 3; x < 12; x++) p.set(x, 1, hex(0x5a4024));
+    for (let y = 2; y < 14; y++) for (let x = 5; x < 12; x++) p.set(x, y, shade(hex(body), x === 11 ? 0.8 : 1 - (y - 2) * 0.012));
+    extra?.(p);
+    return p;
+  };
+  for (const c of COLORS) ITEM_MAP[`${c}_banner`] = bannerSprite(COLOR_RGB[c]);
+  ITEM_MAP.ominous_banner = bannerSprite(0xd8d8d0, (p) => {
+    for (let y = 2; y < 14; y++) { p.set(5, y, hex(0x111111)); p.set(11, y, hex(0x111111)); }
+    for (let x = 5; x < 12; x++) { p.set(x, 7, hex(0x111111)); p.set(x, 13, hex(0x8e8e86)); }
+    for (const [x, y] of [[8, 4], [7, 5], [9, 5], [8, 6], [7, 9], [8, 9], [9, 9], [8, 10]]) p.set(x, y, hex(0x158991));
+  });
+  ITEM_MAP.brush = () => drawSprite(['................', '..........aaa...', '.........abbba..', '........abbbba..', '.......abbbba...', '......accbba....', '.....acca.a.....', '....acca........', '...acca.........', '..acca..........', '.acca...........', '.aa.............', '................', '................', '................', '................'], { a: 0x4a3420, b: 0xd8c8a8, c: 0x9a7448 });
+  ITEM_MAP.ominous_bottle = () => drawSprite(['................', '......aa........', '.....abba.......', '......aa........', '.....a..a.......', '....ahhhha......', '...ahhyhhha.....', '...ahyyyhha.....', '...ahhyhhha.....', '...ahhhhhha.....', '...ahhhhhha.....', '....ahhhha......', '.....aaaa.......', '................', '................', '................'], { a: 0x2a3a3a, b: 0x5a4a3a, h: 0x1a6a64, y: 0xd8d8d0 });
+  const sherd = (k: string) => () => {
+    const p = new Px(16, 16), art = SHERD_ART[k] ?? [];
+    for (let y = 2; y < 14; y++) for (let x = 2; x < 14; x++) { if ((x === 2 || x === 13) && (y === 2 || y === 13)) continue; p.set(x, y, shade(hex(0x9a5a3e), 0.92 + ((x * 7 + y * 3) % 5) * 0.03)); }
+    art.forEach((row, y) => { if (y < 2 || y > 13) return; for (let x = 0; x < row.length; x++) if (row[x] === '#' && x + 1 >= 2 && x + 1 < 14) p.set(x + 1, y, hex(0x45251a)); });
+    return p;
+  };
+  for (const k of Object.keys(SHERD_ART)) ITEM_MAP[`${k}_pottery_sherd`] = sherd(k);
+  const patternItem = (glyph: string[]) => () => {
+    const p = new Px(16, 16);
+    for (let y = 1; y < 15; y++) for (let x = 3; x < 13; x++) p.set(x, y, hex(x === 3 || x === 12 || y === 1 || y === 14 ? 0xb8a888 : 0xf0e6cc));
+    glyph.forEach((row, y) => { for (let x = 0; x < row.length; x++) if (row[x] === '#') p.set(x + 5, y + 4, hex(0x3a3a3a)); });
+    return p;
+  };
+  ITEM_MAP.flower_banner_pattern = patternItem(['.#.#.', '#####', '.###.', '#####', '.#.#.']);
+  ITEM_MAP.skull_banner_pattern = patternItem(['.###.', '#.#.#', '#####', '.#.#.', '.....', '#...#']);
+  ITEM_MAP.globe_banner_pattern = patternItem(['.###.', '#.#.#', '##.##', '#.#.#', '.###.']);
+  const mapSprite = (marks: boolean) => () => drawSprite(['................', '.aaaaaaaaaaaaaa.', '.abbbbbbbbbbbba.', '.abccbbbbbbccba.', '.abbcbbddbbcbba.', '.abbbbdddbbbbba.', '.abbbbbdbbccbba.', '.abccbbbbbbcbba.', '.abbcbbbbbbbbba.', '.abbbbbccbbbbba.', '.abbddbbcbbbdba.', '.abbbdbbbbbddba.', '.abccbbbbbbbbba.', '.abbbbbbbbbbbba.', '.aaaaaaaaaaaaaa.', '................'].map((r) => (marks ? r : r.replace(/[cd]/g, 'b'))), { a: 0x6a5a3a, b: 0xe0d2a8, c: 0x8a7a5a, d: 0x5a8a4a });
+  ITEM_MAP.map = mapSprite(false);
+  ITEM_MAP.filled_map = mapSprite(true);
+  const explorerSprite = (mark: number) => () => drawSprite(['................', '.aaaaaaaaaaaaaa.', '.abbbbbbbbbbbba.', '.abccbbbbbbbbba.', '.abbccbbbbbbbba.', '.abbbccbbbbbbba.', '.abbbbcbbbbbbba.', '.abbbbccbbeebba.', '.abbbbbcbbeebba.', '.abbbbbccbbbbba.', '.abbbbbbcbbbbba.', '.abbbbbbccbbbba.', '.abbbbbbbccbbba.', '.abbbbbbbbbbbba.', '.aaaaaaaaaaaaaa.', '................'], { a: 0x6a5a3a, b: 0xe0d2a8, c: 0xc87a3a, e: mark });
+  const EXPLORER_MARKS: Record<string, number> = { ocean_monument_map: 0x3aa898, buried_trial_chambers_map: 0xc06a3a, jungle_pyramid_map: 0x4a7a3a, swamp_hut_map: 0x3a4a2a, desert_village_map: 0xd8b860, plains_village_map: 0x9a6a3a, snowy_village_map: 0xf0f4f8, taiga_village_map: 0x5a3e22, abandoned_camp_map: 0xe8e4dc, buried_ancient_city_map: 0x1e3a44, buried_mineshaft_map: 0x7a5a34, desert_pyramid_map: 0xd8c490, warm_ocean_ruins_map: 0x2a9ab0 };
+  for (const [k, c] of Object.entries(EXPLORER_MARKS)) ITEM_MAP[k] = explorerSprite(c);
+  ITEM_MAP.flower_pot = () => drawSprite(['................', '................', '................', '................', '................', '................', '....aaaaaaaa....', '....abcccccb....', '....abbbbbba....', '.....abbbba.....', '.....abbbba.....', '.....abbbba.....', '.....abbbba.....', '.....aaaaaa.....', '................', '................'], { a: 0x5a2e1e, b: 0x8a4a36, c: 0x4a3020 });
+  ITEM_MAP.decorated_pot = () => drawSprite(['................', '.....aaaaaa.....', '.....abbbba.....', '......abba......', '...aaaaaaaaaa...', '..abbbbbbbbbba..', '..abbbbbbbbbba..', '..abbccbbccbba..', '..abbbbbbbbbba..', '..abbbbbbbbbba..', '..abbbccccbbba..', '..abbbbbbbbbba..', '..abbbbbbbbbba..', '...abbbbbbbba...', '....aaaaaaaa....', '................'], { a: 0x5a2e1e, b: 0x9a5a3e, c: 0x45251a });
+  const candleItem = (c: number) => () => drawSprite(['................', '................', '.......a........', '.......a........', '......bbb.......', '......bcb.......', '......bcb.......', '......bcb.......', '......bcb.......', '......bcb.......', '......bcb.......', '......bcb.......', '......bcb.......', '......bbb.......', '................', '................'], { a: 0x2a2420, b: (((c >> 16) & 255) * 0.75) << 16 | (((c >> 8) & 255) * 0.75) << 8 | ((c & 255) * 0.75), c });
+  ITEM_MAP.candle = candleItem(0xe8d8a8);
+  for (const c of COLORS) ITEM_MAP[`${c}_candle`] = candleItem(COLOR_RGB[c]);
+}
+
+{
+  ITEM_MAP.amethyst_shard = () => drawSprite(['................', '................', '..........aa....', '.........abba...', '........abcba...', '.......abccba...', '......abccba....', '.....abccba.....', '....abccba......', '....abcba.......', '...abba.........', '...aba..........', '....a...........', '................', '................', '................'], { a: 0x4a2a80, b: 0x8a5ad0, c: 0xd8c0f8 });
+  ITEM_MAP.echo_shard = () => drawSprite(['................', '................', '.......aa.......', '......abba......', '.....abccba.....', '....abcddcba....', '....abcddcba....', '....abcddcba....', '.....abccba.....', '......abba......', '.......aa.......', '................', '................', '................', '................', '................'], { a: 0x061a24, b: 0x0e3a48, c: 0x1a7a8a, d: 0x4ae0e0 });
+  ITEM_MAP.nether_star = () => drawSprite(['................', '.......aa.......', '.......ab.......', '......abba......', 'aaa..abccba..aaa', '.abbabccccbabba.', '..abbcccccccba..', '...abccddccba...', '...abccddccba...', '..abbcccccccba..', '.abbabccccbabba.', 'aaa..abccba..aaa', '......abba......', '.......ab.......', '.......aa.......', '................'], { a: 0x9a9aa8, b: 0xd8d8e8, c: 0xf4f4ff, d: 0xffffd8 });
+  ITEM_MAP.resin_brick = () => drawSprite(['................', '................', '................', '................', '.....aaaaaaaa...', '....abbbbbbbca..', '...abbbbbbbcca..', '..abbbbbbbccca..', '..acccccccccca..', '..acccccccccca..', '..acccccccccaa..', '..aaaaaaaaaaa...', '................', '................', '................', '................'], { a: 0x7a3408, b: 0xf09838, c: 0xd06c18 });
+  ITEM_MAP.pale_oak_boat = () => boatIcon(hex(0xe4d8d0));
+  ITEM_MAP.pale_oak_chest_boat = () => chestBoatIcon(hex(0xe4d8d0));
+  for (const c of COLORS) ITEM_MAP[`${c}_harness`] = () => { const w = COLOR_RGB[c]; return drawSprite(['................', '................', '..aaaaaaaaaaaa..', '.abbbbbbbbbbbba.', '.abccccccccccba.', '.abccccccccccba.', '.abbbbbbbbbbbba.', '..aaaaaaaaaaaa..', '...d........d...', '...d........d...', '..eee......eee..', '..efe......efe..', '..eee......eee..', '................', '................', '................'], { a: 0x5a3418, b: 0x8a5a2a, c: w, d: 0x6a6a6a, e: 0x4a2a10, f: 0xa8e0f0 }); };
+  ITEM_MAP.spyglass = () => drawSprite(['................', '..........aa....', '.........abba...', '........abbba...', '.......accca.....'.slice(0, 16), '......acdca.....', '.....acdca......', '....acdca.......', '...accca........', '..abba..........', '..aba...........', '...a............', '................', '................', '................', '................'], { a: 0x5a3020, b: 0xc06a3e, c: 0xe08a5a, d: 0x8a5ad0 });
+  ITEM_MAP.recovery_compass = () => drawSprite(['................', '................', '.....aaaaaa.....', '....abbbbbba....', '...abccccccba...', '...abcccdccba...', '...abccdccc ba..'.replace(' ', '.').slice(0, 16), '...abcdccccba...', '...abccccccba...', '...abccccccba...', '....abbbbbba....', '.....aaaaaa.....', '................', '................', '................', '................'], { a: 0x0a2a30, b: 0x1a5a6a, c: 0x0e1418, d: 0x4ae0e0 });
+  const budItem = (h: number) => () => { const p = new Px(16, 16); for (let k = 0; k < 3; k++) { const cx = 4 + k * 4, top = 15 - h + (k % 2) * 2; for (let y = top; y < 15; y++) { const w = Math.round(((y - top) / Math.max(1, 15 - top)) * 1.4); for (let x = cx - w; x <= cx + w; x++) p.set(x, y, hex(x === cx ? 0xd8c0f8 : 0x8a5ad0)); } } return p; };
+  ITEM_MAP.small_amethyst_bud = budItem(4);
+  ITEM_MAP.medium_amethyst_bud = budItem(7);
+  ITEM_MAP.large_amethyst_bud = budItem(10);
+  ITEM_MAP.amethyst_cluster = budItem(13);
+  ITEM_MAP.lightning_rod = () => drawSprite(['................', '.........aaa....', '.........aba....', '.........aaa....', '........aa......', '.......aa.......', '......aa........', '.....aa.........', '....aa..........', '...aa...........', '..aa............', '.aa.............', '................', '................', '................', '................'], { a: 0xc06a3e, b: 0xe8a070 });
 }

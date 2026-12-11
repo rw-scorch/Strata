@@ -91,6 +91,6 @@ describe('v64 menu scaling', () => {
   });
 
   it('is version 0.64.0 or later', () => {
-    expect(Number(GAME_VERSION.split('.')[1])).toBeGreaterThanOrEqual(64);
+    expect(Number(GAME_VERSION.split('.')[0]) * 1000 + Number(GAME_VERSION.split('.')[1])).toBeGreaterThanOrEqual(64);
   });
 });

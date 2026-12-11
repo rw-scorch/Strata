@@ -1,3 +1,4 @@
+import { DISCS, arrange } from '../core/discs';
 type Env = { a: number; d: number; v: number };
 
 const MATERIAL: Record<string, { f: number; q: number; type: BiquadFilterType; dur: number; tone?: number }> = {
@@ -17,12 +18,44 @@ const MATERIAL: Record<string, { f: number; q: number; type: BiquadFilterType; d
 
 const MOB_VOICE: Record<string, { base: number; kind: 'bleat' | 'grunt' | 'cluck' | 'groan' | 'rattle' | 'hiss' | 'hum' | 'wail' | 'squelch' | 'chirp' | 'breath' | 'gust' }> = {
   woolhorn: { base: 420, kind: 'bleat' }, mudsnout: { base: 140, kind: 'grunt' }, fernhen: { base: 1300, kind: 'cluck' },
-  hollowed: { base: 95, kind: 'groan' }, rattlebone: { base: 0, kind: 'rattle' }, duskweaver: { base: 0, kind: 'hiss' }, villager: { base: 210, kind: 'hum' },
+  hollowed: { base: 95, kind: 'groan' }, hollowkin: { base: 84, kind: 'groan' }, rattlebone: { base: 0, kind: 'rattle' }, duskweaver: { base: 0, kind: 'hiss' }, villager: { base: 210, kind: 'hum' },
   cinderhusk: { base: 120, kind: 'grunt' }, wailer: { base: 520, kind: 'wail' }, emberslime: { base: 90, kind: 'squelch' }, lavastrider: { base: 260, kind: 'chirp' },
   flarewisp: { base: 160, kind: 'breath' }, witherbone: { base: 0, kind: 'rattle' },
   piglin: { base: 170, kind: 'grunt' }, piglin_brute: { base: 105, kind: 'grunt' }, hoglin: { base: 75, kind: 'grunt' }, zoglin: { base: 62, kind: 'grunt' },
   sulfur_cube: { base: 150, kind: 'squelch' },
   breeze: { base: 900, kind: 'gust' },
+  loamhide: { base: 105, kind: 'bleat' }, sporehide: { base: 115, kind: 'bleat' }, thistlekit: { base: 1700, kind: 'chirp' },
+  windmane: { base: 330, kind: 'bleat' }, longear: { base: 240, kind: 'bleat' }, packtrot: { base: 285, kind: 'bleat' },
+  greyfang: { base: 230, kind: 'grunt' }, hearthpaw: { base: 720, kind: 'chirp' }, junglepaw: { base: 620, kind: 'chirp' },
+  echomaw: { base: 58, kind: 'groan' }, cogling: { base: 1100, kind: 'chirp' },
+  gnarlwatch: { base: 140, kind: 'groan' }, driftling: { base: 880, kind: 'chirp' }, cloudhulk: { base: 320, kind: 'hum' }, blightking: { base: 90, kind: 'groan' }, rimewalker: { base: 72, kind: 'groan' },
+  ironward: { base: 62, kind: 'grunt' }, frostward: { base: 520, kind: 'breath' },
+  fusecreep: { base: 0, kind: 'hiss' }, bogslime: { base: 120, kind: 'squelch' }, mirehag: { base: 290, kind: 'hum' }, dunehusk: { base: 78, kind: 'groan' },
+  frostbone: { base: 0, kind: 'rattle' }, tidewretch: { base: 66, kind: 'groan' }, mossbone: { base: 0, kind: 'rattle' }, venomweaver: { base: 0, kind: 'hiss' },
+  stonemite: { base: 2300, kind: 'chirp' }, nightwing: { base: 760, kind: 'wail' },
+  silverfin: { base: 260, kind: 'squelch' }, redrunner: { base: 230, kind: 'squelch' }, reefdart: { base: 300, kind: 'squelch' }, spinepuff: { base: 340, kind: 'squelch' }, wriggler: { base: 420, kind: 'squelch' },
+  inkjet: { base: 150, kind: 'squelch' }, glimmerjet: { base: 180, kind: 'squelch' }, wavedancer: { base: 1900, kind: 'chirp' }, shellback: { base: 140, kind: 'grunt' },
+  mudgill: { base: 1300, kind: 'chirp' }, bogleaper: { base: 170, kind: 'cluck' }, spinewarden: { base: 210, kind: 'hum' }, elderwarden: { base: 120, kind: 'hum' },
+  coilshell: { base: 480, kind: 'breath' }, rotshell: { base: 72, kind: 'groan' },
+  rustbrush: { base: 980, kind: 'chirp' }, hivewing: { base: 220, kind: 'hum' }, inkbear: { base: 160, kind: 'grunt' }, mimicwing: { base: 1500, kind: 'chirp' },
+  cragleaper: { base: 360, kind: 'bleat' }, frostmaw: { base: 95, kind: 'grunt' }, spitwool: { base: 300, kind: 'bleat' }, wayfarer: { base: 230, kind: 'hum' },
+  bolthand: { base: 190, kind: 'groan' }, cleaver: { base: 170, kind: 'groan' }, fangcaller: { base: 150, kind: 'groan' }, hexling: { base: 1250, kind: 'chirp' }, gorehorn: { base: 90, kind: 'grunt' },
+    shellroller: { base: 1100, kind: 'chirp' }, dunestrider: { base: 130, kind: 'groan' }, mossnout: { base: 110, kind: 'breath' }, chimewisp: { base: 1400, kind: 'chirp' },
+};
+
+const NOTE_VOICE: Record<string, { f: number; type: OscillatorType | 'noise'; d: number; v: number; q?: number }> = {
+  harp: { f: 185, type: 'triangle', d: 0.9, v: 0.22 }, bass: { f: 46.25, type: 'triangle', d: 0.7, v: 0.4 }, guitar: { f: 92.5, type: 'sawtooth', d: 0.6, v: 0.12 },
+  bell: { f: 740, type: 'sine', d: 1.6, v: 0.2 }, chime: { f: 740, type: 'sine', d: 2.2, v: 0.16 }, flute: { f: 370, type: 'sine', d: 0.7, v: 0.2 },
+  xylophone: { f: 740, type: 'sine', d: 0.3, v: 0.24 }, iron_xylophone: { f: 185, type: 'square', d: 0.45, v: 0.08 }, cow_bell: { f: 370, type: 'square', d: 0.3, v: 0.08 },
+  didgeridoo: { f: 46.25, type: 'sawtooth', d: 0.8, v: 0.16 }, bit: { f: 185, type: 'square', d: 0.35, v: 0.08 }, banjo: { f: 185, type: 'sawtooth', d: 0.5, v: 0.1 },
+  pling: { f: 185, type: 'triangle', d: 1.1, v: 0.24 }, basedrum: { f: 70, type: 'noise', d: 0.25, v: 0.6, q: 0.7 }, snare: { f: 1800, type: 'noise', d: 0.18, v: 0.45, q: 0.9 },
+  hat: { f: 6500, type: 'noise', d: 0.07, v: 0.35, q: 1.5 },
+};
+
+const DISC_VOICE: Record<string, { type: OscillatorType; a: number; d: number; v: number; oct?: number }> = {
+  bell: { type: 'sine', a: 0.005, d: 1.4, v: 0.16 }, pluck: { type: 'triangle', a: 0.004, d: 0.5, v: 0.2 }, reed: { type: 'sawtooth', a: 0.05, d: 0.6, v: 0.06 },
+  glass: { type: 'sine', a: 0.01, d: 1.8, v: 0.14, oct: 1 }, pad: { type: 'triangle', a: 0.25, d: 1.6, v: 0.12 }, square: { type: 'square', a: 0.01, d: 0.35, v: 0.05 },
+  bass: { type: 'triangle', a: 0.02, d: 0.9, v: 0.22 }, arp: { type: 'sine', a: 0.005, d: 0.35, v: 0.06 },
 };
 
 export class AudioEngine {
@@ -222,9 +255,82 @@ export class AudioEngine {
     o.stop(t + e.a + e.d + 0.05);
   }
 
+  private discs = new Map<string, { gain: GainNode; x: number; y: number; z: number; end: number; srcs: OscillatorNode[] }>();
+
+  private startDisc(n: number, x: number, y: number, z: number): void {
+    const ctx = this.ctx!;
+    const k = `${Math.floor(x)},${Math.floor(y)},${Math.floor(z)}`;
+    this.stopDisc(k);
+    const d = DISCS[n];
+    if (!d) return;
+    const gain = ctx.createGain();
+    gain.gain.value = 0;
+    gain.connect(this.musicBus);
+    gain.connect(this.reverb);
+    const { notes, length } = arrange(d);
+    const t0 = ctx.currentTime + 0.15, srcs: OscillatorNode[] = [];
+    for (const nt of notes) {
+      const vc = DISC_VOICE[nt.voice] ?? DISC_VOICE.pluck;
+      const f = 440 * Math.pow(2, (nt.midi + 12 * (vc.oct ?? 0) - 69) / 12);
+      const o = ctx.createOscillator(); o.type = vc.type; o.frequency.value = f;
+      const g = ctx.createGain(), t = t0 + nt.t, len = Math.max(vc.d * 0.5, Math.min(vc.d * 2, nt.len));
+      g.gain.setValueAtTime(0.0001, t);
+      g.gain.exponentialRampToValueAtTime(Math.max(0.0002, vc.v * nt.vel), t + vc.a);
+      g.gain.exponentialRampToValueAtTime(0.0001, t + vc.a + len);
+      o.connect(g).connect(gain);
+      o.start(t); o.stop(t + vc.a + len + 0.05);
+      srcs.push(o);
+    }
+    this.discs.set(k, { gain, x, y, z, end: t0 + length, srcs });
+    this.musicT = 0;
+    this.updateDiscs();
+  }
+
+  private stopDisc(k: string): void {
+    const d = this.discs.get(k);
+    if (!d) return;
+    this.discs.delete(k);
+    const t = this.ctx!.currentTime;
+    d.gain.gain.setTargetAtTime(0, t, 0.05);
+    for (const o of d.srcs) { try { o.stop(t + 0.3); } catch { /* already stopped */ } }
+    setTimeout(() => d.gain.disconnect(), 600);
+  }
+
+  updateDiscs(): void {
+    const ctx = this.ctx;
+    if (!ctx || !this.discs.size) return;
+    for (const [k, d] of this.discs) {
+      if (ctx.currentTime > d.end) { this.discs.delete(k); setTimeout(() => d.gain.disconnect(), 200); continue; }
+      const dist = Math.hypot(d.x - this.listener.x, d.y - this.listener.y, d.z - this.listener.z);
+      const g = Math.max(0, 1 - dist / 64) ** 1.4 * 1.6;
+      d.gain.gain.setTargetAtTime(g, ctx.currentTime, 0.1);
+      if (g > 0.05) this.musicT = 0;
+    }
+  }
+
+  private note(dest: AudioNode, t: number, inst: string, pitch: number): void {
+    const nv = NOTE_VOICE[inst] ?? NOTE_VOICE.harp;
+    if (nv.type === 'noise') {
+      this.noiseHit(dest, t, nv.f * (inst === 'basedrum' ? 1 : pitch), nv.q ?? 1, inst === 'hat' ? 'highpass' : inst === 'basedrum' ? 'lowpass' : 'bandpass', { a: 0.002, d: nv.d, v: nv.v }, pitch);
+      if (inst === 'basedrum') this.tone(dest, t, 110 * pitch, 'sine', { a: 0.002, d: 0.22, v: 0.5 }, 45 * pitch);
+      return;
+    }
+    const f = nv.f * pitch;
+    this.tone(dest, t, f, nv.type, { a: inst === 'flute' ? 0.04 : 0.003, d: nv.d, v: nv.v }, undefined, inst === 'flute' ? 5 : undefined);
+    if (inst === 'bell' || inst === 'chime') { this.tone(dest, t, f * 2.76, 'sine', { a: 0.002, d: nv.d * 0.6, v: nv.v * 0.35 }); this.tone(dest, t, f * 5.4, 'sine', { a: 0.002, d: nv.d * 0.3, v: nv.v * 0.15 }); }
+    if (inst === 'pling') this.tone(dest, t, f * 2, 'sine', { a: 0.002, d: nv.d * 0.7, v: nv.v * 0.5 });
+    if (inst === 'xylophone') this.tone(dest, t, f * 3.9, 'sine', { a: 0.001, d: 0.12, v: nv.v * 0.3 });
+  }
+
   play(name: string, x?: number, y?: number, z?: number, vol = 1, pitch = 1): void {
     const ctx = this.ctx;
     if (!ctx || ctx.state !== 'running' || this.volumes.muted) return;
+    if (name.startsWith('disc.') && x !== undefined && y !== undefined && z !== undefined) {
+      const sub = name.slice(5);
+      if (sub === 'stop') this.stopDisc(`${Math.floor(x)},${Math.floor(y)},${Math.floor(z)}`);
+      else this.startDisc(Number(sub) | 0, x, y, z);
+      return;
+    }
     const { gain, pan } = this.spatial(x, y, z, name.startsWith('mob.') || name === 'thunder' ? 40 : 24);
     if (gain <= 0.01) return;
     this.curOcc = this.soundPhysics && this.occlusion && x !== undefined && y !== undefined && z !== undefined && name !== 'thunder' ? Math.min(4, this.occlusion(x, y, z)) : 0;
@@ -271,6 +377,7 @@ export class AudioEngine {
         else if (sub === 'open') this.tone(dest, t, 440, 'triangle', { a: 0.005, d: 0.1, v: 0.08 }, 660);
         else if (sub === 'error') this.tone(dest, t, 180, 'square', { a: 0.005, d: 0.15, v: 0.08 });
         break;
+      case 'note': this.note(dest, t, sub, pitch); break;
       case 'chest': this.noiseHit(dest, t, 300, 3, 'bandpass', { a: 0.02, d: 0.35, v: 0.4 }); this.tone(dest, t, 110, 'triangle', { a: 0.01, d: 0.3, v: 0.15 }, 80); break;
       case 'sculk':
         if (sub === 'shriek') { this.tone(dest, t, 520, 'sawtooth', { a: 0.25, d: 3.6, v: 0.09 }, 880); this.tone(dest, t + 0.1, 780, 'square', { a: 0.4, d: 3.2, v: 0.03 }, 1240); this.noiseHit(dest, t, 1800, 3, 'bandpass', { a: 0.3, d: 3.2, v: 0.12 }); }
@@ -317,6 +424,7 @@ export class AudioEngine {
       }
       case 'redstone': this.noiseHit(dest, t, 4000, 1, 'highpass', { a: 0.01, d: 0.35, v: 0.25 }, 0.4); break;
       case 'bucket': this.noiseHit(dest, t, sub === 'empty' ? 900 : 600, 1, 'lowpass', { a: 0.01, d: 0.4, v: 0.4 }); break;
+      case 'tide': if (sub === 'soak') this.noiseHit(dest, t, 500, 1, 'lowpass', { a: 0.05, d: 0.6, v: 0.35 }); else for (let i = 0; i < (sub === 'hatch' ? 3 : 1); i++) this.noiseHit(dest, t + i * 0.08, 2200 * rnd(), 5, 'bandpass', { a: 0.002, d: 0.05, v: 0.3 }); break;
       case 'tool': this.noiseHit(dest, t, 3000, 3, 'bandpass', { a: 0.002, d: 0.3, v: 0.5 }); this.tone(dest, t, 1800, 'square', { a: 0.002, d: 0.2, v: 0.08 }, 900); break;
       case 'arrow':
         if (sub === 'shoot') this.noiseHit(dest, t, 1800, 2, 'bandpass', { a: 0.005, d: 0.18, v: 0.25 }, 1.5);
@@ -332,7 +440,33 @@ export class AudioEngine {
       case 'mob': {
         const voice = MOB_VOICE[sub];
         if (!voice) break;
-        const kind = name.split('.')[2];
+        const kind = name.split('.')[2], mob = sub;
+        if (kind === 'sway' || (kind === 'step' && mob === 'gnarlwatch')) { this.noiseHit(dest, t, 260, 4, 'bandpass', { a: 0.02, d: kind === 'sway' ? 0.6 : 0.2, v: 0.4 }, 0.7); this.tone(dest, t, 120, 'sawtooth', { a: 0.05, d: 0.5, v: 0.08 }, 80, 6); break; }
+        if (kind === 'shoot' && mob === 'blightking') { this.noiseHit(dest, t, 500, 1, 'lowpass', { a: 0.005, d: 0.4, v: 0.5 }, 0.5); this.tone(dest, t, 180, 'square', { a: 0.005, d: 0.3, v: 0.1 }, 60); break; }
+        if ((kind === 'spawn' && mob === 'blightking') || kind === 'break') { this.noiseHit(dest, t, 300, 0.7, 'lowpass', { a: 0.01, d: kind === 'break' ? 0.5 : 2.4, v: 0.7 }, 0.4); this.tone(dest, t, 60, 'sawtooth', { a: 0.2, d: kind === 'break' ? 0.4 : 2.2, v: 0.25 }, 35, 3); break; }
+        if (kind === 'armor') { this.noiseHit(dest, t, 3000, 3, 'bandpass', { a: 0.002, d: 0.12, v: 0.3 }, 1.4); break; }
+        if (kind === 'eat' || kind === 'harness' || kind === 'unharness' || kind === 'ride' || kind === 'hatch' || kind === 'grow') { for (let i = 0; i < 3; i++) this.tone(dest, t + i * 0.08, (mob === 'driftling' ? 900 : 420) * (1 + i * 0.2), 'sine', { a: 0.01, d: 0.18, v: 0.12 }, 0); if (kind !== 'eat') this.noiseHit(dest, t, 1400, 2, 'bandpass', { a: 0.01, d: 0.2, v: 0.2 }); break; }
+        if (kind === 'heartbeat') { for (let i = 0; i < 2; i++) this.tone(dest, t + i * 0.22, 52, 'sine', { a: 0.01, d: 0.18, v: 0.5 - i * 0.15 }, 38); break; }
+        if (kind === 'listening' || kind === 'emerge') { this.tone(dest, t, kind === 'emerge' ? 46 : 70, 'sawtooth', { a: 0.3, d: kind === 'emerge' ? 3 : 1.2, v: 0.22 }, 40, 3); this.noiseHit(dest, t, 220, 1, 'lowpass', { a: 0.4, d: kind === 'emerge' ? 3.2 : 1, v: 0.35 }); break; }
+        if (kind === 'sonic_charge') { this.tone(dest, t, 90, 'sawtooth', { a: 1.2, d: 0.6, v: 0.2 }, 480, 4); this.noiseHit(dest, t, 1800, 2, 'bandpass', { a: 1.4, d: 0.3, v: 0.2 }, 1.5); break; }
+        if (kind === 'sonic_boom') { this.tone(dest, t, 140, 'square', { a: 0.005, d: 0.9, v: 0.35 }, 35); this.noiseHit(dest, t, 700, 0.7, 'lowpass', { a: 0.005, d: 1.2, v: 0.7 }, 0.4); this.tone(dest, t, 1900, 'sine', { a: 0.005, d: 0.5, v: 0.12 }, 600); break; }
+        if (kind === 'attack') { this.noiseHit(dest, t, 260, 1, 'lowpass', { a: 0.003, d: 0.3, v: 0.7 }, 0.6); break; }
+        if (kind === 'scrape' || kind === 'wax') { this.noiseHit(dest, t, kind === 'wax' ? 2400 : 3400, 3, 'bandpass', { a: 0.02, d: 0.4, v: 0.3 }, 1.3); break; }
+        if (kind === 'statue' || kind === 'spawn') { for (let i = 0; i < 3; i++) this.tone(dest, t + i * 0.09, (kind === 'statue' ? 900 : 700) * (1 + (kind === 'statue' ? -i : i) * 0.25), 'triangle', { a: 0.004, d: 0.25, v: 0.12 }, 0); this.noiseHit(dest, t, 1500, 4, 'bandpass', { a: 0.002, d: 0.2, v: 0.2 }); break; }
+        if (kind === 'fuse') { this.noiseHit(dest, t, 3800, 0.8, 'highpass', { a: 0.15, d: 1.3, v: 0.3 }, 0.8); break; }
+        if (kind === 'charge') { this.tone(dest, t, voice.base * 1.5, 'sawtooth', { a: 0.3, d: 1.6, v: 0.12 }, voice.base * 4, 6); break; }
+        if (kind === 'zap') { this.noiseHit(dest, t, 2600, 3, 'bandpass', { a: 0.005, d: 0.3, v: 0.4 }); this.tone(dest, t, 880, 'square', { a: 0.005, d: 0.2, v: 0.12 }, 220); break; }
+        if (kind === 'curse') { this.tone(dest, t, 96, 'sine', { a: 0.4, d: 2.2, v: 0.3 }, 60, 3); this.tone(dest, t + 0.2, 144, 'triangle', { a: 0.5, d: 1.8, v: 0.14 }, 90, 5); break; }
+        if (kind === 'croak') { for (let i = 0; i < 2; i++) this.tone(dest, t + i * 0.22, voice.base * (1 - i * 0.12), 'square', { a: 0.02, d: 0.16, v: 0.16 }, voice.base * 0.7, 28); break; }
+        if (kind === 'squirt' || kind === 'flop' || kind === 'dash' || kind === 'puff') { this.noiseHit(dest, t, kind === 'puff' ? 500 : 900, 1.4, 'bandpass', { a: 0.01, d: kind === 'flop' ? 0.08 : 0.3, v: kind === 'flop' ? 0.12 : 0.25 }); break; }
+        if (kind === 'sting' || kind === 'spit' || kind === 'sneeze' || kind === 'sniff') { this.noiseHit(dest, t, kind === 'sting' ? 2600 : kind === 'sniff' ? 1400 : 1000, 2, 'bandpass', { a: 0.004, d: kind === 'sniff' ? 0.4 : 0.14, v: 0.32 }, kind === 'sneeze' ? 0.6 : 1.2); if (kind === 'sneeze') this.tone(dest, t + 0.08, voice.base * 2, 'square', { a: 0.005, d: 0.1, v: 0.1 }, voice.base); break; }
+        if (kind === 'ram' || kind === 'horn_break' || kind === 'dash' || kind === 'armor_hit' || kind === 'armor_break' || kind === 'roll' || kind === 'scute') { this.noiseHit(dest, t, kind === 'scute' || kind === 'roll' ? 1800 : 420, 1.4, kind === 'dash' ? 'bandpass' : 'lowpass', { a: 0.003, d: kind === 'armor_break' || kind === 'horn_break' ? 0.4 : 0.2, v: 0.5 }, 0.8); if (kind === 'armor_break' || kind === 'horn_break') this.tone(dest, t, 300, 'triangle', { a: 0.002, d: 0.2, v: 0.15 }, 120); break; }
+        if (kind === 'dig' || kind === 'lay') { this.noiseHit(dest, t, kind === 'lay' ? 300 : 600, 1, 'lowpass', { a: 0.02, d: 0.35, v: 0.35 }); break; }
+        if (kind === 'collect' || kind === 'give' || kind === 'take') { for (let i = 0; i < 3; i++) this.tone(dest, t + i * 0.06, (kind === 'take' ? 1200 : 1600) * (1 + i * (kind === 'give' ? -0.12 : 0.15)), 'sine', { a: 0.004, d: 0.12, v: 0.1 }, 2000); break; }
+        if (kind === 'roar') { this.tone(dest, t, voice.base * rnd(), 'sawtooth', { a: 0.08, d: 1.4, v: 0.3 }, voice.base * 0.6, 40); this.noiseHit(dest, t, 260, 1, 'lowpass', { a: 0.05, d: 1.2, v: 0.4 }); break; }
+        if (kind === 'cast' || kind === 'summon') { this.tone(dest, t, kind === 'summon' ? 330 : 440, 'triangle', { a: 0.15, d: 0.9, v: 0.12 }, kind === 'summon' ? 660 : 880, 8); this.noiseHit(dest, t, 3000, 2, 'bandpass', { a: 0.2, d: 0.6, v: 0.1 }); break; }
+        if (kind === 'fangs') { this.noiseHit(dest, t, 1200, 3, 'bandpass', { a: 0.002, d: 0.12, v: 0.4 }); this.noiseHit(dest, t + 0.1, 800, 3, 'bandpass', { a: 0.002, d: 0.1, v: 0.35 }); break; }
+        if (kind === 'throw' || kind === 'drink') { this.noiseHit(dest, t, kind === 'drink' ? 700 : 1600, 2, 'bandpass', { a: 0.01, d: kind === 'drink' ? 0.5 : 0.15, v: 0.3 }); break; }
         const p = kind === 'hurt' ? 1.25 : kind === 'death' ? 0.8 : 1;
         const len = kind === 'death' ? 0.7 : 0.35;
         switch (voice.kind) {
@@ -351,7 +485,38 @@ export class AudioEngine {
         }
         break;
       }
+      case 'horn': {
+        const songs = ['ponder', 'sing', 'seek', 'feel', 'admire', 'call', 'yearn', 'dream'], i = Math.max(0, songs.indexOf(sub)), f = [196, 262, 233, 175, 294, 220, 165, 247][i];
+        this.tone(dest, t, f, 'sawtooth', { a: 0.12, d: i >= 4 ? 2.8 : 2.2, v: 0.16 }, f * (i % 2 ? 1.12 : 0.93), i >= 4 ? 14 : 6);
+        this.tone(dest, t + 0.06, f * 1.5, 'triangle', { a: 0.18, d: 1.8, v: 0.07 }, f * 1.42, 5);
+        break;
+      }
+      case 'bottle': this.noiseHit(dest, t, 900, 2, 'bandpass', { a: 0.01, d: 0.3, v: 0.3 }); this.tone(dest, t, 500, 'sine', { a: 0.01, d: 0.25, v: 0.08 }, 950); break;
       case 'villager': this.hum(dest, t, 210 * rnd(), sub === 'yes' ? 0.28 : 0.4, sub === 'yes' ? 1 : 0); break;
+      case 'raid':
+        if (sub === 'horn') { for (const [f, d] of [[110, 3.2], [165, 2.6]] as const) this.tone(dest, t, f, 'sawtooth', { a: 0.4, d, v: 0.22 }, f * 0.94, 3); this.noiseHit(dest, t, 300, 1, 'lowpass', { a: 0.4, d: 2.4, v: 0.12 }); }
+        else for (let i = 0; i < 4; i++) this.tone(dest, t + i * 0.16, [523, 659, 784, 1047][i], 'triangle', { a: 0.01, d: 0.5, v: 0.14 }, [523, 659, 784, 1047][i]);
+        break;
+      case 'omen': this.tone(dest, t, 220, 'sine', { a: 0.3, d: 1.8, v: 0.22 }, 110, 4); this.tone(dest, t + 0.2, 330, 'triangle', { a: 0.4, d: 1.4, v: 0.08 }, 165, 6); break;
+      case 'brush': this.noiseHit(dest, t, sub.startsWith('sand') ? 3200 : 2200, 1.2, 'bandpass', { a: 0.03, d: sub.endsWith('done') ? 0.5 : 0.22, v: sub.endsWith('done') ? 0.4 : 0.22 }, 1.3); if (sub.endsWith('done')) this.tone(dest, t + 0.1, 880, 'sine', { a: 0.01, d: 0.25, v: 0.08 }, 1320); break;
+      case 'pot':
+        if (sub === 'shatter') { for (let i = 0; i < 5; i++) this.noiseHit(dest, t + i * 0.03, 2400 * rnd(), 4, 'bandpass', { a: 0.002, d: 0.12, v: 0.35 }); }
+        else if (sub === 'insert') { this.noiseHit(dest, t, 1100, 2, 'bandpass', { a: 0.005, d: 0.15, v: 0.3 }); this.tone(dest, t, 420, 'triangle', { a: 0.005, d: 0.15, v: 0.08 }, 360); }
+        else this.noiseHit(dest, t, 700 * rnd(), 3, 'bandpass', { a: 0.005, d: 0.1, v: 0.25 });
+        break;
+      case 'candle': this.noiseHit(dest, t, 1600, 1, 'highpass', { a: 0.01, d: 0.2, v: 0.15 }); break;
+      case 'crafter':
+        if (sub === 'craft') { this.noiseHit(dest, t, 900, 2, 'bandpass', { a: 0.004, d: 0.12, v: 0.35 }); this.noiseHit(dest, t + 0.08, 1400, 2, 'bandpass', { a: 0.004, d: 0.1, v: 0.3 }); this.tone(dest, t + 0.08, 660, 'triangle', { a: 0.004, d: 0.15, v: 0.08 }, 880); }
+        else this.noiseHit(dest, t, 500, 2, 'bandpass', { a: 0.004, d: 0.1, v: 0.3 });
+        break;
+      case 'block':
+        if (sub.startsWith('eyeblossom')) { for (let i = 0; i < 2; i++) this.tone(dest, t + i * 0.05, (sub.endsWith('open') ? 700 : 500) * (1 + i * 0.3), 'sine', { a: 0.005, d: 0.25, v: 0.05 }, 0); }
+        else if (sub.startsWith('beacon')) { const up = !sub.endsWith('deactivate'); this.tone(dest, t, up ? 220 : 440, 'sine', { a: 0.4, d: 1.4, v: 0.12 }, up ? 440 : 220); this.tone(dest, t, up ? 330 : 660, 'triangle', { a: 0.5, d: 1.2, v: 0.06 }, up ? 660 : 330); }
+        else if (sub.startsWith('dried_ghast')) this.noiseHit(dest, t, 700, 1, 'lowpass', { a: 0.02, d: 0.3, v: 0.25 });
+        break;
+      case 'amethyst': for (let i = 0; i < 3; i++) { const f = [1568, 2093, 2637][(i + Math.floor(Math.random() * 3)) % 3] * rnd(); this.tone(dest, t + i * 0.05, f, 'sine', { a: 0.003, d: 0.9, v: 0.06 }, f); } break;
+      case 'spyglass': this.noiseHit(dest, t, 2600, 3, 'bandpass', { a: 0.01, d: 0.15, v: 0.15 }); this.tone(dest, t, 1200, 'sine', { a: 0.01, d: 0.12, v: 0.05 }, 1500); break;
+      case 'loom': this.noiseHit(dest, t, 1300, 2, 'bandpass', { a: 0.01, d: 0.25, v: 0.3 }); this.noiseHit(dest, t + 0.12, 900, 2, 'bandpass', { a: 0.01, d: 0.2, v: 0.25 }); break;
     }
   }
 
@@ -395,6 +560,7 @@ export class AudioEngine {
   }
 
   tickMusic(dt: number, night: boolean, underground: boolean): void {
+    this.updateDiscs();
     const ctx = this.ctx;
     if (!ctx || ctx.state !== 'running' || this.volumes.music <= 0 || this.volumes.muted) return;
     this.musicT += dt;

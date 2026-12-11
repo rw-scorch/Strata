@@ -22,13 +22,17 @@ export interface Body {
   vx: number; vy: number; vz: number;
   hw: number; h: number;
   onGround: boolean;
+  landV?: number;
   hitH: boolean;
   hitCeil: boolean;
 }
 
 const EPS = 1e-4;
 
-function collectBoxes(world: BlockReader, x0: number, y0: number, z0: number, x1: number, y1: number, z1: number, out: number[]): void {
+export const SOFT: { drop: boolean; powderWalk: boolean; platforms: number[] | null } = { drop: false, powderWalk: false, platforms: null };
+const SCAF = 1355, POWDER = 1356;
+
+function collectBoxes(world: BlockReader, x0: number, y0: number, z0: number, x1: number, y1: number, z1: number, out: number[], feet?: number): void {
   out.length = 0;
   const ix0 = Math.floor(x0), iy0 = Math.floor(y0) - 1, iz0 = Math.floor(z0);
   const ix1 = Math.floor(x1), iy1 = Math.floor(y1), iz1 = Math.floor(z1);
@@ -36,9 +40,15 @@ function collectBoxes(world: BlockReader, x0: number, y0: number, z0: number, x1
     const v = world.getBlock(x, y, z);
     if (v === 0) continue;
     const list = isConnecting(bid(v)) ? connShape(world, v, x, y, z, true) : blockBoxes(v);
-    if (!list) continue;
+    if (!list) {
+      const id = bid(v);
+      if (feet !== undefined && feet >= y + 1 - 0.01 && ((id === SCAF && !SOFT.drop) || (id === POWDER && SOFT.powderWalk))) out.push(x, y + (id === SCAF ? 0.875 : 0), z, x + 1, y + 1, z + 1);
+      continue;
+    }
     for (const bb of list) out.push(x + bb[0], y + bb[1], z + bb[2], x + bb[3], y + bb[4], z + bb[5]);
   }
+  const pl = SOFT.platforms;
+  if (pl) for (let i = 0; i < pl.length; i += 6) if (pl[i] < x1 && pl[i + 3] > x0 && pl[i + 1] < y1 && pl[i + 4] > y0 - 1 && pl[i + 2] < z1 && pl[i + 5] > z0) out.push(pl[i], pl[i + 1], pl[i + 2], pl[i + 3], pl[i + 4], pl[i + 5]);
 }
 
 const boxes: number[] = [];
@@ -47,7 +57,7 @@ export function moveBody(b: Body, dx: number, dy: number, dz: number, world: Blo
   const minX = b.x - b.hw, maxX = b.x + b.hw, minY = b.y, maxY = b.y + b.h, minZ = b.z - b.hw, maxZ = b.z + b.hw;
   collectBoxes(world,
     Math.min(minX, minX + dx), Math.min(minY, minY + dy), Math.min(minZ, minZ + dz),
-    Math.max(maxX, maxX + dx), Math.max(maxY, maxY + dy), Math.max(maxZ, maxZ + dz), boxes);
+    Math.max(maxX, maxX + dx), Math.max(maxY, maxY + dy), Math.max(maxZ, maxZ + dz), boxes, minY);
   let ax0 = minX, ax1 = maxX, ay0 = minY, ay1 = maxY, az0 = minZ, az1 = maxZ;
 
   const odx = dx, ody = dy, odz = dz;
@@ -77,7 +87,7 @@ export function moveBody(b: Body, dx: number, dy: number, dz: number, world: Blo
   b.hitH = dx !== odx || dz !== odz;
   if (dx !== odx) b.vx = 0;
   if (dz !== odz) b.vz = 0;
-  if (dy !== ody) b.vy = 0;
+  if (dy !== ody) { if (ody < 0) b.landV = b.vy; b.vy = 0; }
 }
 
 export function moveStep(b: Body, dx: number, dy: number, dz: number, world: BlockReader, step: number): void {
@@ -123,7 +133,7 @@ function liquidTop(v: number, above: number, id: number): number {
 }
 
 
-export interface Medium { water: boolean; lava: boolean; ladder: boolean; eyeWater: boolean; cactus: boolean; web?: boolean; }
+export interface Medium { water: boolean; lava: boolean; ladder: boolean; eyeWater: boolean; cactus: boolean; web?: boolean; powder?: boolean; scaffold?: boolean; }
 
 const CLIMB = new Uint8Array(4096);
 for (const d of BLOCKS) if (d && d.climbable && d.id !== NB.COBWEB) CLIMB[d.id] = 1;
@@ -141,7 +151,8 @@ export function sampleMedium(world: BlockReader, x: number, y: number, z: number
       const top = by + (id === B.WATER || id === B.LAVA ? liquidTop(v, bid(world.getBlock(bx, by + 1, bz)), id) : 1);
       if (y + e >= top) continue;
       if (id === B.LAVA) m.lava = true; else m.water = true;
-    } else if (by >= y0 && (id === B.LADDER || CLIMB[id])) m.ladder = true;
+    } else if (by >= y0 && (id === B.LADDER || CLIMB[id])) { m.ladder = true; if (id === SCAF) m.scaffold = true; }
+    else if (id === POWDER) m.powder = true;
     else if (id === NB.COBWEB) m.web = true;
     else if (id === B.CAULDRON && ((v >>> 8) & 4) && y + e < by + 15 / 16 && y + e >= by + 3 / 16 && x > bx + 0.1 && x < bx + 0.9 && z > bz + 0.1 && z < bz + 0.9) m.lava = true;
   }
@@ -246,30 +257,15 @@ export function fluidFlow(world: BlockReader, px: number, py: number, pz: number
 export function bubbleColumn(world: BlockReader, x: number, y: number, z: number): number {
   const bx = Math.floor(x), bz = Math.floor(z);
   let by = Math.floor(y);
-  if (bid(world.getBlock(bx, by, bz)) !== B.WATER) return 0;
+  const src = (v: number) => bid(v) === B.WATER && (v >>> 8 & 255) === 0;
+  if (!src(world.getBlock(bx, by, bz))) return 0;
   for (let n = 0; n < 48 && by > 0; n++) {
     by--;
-    const v = world.getBlock(bx, by, bz), id = bid(v);
-    if (id === B.WATER) continue;
-    if (id === 1259) return bid(world.getBlock(bx, by - 1, bz)) === B.MAGMA_BLOCK ? 2 : 0;
-    return isSoulSand(v) ? 1 : id === B.MAGMA_BLOCK ? -1 : 0;
+    const v = world.getBlock(bx, by, bz);
+    if (src(v)) continue;
+    return isSoulSand(v) ? 1 : bid(v) === B.MAGMA_BLOCK ? -1 : 0;
   }
   return 0;
-}
-
-export function sulfurGas(world: BlockReader, x: number, y: number, z: number): boolean {
-  const bx = Math.floor(x), bz = Math.floor(z), top = Math.floor(y + 1.6);
-  for (const [dx, dz] of [[0, 0], [1, 0], [-1, 0], [0, 1], [0, -1]]) {
-    let by = top, air = 0, water = 0;
-    for (let n = 0; n < 12 && by > 0; n++, by--) {
-      const id = bid(world.getBlock(bx + dx, by, bz + dz));
-      if (id === 0 && !water) { if (++air > 3) break; continue; }
-      if (id === B.WATER) { water++; continue; }
-      if (id === 1259 && water) return true;
-      break;
-    }
-  }
-  return false;
 }
 
 export function bubbleSurface(world: BlockReader, x: number, y: number, z: number): boolean {

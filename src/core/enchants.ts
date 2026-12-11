@@ -1,19 +1,19 @@
-import { I, isSpecial, spearIndex } from './items';
+import { I, isSpecial, spearIndex, toolInfo, armorInfo } from './items';
 import type { ItemStack } from './inventory';
 
-export type Cat = 'sword' | 'axe' | 'pick' | 'shovel' | 'hoe' | 'head' | 'chest' | 'legs' | 'feet' | 'bow' | 'crossbow' | 'mace' | 'spear' | 'shears' | 'flint' | 'book';
+export type Cat = 'sword' | 'axe' | 'pick' | 'shovel' | 'hoe' | 'head' | 'chest' | 'legs' | 'feet' | 'bow' | 'crossbow' | 'mace' | 'spear' | 'shears' | 'flint' | 'rod' | 'trident' | 'book';
 
 export interface EnchantDef {
   key: string; name: string; max: number; weight: number; anvil: number;
   min: [number, number]; maxc: [number, number];
-  supp: Cat[]; prim?: Cat[]; group?: string; treasure?: boolean; curse?: boolean;
+  supp: Cat[]; prim?: Cat[]; group?: string; treasure?: boolean; curse?: boolean; excl?: string[];
 }
 
 const ARMOR: Cat[] = ['head', 'chest', 'legs', 'feet'];
 const MINING: Cat[] = ['pick', 'axe', 'shovel', 'hoe'];
 const MELEE: Cat[] = ['sword', 'spear'];
 const SHARP: Cat[] = ['sword', 'axe', 'spear'];
-const DURABLE: Cat[] = [...ARMOR, ...MINING, 'sword', 'bow', 'crossbow', 'mace', 'spear', 'shears', 'flint'];
+const DURABLE: Cat[] = [...ARMOR, ...MINING, 'sword', 'bow', 'crossbow', 'mace', 'spear', 'shears', 'flint', 'rod', 'trident'];
 
 export const ENCHANTS: EnchantDef[] = [
   { key: 'protection', name: 'Protection', max: 4, weight: 10, anvil: 1, min: [1, 11], maxc: [12, 11], supp: ARMOR, group: 'armor' },
@@ -40,6 +40,12 @@ export const ENCHANTS: EnchantDef[] = [
   { key: 'punch', name: 'Punch', max: 2, weight: 2, anvil: 4, min: [12, 20], maxc: [37, 20], supp: ['bow'] },
   { key: 'flame', name: 'Flame', max: 1, weight: 2, anvil: 4, min: [20, 0], maxc: [50, 0], supp: ['bow'] },
   { key: 'infinity', name: 'Infinity', max: 1, weight: 1, anvil: 8, min: [20, 0], maxc: [50, 0], supp: ['bow'], group: 'bow' },
+  { key: 'luck_of_the_sea', name: 'Luck of the Sea', max: 3, weight: 2, anvil: 4, min: [15, 9], maxc: [65, 9], supp: ['rod'] },
+  { key: 'lure', name: 'Lure', max: 3, weight: 2, anvil: 4, min: [15, 9], maxc: [65, 9], supp: ['rod'] },
+  { key: 'loyalty', name: 'Loyalty', max: 3, weight: 5, anvil: 2, min: [12, 7], maxc: [50, 0], supp: ['trident'], excl: ['riptide'] },
+  { key: 'impaling', name: 'Impaling', max: 5, weight: 2, anvil: 4, min: [1, 8], maxc: [21, 8], supp: ['trident'] },
+  { key: 'riptide', name: 'Riptide', max: 3, weight: 2, anvil: 4, min: [17, 7], maxc: [50, 0], supp: ['trident'], excl: ['loyalty', 'channeling'] },
+  { key: 'channeling', name: 'Channeling', max: 1, weight: 1, anvil: 8, min: [25, 0], maxc: [50, 0], supp: ['trident'], excl: ['riptide'] },
   { key: 'multishot', name: 'Multishot', max: 1, weight: 2, anvil: 4, min: [20, 0], maxc: [50, 0], supp: ['crossbow'], group: 'crossbow' },
   { key: 'quick_charge', name: 'Quick Charge', max: 3, weight: 5, anvil: 2, min: [12, 20], maxc: [50, 0], supp: ['crossbow'] },
   { key: 'piercing', name: 'Piercing', max: 4, weight: 10, anvil: 1, min: [1, 10], maxc: [50, 0], supp: ['crossbow'], group: 'crossbow' },
@@ -62,32 +68,37 @@ export function compatible(a: string, b: string): boolean {
   if (a === b) return false;
   const ea = ENCH.get(a), eb = ENCH.get(b);
   if (!ea || !eb) return false;
+  if (ea.excl?.includes(b) || eb.excl?.includes(a)) return false;
   return !(ea.group && ea.group === eb.group);
 }
 
 export function catOf(id: number): Cat | null {
-  if (id >= 300 && id < 330) return (['pick', 'axe', 'shovel', 'sword', 'hoe'] as Cat[])[(id - 300) % 5];
-  if (id >= 330 && id < 350) return ARMOR[(id - 330) % 4];
+  const ti = toolInfo(id), ai = armorInfo(id);
+  if (ti) return (['pick', 'axe', 'shovel', 'sword', 'hoe'] as Cat[])[ti.t];
+  if (ai) return ARMOR[ai.s];
   if (id === I.BOW) return 'bow';
   if (id === I.CROSSBOW) return 'crossbow';
   if (id === I.MACE) return 'mace';
   if (spearIndex(id) >= 0) return 'spear';
   if (id === I.SHEARS) return 'shears';
   if (id === I.FLINT_AND_STEEL) return 'flint';
+  if (id === I.FISHING_ROD) return 'rod';
+  if (id === I.TRIDENT) return 'trident';
   if (id === I.BOOK || id === I.ENCHANTED_BOOK) return 'book';
   return null;
 }
 
-const TOOL_ENCH = [15, 5, 14, 22, 10];
-const ARMOR_ENCH = [15, 9, 25, 10];
+const TOOL_ENCH = [15, 5, 14, 22, 10, 15, 13];
+const ARMOR_ENCH = [15, 9, 25, 10, 15, 8, 12];
 const SPEAR_ENCH = [15, 5, 14, 22, 10, 13, 15];
 
 export function enchantability(id: number): number {
-  if (id >= 300 && id < 330) return TOOL_ENCH[Math.floor((id - 300) / 5)];
-  if (id >= 330 && id < 350) return ARMOR_ENCH[Math.floor((id - 330) / 4)];
+  const ti = toolInfo(id), ai = armorInfo(id);
+  if (ti) return TOOL_ENCH[ti.m];
+  if (ai) return ARMOR_ENCH[ai.m];
   if (spearIndex(id) >= 0) return SPEAR_ENCH[spearIndex(id)];
   if (id === I.MACE) return 15;
-  if (id === I.BOW || id === I.CROSSBOW || id === I.BOOK) return 1;
+  if (id === I.BOW || id === I.CROSSBOW || id === I.FISHING_ROD || id === I.TRIDENT || id === I.BOOK) return 1;
   return 0;
 }
 
@@ -121,6 +132,7 @@ export class JavaRandom {
   private static readonly MASK = (1n << 48n) - 1n;
   constructor(seed = 0) { this.setSeed(seed); }
   setSeed(s: number): void { this.seed = (BigInt.asIntN(64, BigInt(Math.trunc(s))) ^ JavaRandom.MUL) & JavaRandom.MASK; }
+  setSeedBig(s: bigint): void { this.seed = (BigInt.asIntN(64, s) ^ JavaRandom.MUL) & JavaRandom.MASK; }
   next(bits: number): number {
     this.seed = (this.seed * JavaRandom.MUL + 0xbn) & JavaRandom.MASK;
     return Number(BigInt.asIntN(32, this.seed >> BigInt(48 - bits)));
@@ -205,8 +217,9 @@ export function tableOffers(seed: number, stack: ItemStack | null, shelves: numb
 export interface AnvilResult { stack: ItemStack | null; cost: number; tooExpensive: boolean; useMaterial: number; }
 
 export function repairMaterial(id: number): number | null {
-  if (id >= 300 && id < 330) return [-1, 4, I.IRON_INGOT, I.GOLD_INGOT, I.AETHERITE, I.CINDERITE_INGOT][Math.floor((id - 300) / 5)];
-  if (id >= 330 && id < 350) return [I.LEATHER, I.IRON_INGOT, I.GOLD_INGOT, I.AETHERITE, I.CINDERITE_INGOT][Math.floor((id - 330) / 4)];
+  const ti = toolInfo(id), ai = armorInfo(id);
+  if (ti) return [-1, 4, I.IRON_INGOT, I.GOLD_INGOT, I.AETHERITE, I.CINDERITE_INGOT, I.COPPER_INGOT][ti.m];
+  if (ai) return [I.LEATHER, I.IRON_INGOT, I.GOLD_INGOT, I.AETHERITE, I.CINDERITE_INGOT, I.COPPER_INGOT, I.IRON_INGOT][ai.m];
   if (spearIndex(id) >= 0) return [-1, 4, I.IRON_INGOT, I.GOLD_INGOT, I.AETHERITE, I.COPPER_INGOT, I.CINDERITE_INGOT][spearIndex(id)];
   if (id === I.MACE) return I.IRON_INGOT;
   return null;

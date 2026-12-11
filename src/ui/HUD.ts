@@ -1,9 +1,11 @@
+import { isBundle, bundleWeight } from '../core/bundle';
 import { enchantLabel } from '../core/enchants';
 import { h, clear } from './dom';
 import type { TextureAtlas } from '../resources/TextureAtlas';
 import type { PlayerInv, ItemStack } from '../core/inventory';
 import { armorPoints } from '../core/inventory';
 import { getItem, maxDurability } from '../core/items';
+import { hasPotion, potionName, fxName, type FxKey } from '../core/brewing';
 import { xpLevel } from '../core/sim/WorldSim';
 import type { Vitals } from '../game/Session';
 import type { CrucibleView } from '../core/sim/crucible';
@@ -16,8 +18,13 @@ export function slotContent(atlas: TextureAtlas, s: ItemStack | null, size: numb
   const st = atlas.iconStyle(s.id, size);
   const out: Node[] = [h('div', { class: 'ico', style: st })];
   if (s.tr) { const tst = atlas.trimIconStyle(s.id, s.tr); if (tst) out.push(h('div', { class: 'ico', style: tst })); }
+  if (hasPotion(s.id)) { const pst = atlas.potionIconStyle(s.id, s.pt ?? 0); if (pst) out.push(h('div', { class: 'ico', style: pst })); }
   if (s.en && Object.keys(s.en).length) out.push(h('div', { class: 'ico glint', style: st.replace(/background-/g, '-webkit-mask-') + ';' + st.replace(/background-/g, 'mask-') }));
   if (s.count > 1) out.push(h('span', { class: 'cnt' }, String(s.count)));
+  if (isBundle(s.id) && s.bd?.length) {
+    const f = Math.min(1, bundleWeight(s) / 64);
+    out.push(h('div', { class: 'dur' }, h('i', { style: `width:${Math.round(f * 100)}%;background:${f >= 1 ? '#ff5555' : '#7086ff'}` })));
+  }
   const max = maxDurability(s.id);
   if (max && s.dmg) {
     const f = Math.max(0, 1 - s.dmg / max);
@@ -168,6 +175,53 @@ export class HUD {
     root.style.setProperty('--slot-img', u.slot ? `url(${u.slot})` : 'none');
   }
 
+  private effectsEl: HTMLElement | null = null;
+  private effectList: { key: string; lv: number; until: number }[] = [];
+  setEffects(list: { key: string; lv: number; until: number }[]): void {
+    this.effectList = list;
+    if (!this.effectsEl) { this.effectsEl = h('div', { class: 'hud-effects' }); this.root.appendChild(this.effectsEl); }
+    this.drawEffects();
+  }
+  private drawEffects(): void {
+    if (!this.effectsEl) return;
+
+    const now = performance.now();
+    this.effectList = this.effectList.filter((e) => e.until > now);
+    this.effectsEl.replaceChildren(...this.effectList.map((e) => { const s = Math.max(0, Math.round((e.until - now) / 1000)); return h('div', { class: `hud-effect fx-${e.key}` }, `${fxName(e.key as FxKey) ?? e.key}${['', '', ' II', ' III', ' IV', ' V', ' VI'][e.lv] ?? ''} ${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`); }));
+    if (this.effectList.length) setTimeout(() => this.drawEffects(), 1000);
+  }
+
+  private frostEl: HTMLElement | null = null;
+  setFrost(a: number): void {
+    if (a <= 0.01 && !this.frostEl) return;
+    if (!this.frostEl) { this.frostEl = h('div', { class: 'hud-frost' }); this.root.appendChild(this.frostEl); }
+    this.frostEl.style.opacity = String(Math.max(0, Math.min(1, a)));
+  }
+
+  private scopeEl: HTMLElement | null = null;
+  setScope(on: boolean, atlas?: { guiURL?(k: string): string | null }): void {
+    if (!on) { if (this.scopeEl) this.scopeEl.style.display = 'none'; this.root.classList.remove('scoping'); return; }
+    if (!this.scopeEl) {
+      const img = atlas?.guiURL?.('misc:spyglass_scope');
+      this.scopeEl = h('div', { class: 'hud-scope', style: img ? `background:center/contain no-repeat url(${img}), #000` : '' });
+      this.root.appendChild(this.scopeEl);
+    }
+    this.scopeEl.style.display = 'block';
+    this.root.classList.add('scoping');
+  }
+
+  private raidEl: HTMLElement | null = null;
+  setRaid(name: string | null, frac = 0, done = false): void {
+    if (!name) { if (this.raidEl) { this.raidEl.remove(); this.raidEl = null; } return; }
+    if (!this.raidEl) {
+      this.raidEl = h('div', { class: 'hud-boss hud-raid' }, h('div', { class: 'hud-boss-name' }), h('div', { class: 'hud-boss-bar' }, h('div', { class: 'hud-boss-fill' })));
+      this.root.appendChild(this.raidEl);
+    }
+    (this.raidEl.firstChild as HTMLElement).textContent = name;
+    this.raidEl.classList.toggle('done', done);
+    ((this.raidEl.lastChild as HTMLElement).firstChild as HTMLElement).style.width = `${Math.max(0, Math.min(1, frac)) * 100}%`;
+  }
+
   private bossEl: HTMLElement | null = null;
   setBoss(name: string | null, frac = 0): void {
     if (!name) { if (this.bossEl) { this.bossEl.remove(); this.bossEl = null; } return; }
@@ -248,7 +302,7 @@ export class HUD {
       this.lastSel = inv.selected;
       const s = inv.slots[inv.selected];
       const en = s?.en ? Object.entries(s.en).map(([k, l]) => enchantLabel(k, l)) : [];
-      this.itemName.replaceChildren(h('div', {}, s ? s.nm ?? getItem(s.id)?.name ?? '' : ''), ...(en.length ? [h('div', { class: 'item-ench' }, en.join(', '))] : []));
+      this.itemName.replaceChildren(h('div', {}, s ? s.nm ?? (hasPotion(s.id) ? potionName(s.id, s.pt) : getItem(s.id)?.name ?? '') : ''), ...(en.length ? [h('div', { class: 'item-ench' }, en.join(', '))] : []));
       this.itemName.classList.toggle('enchanted', en.length > 0);
       this.itemName.classList.add('show');
       this.nameTimer = en.length ? 3.5 : 2;
@@ -307,6 +361,11 @@ export class HUD {
     };
     img.src = src;
     return null;
+  }
+
+  setAilments(poison: boolean, hunger: boolean): void {
+    this.hearts.classList.toggle('poisoned', poison);
+    this.food.classList.toggle('starving', hunger);
   }
 
   updateVitals(v: Vitals, hurtShake: boolean, held?: { hunger: number; saturation: number } | null): void {

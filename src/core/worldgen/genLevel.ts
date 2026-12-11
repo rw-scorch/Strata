@@ -1,6 +1,20 @@
 import { LEGACY_HEIGHT, TALL_HEIGHT, WORLD_HEIGHT } from '../constants';
 
-export const GEN_LEVEL = 26;
+export const GEN_LEVEL = 39;
+export const CAMP_LEVEL = 38;
+export const STATUE_LEVEL = 39;
+export const FROST_LEVEL = 37;
+export const PALE_LEVEL = 36;
+export const ECHO_LEVEL = 35;
+export const RAID_LEVEL = 34;
+export const WILD_LEVEL = 33;
+export const TIDE_LEVEL = 32;
+export const DUSK_LEVEL = 31;
+export const FLORA_LEVEL = 30;
+export const KARST_LEVEL = 29;
+export const RELIEF_LEVEL = 28;
+export const PLAN_LEVEL = RELIEF_LEVEL - 1;
+export const SPRING2_LEVEL = 27;
 export const WATERSHED_LEVEL = 25;
 export const BRIDGE2_LEVEL = 26;
 export const DETAIL_LEVEL = 22;
@@ -103,6 +117,13 @@ export class GenRegistry {
       if (lv < GEN_LEVEL) (m ??= new Uint8Array(49))[(dz + 3) * 7 + dx + 3] = Math.max(1, lv);
     }
     return m;
+  }
+
+  set(cx: number, cz: number, level: number): void {
+    const k = `${cx},${cz}`;
+    this.peeked.delete(k);
+    this.recorded.set(k, level);
+    this.onRecord?.(k, level);
   }
 
   encode(): Record<string, string> {

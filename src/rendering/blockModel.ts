@@ -1,6 +1,6 @@
 export type Dir = 'down' | 'up' | 'north' | 'south' | 'west' | 'east';
 export interface ModelFace { tex: string; uv?: [number, number, number, number]; rot?: number; cull?: boolean }
-export interface ModelElement { from: [number, number, number]; to: [number, number, number]; faces: Partial<Record<Dir, ModelFace>> }
+export interface ModelElement { from: [number, number, number]; to: [number, number, number]; faces: Partial<Record<Dir, ModelFace>>; turnY?: number; shadeUp?: boolean }
 export interface Variant { model: ModelElement[]; x?: number; y?: number }
 
 export const DIR_VEC: Record<Dir, [number, number, number]> = { down: [0, -1, 0], up: [0, 1, 0], north: [0, 0, -1], south: [0, 0, 1], west: [-1, 0, 0], east: [1, 0, 0] };
@@ -67,7 +67,11 @@ export function bake(v: Variant): BakedFace[] {
         for (let r = ((f.rot ?? 0) / 90) % 4; r > 0; r--) { const ns = t, nt = 1 - s; s = ns; t = nt; }
         return [(u0 + (u1 - u0) * s) / 16, (v0 + (v1 - v0) * t) / 16];
       });
-      out.push({ dir: wd, tex: f.tex, cull: !!f.cull, pts, uvs });
+      if (e.turnY) {
+        const c = Math.cos(e.turnY * Math.PI / 180), s = Math.sin(e.turnY * Math.PI / 180);
+        for (let i = 0; i < pts.length; i++) { const px = pts[i][0] - 0.5, pz = pts[i][2] - 0.5; pts[i] = [0.5 + px * c + pz * s, pts[i][1], 0.5 - px * s + pz * c]; }
+      }
+      out.push({ dir: e.shadeUp ? 'up' : wd, tex: f.tex, cull: !!f.cull && !e.turnY, pts, uvs });
     }
   }
   return out;
@@ -80,11 +84,136 @@ const all = (m: Partial<Record<Dir, string>>, extra: Partial<Record<Dir, Partial
   return o;
 };
 
+const lantern = (hang: boolean): ModelElement[] => {
+  const o = hang ? 1 : 0;
+  const side = (uv: [number, number, number, number]) => ({ tex: 'lantern', uv });
+  return [
+    { from: [5, o, 5], to: [11, 7 + o, 11], faces: { down: { ...side([0, 9, 6, 15]), cull: !hang }, up: side([0, 9, 6, 15]), north: side([0, 2, 6, 9]), south: side([0, 2, 6, 9]), west: side([0, 2, 6, 9]), east: side([0, 2, 6, 9]) } },
+    { from: [6, 7 + o, 6], to: [10, 9 + o, 10], faces: { ...(hang ? { down: side([1, 10, 5, 14]) } : {}), up: side([1, 10, 5, 14]), north: side([1, 0, 5, 2]), south: side([1, 0, 5, 2]), west: side([1, 0, 5, 2]), east: side([1, 0, 5, 2]) } },
+    { from: [6.5, hang ? 11 : 9, 8], to: [9.5, hang ? 15 : 11, 8], turnY: 45, shadeUp: true, faces: { north: side(hang ? [14, 1, 11, 5] : [14, 1, 11, 3]), south: side(hang ? [11, 1, 14, 5] : [11, 1, 14, 3]) } },
+    { from: [8, hang ? 10 : 9, 6.5], to: [8, hang ? 16 : 11, 9.5], turnY: 45, shadeUp: true, faces: { west: side(hang ? [14, 6, 11, 12] : [14, 10, 11, 12]), east: side(hang ? [11, 6, 14, 12] : [11, 10, 14, 12]) } },
+  ];
+};
+
+const PICKLES: [number, number, number][][] = [[[6, 6, 6]], [[3, 3, 6], [9, 8, 4]], [[6, 9, 6], [2, 3, 4], [9, 3, 7]], [[2, 2, 6], [9, 2, 4], [2, 9, 5], [9, 9, 7]]];
+const EGGS: [number, number, number, number][] = [[5, 4, 4, 7], [1, 9, 3, 5], [11, 8, 3, 4], [7, 11, 3, 3]];
+const seaPickle = (n: number): ModelElement[] => PICKLES[Math.max(0, Math.min(3, n - 1))].flatMap(([x, z, h]): ModelElement[] => {
+  const side = { tex: 't', uv: [4, 5, 8, 5 + h] as [number, number, number, number] };
+  return [
+    { from: [x, 0, z], to: [x + 4, h, z + 4], faces: { up: { tex: 't', uv: [8, 1, 12, 5] }, north: side, south: side, west: side, east: side } },
+    { from: [x + 1, h, z + 2], to: [x + 3, h + 3, z + 2], shadeUp: true, faces: { north: { tex: 't', uv: [1, 0, 3, 3] }, south: { tex: 't', uv: [1, 0, 3, 3] } } },
+  ];
+});
+const turtleEgg = (n: number): ModelElement[] => EGGS.slice(0, Math.max(1, Math.min(4, n))).map(([x, z, w, h]) => {
+  const side = { tex: 't', uv: [1, 4, 1 + w, 4 + h] as [number, number, number, number] };
+  return { from: [x, 0, z], to: [x + w, h, z + w], faces: { up: { tex: 't', uv: [0, 0, w, w] }, north: side, south: side, west: side, east: side } };
+});
+const conduitFace = { tex: 't', uv: [5, 5, 11, 11] as [number, number, number, number] };
+
+const brewPad = (x: number, z: number): ModelElement => ({ from: [x, 0, z], to: [x + 6, 2, z + 6], faces: { down: { tex: 'base', cull: true }, up: { tex: 'base' }, north: { tex: 'base' }, south: { tex: 'base' }, west: { tex: 'base' }, east: { tex: 'base' } } });
+const brewArm = (has: boolean, turnY: number): ModelElement => ({ from: [8, 0, 8], to: [16, 16, 8], turnY, shadeUp: true, faces: { north: { tex: 'stand', uv: has ? [0, 0, 8, 16] : [16, 0, 8, 16] }, south: { tex: 'stand', uv: has ? [8, 0, 0, 16] : [8, 0, 16, 16] } } });
+const brewingStand = (m: number): ModelElement[] => {
+  const rod = { tex: 'stand', uv: [7, 2, 9, 16] as [number, number, number, number] };
+  return [brewPad(9, 5), brewPad(2, 1), brewPad(2, 9), { from: [7, 0, 7], to: [9, 14, 9], faces: { up: { tex: 'stand', uv: [7, 0, 9, 2] }, north: rod, south: rod, west: rod, east: rod } }, brewArm(!!(m & 1), 0), brewArm(!!(m & 2), 135), brewArm(!!(m & 4), 225)];
+};
+
+type Uv = [number, number, number, number];
+const bf = (tex: string, uv: Uv, cull = false): ModelFace => ({ tex, uv, cull });
+function bedPart(head: boolean): ModelElement[] {
+  const end = head ? 'north' : 'south', mat: Uv = [0, 7, 16, 13];
+  const z0 = head ? 0 : 13;
+  const L = (o: number): Uv => [o, 13, o + 3, 16];
+  const legs: [number, Partial<Record<Dir, [string, number, boolean?]>>][] = head
+    ? [[0, { down: ['west', 6, true], north: ['north', 13, true], south: ['west', 3], west: ['west', 0, true], east: ['north', 10] }],
+      [13, { down: ['east', 7, true], north: ['north', 0, true], south: ['east', 10], west: ['north', 3], east: ['east', 13, true] }]]
+    : [[0, { down: ['west', 7, true], north: ['west', 10], south: ['south', 0, true], west: ['west', 13, true], east: ['south', 3] }],
+      [13, { down: ['east', 6, true], north: ['east', 3], south: ['south', 13, true], west: ['south', 10], east: ['east', 0, true] }]];
+  return [
+    { from: [0, 3, 0], to: [16, 9, 16], faces: { down: bf('down', [0, 0, 16, 16]), up: bf('up', [0, 0, 16, 16]), [end]: bf(end, mat, true), west: bf('west', mat, true), east: bf('east', mat, true) } },
+    ...legs.map(([x0, fs]): ModelElement => ({
+      from: [x0, 0, z0], to: [x0 + 3, 3, z0 + 3],
+      faces: Object.fromEntries(Object.entries(fs).map(([d, [t, o, c]]) => [d, bf(t, L(o), !!c)])),
+    })),
+  ];
+}
+
+
+const POT_BODY: ModelElement[] = [
+  { from: [5, 0, 5], to: [6, 6, 11], faces: { down: bf('pot', [5, 5, 6, 11], true), up: bf('pot', [5, 5, 6, 11]), north: bf('pot', [10, 10, 11, 16]), south: bf('pot', [5, 10, 6, 16]), west: bf('pot', [5, 10, 11, 16]), east: bf('pot', [5, 10, 11, 16]) } },
+  { from: [10, 0, 5], to: [11, 6, 11], faces: { down: bf('pot', [10, 5, 11, 11], true), up: bf('pot', [10, 5, 11, 11]), north: bf('pot', [5, 10, 6, 16]), south: bf('pot', [10, 10, 11, 16]), west: bf('pot', [5, 10, 11, 16]), east: bf('pot', [5, 10, 11, 16]) } },
+  { from: [6, 0, 5], to: [10, 6, 6], faces: { down: bf('pot', [6, 10, 10, 11], true), up: bf('pot', [6, 5, 10, 6]), north: bf('pot', [6, 10, 10, 16]), south: bf('pot', [6, 10, 10, 16]) } },
+  { from: [6, 0, 10], to: [10, 6, 11], faces: { down: bf('pot', [6, 5, 10, 6], true), up: bf('pot', [6, 10, 10, 11]), north: bf('pot', [6, 10, 10, 16]), south: bf('pot', [6, 10, 10, 16]) } },
+];
+const POT_DIRT: ModelElement = { from: [6, 0, 6], to: [10, 4, 10], faces: { down: bf('pot', [6, 12, 10, 16], true), up: bf('dirt', [6, 6, 10, 10]) } };
+const R2 = Math.SQRT2;
+function xPlanes(tex: string, half: number, y0: number, y1: number, uv: Uv): ModelElement[] {
+  const w = half * R2;
+  return [
+    { from: [8 - w, y0, 8], to: [8 + w, y1, 8], turnY: 45, shadeUp: true, faces: { north: bf(tex, uv), south: bf(tex, uv) } },
+    { from: [8, y0, 8 - w], to: [8, y1, 8 + w], turnY: 45, shadeUp: true, faces: { west: bf(tex, uv), east: bf(tex, uv) } },
+  ];
+}
+function pottedPlant(kind: string): ModelElement[] {
+  const pot = [...POT_BODY, POT_DIRT];
+  switch (kind) {
+    case 'empty': return pot;
+    case 'emissive': return [...pot, ...xPlanes('plant', 5.4, 4, 16, [0, 0, 16, 16]), ...xPlanes('emit', 5.4, 4, 16, [0, 0, 16, 16])];
+    case 'cactus': {
+      const side = bf('cactus', [6, 0, 10, 11]);
+      return [
+        { from: [5, 0, 5], to: [11, 6, 11], faces: { down: bf('pot', [5, 5, 6, 11], true), up: bf('pot', [5, 5, 11, 11]), north: bf('pot', [5, 10, 11, 16]), south: bf('pot', [5, 10, 11, 16]), west: bf('pot', [5, 10, 11, 16]), east: bf('pot', [5, 10, 11, 16]) } },
+        { from: [6, 5, 6], to: [10, 16, 10], faces: { up: { tex: 'top', uv: [6, 6, 10, 10] }, north: side, south: side, west: side, east: side } },
+      ];
+    }
+    case 'bamboo': {
+      const st = bf('stalk', [6, 0, 8, 16]);
+      return [...pot,
+        { from: [7, 0, 7], to: [9, 16, 9], faces: { up: bf('stalk', [13, 0, 15, 2]), north: st, south: st, west: st, east: st } },
+        { from: [0, 2, 8], to: [16, 18, 8], shadeUp: true, faces: { north: bf('leaf', [0, 0, 16, 16]), south: bf('leaf', [16, 0, 0, 16]) } },
+      ];
+    }
+    case 'azalea': {
+      return [...pot,
+        { from: [4, 15.9, 4], to: [12, 16, 12], faces: { down: bf('top', [4, 12, 12, 4]), up: bf('top', [4, 4, 12, 12]) } },
+        { from: [4, 8, 4], to: [12, 16, 4], faces: { north: bf('side', [4, 5, 12, 13]), south: bf('side', [12, 5, 4, 13]) } },
+        { from: [4, 8, 12], to: [12, 16, 12], faces: { north: bf('side', [12, 5, 4, 13]), south: bf('side', [4, 5, 12, 13]) } },
+        { from: [4, 8, 4], to: [4, 16, 12], faces: { west: bf('side', [4, 5, 12, 13]), east: bf('side', [12, 5, 4, 13]) } },
+        { from: [12, 8, 4], to: [12, 16, 12], faces: { west: bf('side', [12, 5, 4, 13]), east: bf('side', [4, 5, 12, 13]) } },
+        ...xPlanes('plant', 5.4, 4, 16, [0, 4, 16, 16]),
+      ];
+    }
+    case 'propagule': return [...pot, ...xPlanes('plant', 3.5, 9, 15, [4, 1, 11, 7]), ...xPlanes('plant', 1, 0, 9, [7, 7, 9, 16])];
+    default: return [...pot, ...xPlanes('plant', 5.4, 4, 16, [0, 0, 16, 16])];
+  }
+}
+
+const SHELF_PANEL: Record<string, Uv> = { unpowered: [0, 2, 8, 6], unconnected: [8, 12, 16, 16], left: [0, 8, 8, 12], center: [0, 12, 8, 16], right: [8, 8, 16, 12] };
+function shelf(panel: string): ModelElement[] {
+  const t = (uv: Uv, cull = false) => bf('t', uv, cull);
+  return [
+    { from: [0, 0, 13], to: [16, 16, 16], faces: { east: t([8, 0, 9.5, 8], true), south: t([8, 0, 16, 8], true), west: t([14.5, 0, 16, 8], true), up: t([16, 5, 8, 3.5], true), down: t([16, 6, 8, 4.5], true) } },
+    { from: [0, 0, 11], to: [16, 4, 13], faces: { north: t([0, 6, 8, 8]), east: t([1.5, 6, 2.5, 8], true), west: t([5.5, 6, 6.5, 8], true), up: t([8, 3.5, 16, 4.5]), down: t([16, 4.5, 8, 3.5], true) } },
+    { from: [0, 12, 11], to: [16, 16, 13], faces: { north: t([0, 0, 8, 2]), east: t([1.5, 0, 2.5, 2], true), west: t([5.5, 0, 6.5, 2], true), up: t([16, 6, 8, 5], true), down: t([8, 5, 16, 6]) } },
+    { from: [0, 4, 13], to: [16, 12, 13], faces: { north: t(SHELF_PANEL[panel] ?? SHELF_PANEL.unpowered) } },
+  ];
+}
+
 export const MODELS = {
+  bedHead: bedPart(true),
+  bedFoot: bedPart(false),
+  brewingStand,
+  seaPickle,
+  turtleEgg,
+  conduit: [{ from: [5, 5, 5], to: [11, 11, 11], faces: { down: conduitFace, up: conduitFace, north: conduitFace, south: conduitFace, west: conduitFace, east: conduitFace } }] as ModelElement[],
+  lantern: lantern(false),
+  lanternHanging: lantern(true),
   observer: (back: string) => cube(all({ down: 'top', up: 'top', north: 'front', south: back, west: 'side', east: 'side' }, { up: { uv: [0, 16, 16, 0] } })),
   orientable: cube(all({ down: 'top', up: 'top', north: 'front', south: 'side', west: 'side', east: 'side' })),
   orientableVertical: cube(all({ down: 'side', up: 'front', north: 'side', south: 'side', west: 'side', east: 'side' })),
   piston: cube(all({ down: 'side', up: 'side', north: 'platform', south: 'bottom', west: 'side', east: 'side' }, { down: { rot: 180 }, west: { rot: 270 }, east: { rot: 90 } })),
+  pottedPlant,
+  potGlow: xPlanes('emit', 5.4, 4, 16, [0, 0, 16, 16]),
+  shelf,
   pistonBase: [{ from: [0, 0, 4], to: [16, 16, 16], faces: { down: { tex: 'side', uv: [0, 4, 16, 16], rot: 180, cull: true }, up: { tex: 'side', uv: [0, 4, 16, 16], cull: true }, north: { tex: 'inside' }, south: { tex: 'bottom', cull: true }, west: { tex: 'side', uv: [0, 4, 16, 16], rot: 270, cull: true }, east: { tex: 'side', uv: [0, 4, 16, 16], rot: 90, cull: true } } }] as ModelElement[],
 };
 

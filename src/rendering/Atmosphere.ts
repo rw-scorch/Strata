@@ -29,6 +29,7 @@ export const ATMO: Record<string, AtmoProfile> = {
   savanna: P([0.95, 0.85, 0.62], 0.3, 0.0034, 0.15, 0.5, 'dust'),
   badlands: P([0.96, 0.66, 0.46], 0.46, 0.0042, 0.0, 1, 'dust'),
   dark_forest: P([0.46, 0.56, 0.46], 0.42, 0.0075, 0.85, 0, 'spores'),
+  pale_garden: P([0.72, 0.74, 0.72], 0.55, 0.011, 0.7, 0, 'spores'),
   meadow: P([0.82, 0.9, 1.0], 0.1, 0.0015, 0.45, 0, 'pollen'),
   old_growth_taiga: P([0.64, 0.75, 0.76], 0.26, 0.006, 0.9, 0, null),
   cherry_grove: P([1.0, 0.8, 0.88], 0.32, 0.0026, 0.45, 0, 'petals'),
@@ -36,6 +37,8 @@ export const ATMO: Record<string, AtmoProfile> = {
   mangrove_swamp: P([0.56, 0.64, 0.46], 0.5, 0.0105, 1.0, 0, 'fireflies'),
   mushroom_fields: P([0.76, 0.62, 0.86], 0.46, 0.006, 0.7, 0, 'spores'),
   ice_spikes: P([0.8, 0.9, 1.0], 0.3, 0.0018, 0.1, 0, 'sparkle'),
+  tower_karst: P([0.74, 0.88, 0.84], 0.34, 0.0034, 1.0, 0, 'fireflies'),
+  pillar_forest: P([0.82, 0.88, 0.9], 0.46, 0.0036, 1.0, 0, 'leaves'),
 };
 const DEFAULT = P(NEUTRAL, 0, 0.0016, 0.4, 0, null);
 

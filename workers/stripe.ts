@@ -11,6 +11,7 @@ export interface StripeEnv {
 }
 
 import { grantShards, shardPacks } from './shop';
+import { SUPPORTER_CENTS } from '../src/core/supporter';
 
 export type RoomLookup = (code: string) => Promise<{ target: string; stub: { fetch(input: string | Request, init?: RequestInit): Promise<Response> } } | null>;
 
@@ -70,8 +71,8 @@ function periodEnd(s: Sub): number {
   return t * 1000;
 }
 
-function priceLabel(env: StripeEnv): string {
-  const amount = Number(env.SUPPORTER_AMOUNT ?? 200);
+export function priceLabel(env: Pick<StripeEnv, 'SUPPORTER_AMOUNT' | 'SUPPORTER_CURRENCY'>): string {
+  const amount = Number(env.SUPPORTER_AMOUNT ?? SUPPORTER_CENTS);
   const cur = (env.SUPPORTER_CURRENCY ?? 'usd').toUpperCase();
   return `${cur === 'USD' || cur === 'NZD' || cur === 'AUD' || cur === 'CAD' ? '$' : ''}${(amount / 100).toFixed(2).replace(/\.00$/, '')} ${cur} a month`;
 }
@@ -100,7 +101,7 @@ export async function supporterRoute(req: Request, env: StripeEnv, path: string,
       if (me.active) return json({ error: 'You are already a Supporter. Thank you!' }, 409);
       const line = env.STRIPE_PRICE_ID
         ? { price: env.STRIPE_PRICE_ID, quantity: 1 }
-        : { quantity: 1, price_data: { currency: (env.SUPPORTER_CURRENCY ?? 'usd').toLowerCase(), unit_amount: Number(env.SUPPORTER_AMOUNT ?? 200), recurring: { interval: 'month' }, product_data: { name: 'Strata Supporter' } } };
+        : { quantity: 1, price_data: { currency: (env.SUPPORTER_CURRENCY ?? 'usd').toLowerCase(), unit_amount: Number(env.SUPPORTER_AMOUNT ?? SUPPORTER_CENTS), recurring: { interval: 'month' }, product_data: { name: 'Strata Supporter' } } };
       const session = await stripe<{ url: string }>(env, 'POST', '/checkout/sessions', {
         mode: 'subscription',
         line_items: [line],

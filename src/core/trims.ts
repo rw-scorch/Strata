@@ -1,4 +1,4 @@
-import { I, getItem } from './items';
+import { I, getItem, armorInfo } from './items';
 import { B, CB, NB, XB, XV } from './blocks';
 import type { ItemStack } from './inventory';
 import { TRIM_PATTERNS, TRIM_MATERIALS, TEMPLATE_BASE, TRIM_RAMPS, TRIM_TEXT, PATTERN_NAMES, MATERIAL_NAMES, type TrimPattern } from './trimData';
@@ -22,8 +22,8 @@ export function decodeTrim(code: number): { p: number; m: number } | null {
 }
 export function validTrim(code: unknown, id: number): boolean { return typeof code === 'number' && !!decodeTrim(code) && !!getItem(id)?.armor; }
 
-const SAME: Record<number, number> = { 1: 1, 2: 5, 3: 7, 4: 2 };
-export function armorMaterialIndex(id: number): number { return id >= 330 && id < 350 ? Math.floor((id - 330) / 4) : -1; }
+const SAME: Record<number, number> = { 1: 1, 2: 5, 3: 7, 4: 2, 5: 4 };
+export function armorMaterialIndex(id: number): number { return armorInfo(id)?.m ?? -1; }
 export function trimDarker(armorId: number, m: number): boolean { return SAME[armorMaterialIndex(armorId)] === m; }
 
 export function trimRGB(m: number, gray: number, darker = false): [number, number, number] {

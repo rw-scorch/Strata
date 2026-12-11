@@ -117,7 +117,8 @@ describe('v59.1 sulfur cube spawning', () => {
     const store: WorldStore = { getBlock: (x, y, z) => get(x >> 4, z >> 4).get(x & 15, y, z & 15), setBlock: (x, y, z, v) => get(x >> 4, z >> 4).set(x & 15, y, z & 15, v), isLoaded: () => true, raw: (cx, cz) => get(cx, cz).blocks };
     for (let x = -64; x <= 64; x++) for (let z = -64; z <= 64; z++) { store.setBlock(x, 0, z, B.STONE); store.setBlock(x, 1, z, makeBlock(SU.SULFUR)); }
     let now = 1000;
-    const sim = new WorldSim({ seed: 59, store, gen: new WorldGenerator(59), difficulty: 'peaceful', emit: () => {}, validateMoves: false, authoritative: true, spawn: { x: 0, y: 2, z: 0 } });
+    const born: number[] = [];
+    const sim = new WorldSim({ seed: 59, store, gen: new WorldGenerator(59), difficulty: 'peaceful', emit: (ev) => { if (ev.e === 'spawn' && ev.ent.type === 'sulfur_cube') born.push(Math.hypot(ev.ent.x - 0.5, ev.ent.z - 0.5)); }, validateMoves: false, authoritative: true, spawn: { x: 0, y: 2, z: 0 } });
     const p = newPlayer('a', 'A', 'creative', { x: 0.5, y: 2, z: 0.5 });
     sim.addPlayer(p);
     p.x = 0.5; p.y = 2; p.z = 0.5;
@@ -126,7 +127,8 @@ describe('v59.1 sulfur cube spawning', () => {
     const cubes = [...sim.entities.values()].filter((e) => e.type === 'sulfur_cube');
     expect(cubes.length).toBeGreaterThanOrEqual(2);
     expect(cubes.length).toBeLessThanOrEqual(14);
-    expect(cubes.every((e) => Math.hypot(e.x - p.x, e.z - p.z) >= 24)).toBe(true);
+    expect(born.length).toBeGreaterThanOrEqual(cubes.length);
+    expect(born.every((d) => d >= 24)).toBe(true);
   });
 });
 

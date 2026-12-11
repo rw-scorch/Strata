@@ -1,21 +1,28 @@
 import type { EarthSpec } from '../core/earth/projection';
+import { WarmCache } from './WarmCache';
+import { RTP_WARM_RADIUS } from '../core/sim/rtpPool';
 import type { Era } from '../core/worldgen/era';
 import type { ArenaKind } from '../core/labs/minigames/arena';
 import { CHUNK_SIZE, WORLD_HEIGHT } from '../core/constants';
 import { ChunkData, chunkKey, type BlockArray } from '../core/chunk';
 import { OPAQUE, LIGHT_EMIT, blockId, emitOf } from '../core/blocks';
+import { lightNeutral, remeshBand } from './remesh';
 import type { WorldStore } from '../core/sim/WorldSim';
 import type { GenBlockEntity } from '../core/worldgen/WorldGenerator';
 import type { MeshResult } from '../rendering/Mesher';
 import type { AtlasData } from '../resources/TextureAtlas';
+import { chunkWorkerCount, takeChunkWorker } from './WorkerPool';
 
 export interface ChunkSourceHooks {
   loadStored(cx: number, cz: number): Promise<BlockArray | null> | null;
   requestRemote?(cx: number, cz: number): void;
+  netDelay?(): number;
   onGenerated?(cx: number, cz: number, entities: GenBlockEntity[]): void;
-  onMesh(key: string, cx: number, cz: number, r: MeshResult): void;
+  onMesh(key: string, cx: number, cz: number, r: MeshResult): boolean | void;
   onUnload(key: string): void;
   saveChunk?(cx: number, cz: number, data: BlockArray): void;
+  resetChunk?(cx: number, cz: number): void;
+  builtChunk?(cx: number, cz: number): void;
   genLevel?(cx: number, cz: number): number;
   genOld?(cx: number, cz: number): Uint8Array | null;
   onLoaded?(cx: number, cz: number): void;
@@ -41,13 +48,20 @@ interface CChunk {
   reqAt?: number;
   fails?: number;
   loadAt?: number;
+  meshAt?: number;
+  dirtyAt?: number;
+  rowA?: number;
+  rowB?: number;
+  whole?: boolean;
   lv?: number;
   spec?: string;
   rlv?: number;
   rom?: Uint8Array | null;
 }
 
-type Job = { kind: 'gen' | 'mesh'; c: CChunk; pri: number; spec?: string };
+type Job = { kind: 'gen' | 'mesh'; c: CChunk; pri: number; spec?: string; at?: number; seq?: number };
+
+const HOT_RANGE = 40, SETTLE_MS = 3000, SETTLE_PRI = 1 << 20;
 
 function nk(cx: number, cz: number): number { return (cx + 32768) * 65536 + (cz + 32768); }
 
@@ -77,7 +91,7 @@ export class ChunkManager implements WorldStore {
     this.hooks = hooks;
     this.remote = remote;
     this.init = { arena, atlas };
-    const n = Math.max(2, Math.min(6, (navigator.hardwareConcurrency ?? 4) - 1));
+    const n = chunkWorkerCount();
     for (let i = 0; i < n; i++) { this.workers.push(this.spawnWorker(i)); this.busy.push(false); this.workJob.push(0); this.workAt.push(0); }
   }
 
@@ -87,7 +101,7 @@ export class ChunkManager implements WorldStore {
   private workAt: number[] = [];
 
   private spawnWorker(i: number): Worker {
-    const w = new Worker(new URL('../workers/ChunkWorker.ts', import.meta.url), { type: 'module' });
+    const w = takeChunkWorker();
     w.onmessage = (e) => { if (this.workers[i] === w) this.onWorker(i, e.data); };
     w.onerror = (e) => console.error('chunk worker error', e.message);
     w.postMessage(this.initMsg());
@@ -102,7 +116,8 @@ export class ChunkManager implements WorldStore {
     if (!job) return;
     const c = job.c;
     if (this.chunks.get(c.nkey) !== c) return;
-    if (job.kind === 'mesh') { c.meshing = false; c.dirty = true; return; }
+    this.needScan = true;
+    if (job.kind === 'mesh') { c.meshing = false; c.dirty = true; c.whole = true; return; }
     c.fails = (c.fails ?? 0) + 1;
     c.genRequested = false;
     if (c.fails < 6) this.requestGen(c, Math.hypot(c.cx - Math.floor(this.centerX / 16), c.cz - Math.floor(this.centerZ / 16)));
@@ -117,6 +132,8 @@ export class ChunkManager implements WorldStore {
       this.busy[i] = false;
       const job = this.jobs.get(this.workJob[i]);
       this.jobs.delete(this.workJob[i]);
+      const wj = this.warmJobs.get(this.workJob[i]);
+      if (wj) { this.warmJobs.delete(this.workJob[i]); this.warm.failed(wj.cx, wj.cz); }
       this.requeue(job);
     }
   }
@@ -124,7 +141,8 @@ export class ChunkManager implements WorldStore {
   setAtlas(atlas: AtlasData): void {
     this.init.atlas = atlas;
     for (const w of this.workers) w.postMessage({ t: 'atlas', atlas });
-    for (const c of this.chunks.values()) if (c.data) { c.dirty = true; c.meshed = false; }
+    this.needScan = true;
+    for (const c of this.chunks.values()) if (c.data) { c.dirty = true; c.whole = true; c.meshed = false; }
   }
 
   dispose(): void {
@@ -165,7 +183,7 @@ export class ChunkManager implements WorldStore {
 
   chunkReady(cx: number, cz: number): boolean { const c = this.get_(cx, cz); return !!c?.data; }
 
-  setLevel(cx: number, cz: number, lv: number | undefined): void { const c = this.get_(cx, cz); if (c && c.lv !== lv) { c.lv = lv; if (c.data) c.dirty = true; } }
+  setLevel(cx: number, cz: number, lv: number | undefined): void { const c = this.get_(cx, cz); if (c && c.lv !== lv) { c.lv = lv; if (c.data) { c.dirty = true; c.whole = true; this.needScan = true; } } }
 
   levelAt(x: number, z: number): number | undefined { const c = this.get_(Math.floor(x / 16), Math.floor(z / 16)); return c?.lv; }
   chunkMeshed(cx: number, cz: number): boolean { const c = this.get_(cx, cz); return !!c?.meshed; }
@@ -182,8 +200,12 @@ export class ChunkManager implements WorldStore {
     c.data.modified = true;
     c.saveDirty = true;
     this.topCache.delete(x * 100003 + z);
-    this.markDirty(c, true);
+    const now = performance.now();
+    this.needScan = true;
+    const hot = Math.abs(x + 0.5 - this.centerX) <= HOT_RANGE && Math.abs(z + 0.5 - this.centerZ) <= HOT_RANGE;
     const lightChange = OPAQUE[blockId(old)] !== OPAQUE[blockId(v)] || emitOf(old) !== emitOf(v);
+    const row = lightNeutral(old, v) ? y : -1;
+    this.touch(c, hot, now, row);
     for (let dz = -1; dz <= 1; dz++) for (let dx = -1; dx <= 1; dx++) {
       if (!dx && !dz) continue;
       const n = this.get_(cx + dx, cz + dz);
@@ -191,8 +213,8 @@ export class ChunkManager implements WorldStore {
       const border = (dx === -1 && lx === 0) || (dx === 1 && lx === 15) || (dz === -1 && lz === 0) || (dz === 1 && lz === 15);
       const nearX = dx === 0 || (dx === -1 ? lx < 15 : lx > 0);
       const nearZ = dz === 0 || (dz === -1 ? lz < 15 : lz > 0);
-      if (border && (dx === 0 || dz === 0)) this.markDirty(n, true);
-      else if (lightChange && nearX && nearZ) { n.dirty = true; n.lazyAt = performance.now() + 250; }
+      if (border && (dx === 0 || dz === 0)) this.touch(n, hot, now, row);
+      else if (lightChange && nearX && nearZ) { n.whole = true; if (!n.dirty) { n.dirty = true; if (!hot) n.dirtyAt = now; } if (!n.urgent && n.lazyAt <= now) n.lazyAt = now + 250; }
     }
   }
 
@@ -209,7 +231,19 @@ export class ChunkManager implements WorldStore {
 
   private markDirty(c: CChunk, urgent: boolean): void {
     c.dirty = true;
+    c.whole = true;
     if (urgent) { c.urgent = true; c.lazyAt = 0; }
+  }
+
+  private touch(c: CChunk, hot: boolean, now: number, row: number): void {
+    if (row < 0) c.whole = true;
+    else { if (c.rowA === undefined || row < c.rowA) c.rowA = row; if (c.rowB === undefined || row > c.rowB) c.rowB = row; }
+    if (hot) { c.dirty = true; c.urgent = true; c.lazyAt = 0; return; }
+    if (!c.dirty) { c.dirty = true; c.dirtyAt = now; }
+    if (c.urgent) return;
+    const d = Math.hypot(c.cx * 16 + 8 - this.centerX, c.cz * 16 + 8 - this.centerZ) / 16;
+    const wait = (c.meshAt ?? -1e9) + Math.max(250, Math.min(1500, d * 100));
+    if (wait > now) { if (wait > c.lazyAt) c.lazyAt = wait; } else if (c.lazyAt > now) c.lazyAt = 0;
   }
 
   remoteSpec(cx: number, cz: number, lv: number | undefined, om: number[] | undefined): void {
@@ -251,6 +285,7 @@ export class ChunkManager implements WorldStore {
       fresh = c.fresh;
     }
     c.data = new ChunkData(c.cx, c.cz, blocks);
+    this.needScan = true;
     c.data.modified = !fresh;
     c.gen = null;
     c.remoteData = null;
@@ -259,15 +294,25 @@ export class ChunkManager implements WorldStore {
     this.hooks.onLoaded?.(c.cx, c.cz);
     this.hooks.onSurface?.(c.cx, c.cz, c.data.blocks);
     c.dirty = true;
+    c.whole = true;
     for (let dz = -1; dz <= 1; dz++) for (let dx = -1; dx <= 1; dx++) {
       const n = this.get_(c.cx + dx, c.cz + dz);
-      if (n && n.data && (dx || dz)) n.dirty = true;
+      if (n && n.data && (dx || dz)) { n.dirty = true; n.whole = true; }
     }
   }
+
+  private scanAt = 0;
+  private scanCx = NaN;
+  private scanCz = NaN;
+  private scanRd = 0;
+  private needScan = true;
 
   update(px: number, pz: number, vx = 0, vz = 0): void {
     this.centerX = px; this.centerZ = pz;
     const pcx = Math.floor(px / CHUNK_SIZE), pcz = Math.floor(pz / CHUNK_SIZE);
+    const t0 = performance.now();
+    if (!this.needScan && pcx === this.scanCx && pcz === this.scanCz && this.scanRd === this.renderDistance && t0 - this.scanAt < 200) { this.dispatch(); return; }
+    this.needScan = false; this.scanAt = t0; this.scanCx = pcx; this.scanCz = pcz; this.scanRd = this.renderDistance;
     const rd = this.renderDistance;
     const sp = Math.hypot(vx, vz), reach = sp > 0.4 ? Math.min(rd * 0.6, (sp * 40) / CHUNK_SIZE) : 0;
     const lx = reach ? (vx / sp) * reach : 0, lz = reach ? (vz / sp) * reach : 0;
@@ -306,12 +351,13 @@ export class ChunkManager implements WorldStore {
       this.retryAt = tnow;
       this.watchdog(tnow);
       const stuck: [number, CChunk][] = [];
+      const lag = Math.min(8000, (this.hooks.netDelay?.() ?? 0) * 4);
       for (const c of this.chunks.values()) {
         if (c.data) continue;
         const d = (c.cx - pcx) ** 2 + (c.cz - pcz) ** 2;
         if (d > (load + 0.5) ** 2) continue;
         if (this.remote) {
-          if (c.remote === 'waiting' && tnow - (c.reqAt ?? tnow) > (d <= 8 ? 2400 : 6000)) stuck.push([d, c]);
+          if (c.remote === 'waiting' && tnow - (c.reqAt ?? tnow) > (d <= 8 ? 2400 : 6000) + lag) stuck.push([d, c]);
           else if (c.reqAt === undefined) c.reqAt = tnow;
         } else if (!c.genRequested && c.loadAt !== undefined && tnow - c.loadAt > 8000) {
           c.loadAt = tnow;
@@ -340,31 +386,74 @@ export class ChunkManager implements WorldStore {
       if (!ok) continue;
       c.dirty = false;
       c.meshQueued = true;
-      const pri = c.urgent ? -1000 : dx * dx + dz * dz;
+      const settle = !c.urgent && c.meshed && c.dirtyAt !== undefined && now - c.dirtyAt < SETTLE_MS;
+      const pri = c.urgent ? -1000 : dx * dx + dz * dz + (settle ? SETTLE_PRI : 0);
       c.urgent = false;
-      this.enqueue({ kind: 'mesh', c, pri });
+      this.enqueue({ kind: 'mesh', c, pri, at: c.dirtyAt });
+      c.dirtyAt = undefined;
     }
+    for (const j of this.queue) if (j.pri >= SETTLE_PRI && now - (j.at ?? 0) >= SETTLE_MS) { j.pri -= SETTLE_PRI; this.queueDirty = true; }
     this.dispatch();
+  }
+
+  readonly warm = new WarmCache();
+  private warmJobs = new Map<number, { cx: number; cz: number; spec: string }>();
+
+  warmUp(cx: number, cz: number, r = RTP_WARM_RADIUS): void { this.warm.target(cx, cz, r); }
+
+  private takeWarm(c: CChunk): { blocks: BlockArray; entities: GenBlockEntity[] } | null {
+    if (!this.warm.size) return null;
+    if (this.remote) return this.warm.take(c.cx, c.cz, c.spec ?? '|');
+    if (this.hooks.genOld?.(c.cx, c.cz)) return null;
+    return this.warm.take(c.cx, c.cz, `${this.hooks.genLevel?.(c.cx, c.cz) ?? ''}|`);
+  }
+
+  private dispatchWarm(): void {
+    if (!this.warm.active || this.warmJobs.size) return;
+    const i = this.busy.indexOf(false);
+    if (i < 0) return;
+    for (let n = this.warm.next(); n; n = this.warm.next()) {
+      const [cx, cz] = n;
+      if (this.chunks.has(nk(cx, cz))) continue;
+      let level: number | undefined, spec = '|';
+      if (!this.remote) { if (this.hooks.genOld?.(cx, cz)) continue; level = this.hooks.genLevel?.(cx, cz); spec = `${level ?? ''}|`; }
+      const id = this.nextJob++;
+      this.warmJobs.set(id, { cx, cz, spec });
+      this.busy[i] = true; this.workJob[i] = id; this.workAt[i] = performance.now();
+      this.workers[i].postMessage({ t: 'gen', id, cx, cz, level, old: null });
+      return;
+    }
   }
 
   private requestGen(c: CChunk, dist: number): void {
     if (c.genRequested) return;
     c.genRequested = true;
+    const w = this.takeWarm(c);
+    if (w) {
+      c.gen = w.blocks;
+      if (!this.remote && c.fresh && w.entities.length) this.hooks.onGenerated?.(c.cx, c.cz, w.entities);
+      this.tryFinalize(c);
+      return;
+    }
     this.enqueue({ kind: 'gen', c, pri: dist * dist - 0.5 });
   }
 
+  private queueDirty = false;
   private enqueue(j: Job): void {
+    j.seq = this.nextSeq++;
     this.queue.push(j);
+    this.queueDirty = true;
   }
+  private nextSeq = 1;
 
   private dispatch(): void {
-    if (!this.queue.length) return;
-    this.queue.sort((a, b) => a.pri - b.pri);
+    if (!this.queue.length) { this.dispatchWarm(); return; }
+    if (this.queueDirty) { this.queue.sort((a, b) => b.pri - a.pri || b.seq! - a.seq!); this.queueDirty = false; }
     for (let i = 0; i < this.workers.length && this.queue.length; i++) {
       if (this.busy[i]) continue;
       let job: Job | undefined;
       while (this.queue.length) {
-        job = this.queue.shift();
+        job = this.queue.pop();
         if (job && this.chunks.get(job.c.nkey) === job.c) break;
         job = undefined;
       }
@@ -377,19 +466,31 @@ export class ChunkManager implements WorldStore {
       else {
         job.c.meshQueued = false;
         job.c.meshing = true;
+        job.c.meshAt = performance.now();
         const arr: (BlockArray | null)[] = [];
         for (let dz = -1; dz <= 1; dz++) for (let dx = -1; dx <= 1; dx++) {
           const n = this.get_(job.c.cx + dx, job.c.cz + dz);
           arr.push(n?.data ? n.data.blocks.slice() : null);
         }
         if (!this.remote && job.c.lv === undefined) job.c.lv = this.hooks.genLevel?.(job.c.cx, job.c.cz);
-        this.workers[i].postMessage({ t: 'mesh', id, cx: job.c.cx, cz: job.c.cz, chunks: arr, smooth: this.smooth, opts: this.meshOpts, lv: job.c.lv }, arr.filter(Boolean).map((a) => a!.buffer));
+        const jc = job.c;
+        const range = remeshBand(!!jc.meshed, !!jc.whole, jc.rowA, jc.rowB);
+        jc.whole = false; jc.rowA = undefined; jc.rowB = undefined;
+        this.workers[i].postMessage({ t: 'mesh', id, cx: job.c.cx, cz: job.c.cz, chunks: arr, smooth: this.smooth, opts: this.meshOpts, lv: job.c.lv, range }, arr.filter(Boolean).map((a) => a!.buffer));
       }
     }
   }
 
   private onWorker(i: number, m: { t: string; id: number; cx: number; cz: number; blocks?: BlockArray; entities?: GenBlockEntity[]; result?: MeshResult; ms?: number; message?: string }): void {
     this.busy[i] = false;
+    const wj = this.warmJobs.get(m.id);
+    if (wj) {
+      this.warmJobs.delete(m.id);
+      if (m.t === 'gen' && m.blocks) this.warm.put(wj.cx, wj.cz, wj.spec, m.blocks, m.entities ?? []); else this.warm.failed(wj.cx, wj.cz);
+      this.dispatch();
+      return;
+    }
+    this.needScan = true;
     const job = this.jobs.get(m.id);
     this.jobs.delete(m.id);
     if (m.t === 'error') { console.error('worker job failed', m.message); if (/not initialised/.test(String(m.message))) this.workers[i]?.postMessage(this.initMsg()); this.requeue(job); this.dispatch(); return; }
@@ -404,8 +505,8 @@ export class ChunkManager implements WorldStore {
     } else if (m.t === 'mesh') {
       c.meshing = false;
       if (alive) {
-        this.hooks.onMesh(c.key, c.cx, c.cz, m.result!);
-        c.meshed = true;
+        if (this.hooks.onMesh(c.key, c.cx, c.cz, m.result!) === false) { c.dirty = true; c.whole = true; }
+        else c.meshed = true;
         if (m.ms) { this.meshTimes.push(m.ms); if (this.meshTimes.length > 30) this.meshTimes.shift(); }
       }
     }
@@ -418,6 +519,24 @@ export class ChunkManager implements WorldStore {
     this.chunks.delete(c.nkey);
     if (this.lastC === c) this.lastC = null;
     this.hooks.onUnload(c.key);
+  }
+
+  reset(cx: number, cz: number): boolean {
+    this.hooks.resetChunk?.(cx, cz);
+    this.warm.drop(cx, cz);
+    for (const c of this.chunks.values()) {
+      if (c.cx !== cx || c.cz !== cz) continue;
+      c.saveDirty = false;
+      this.chunks.delete(c.nkey);
+      if (this.lastC === c) this.lastC = null;
+      this.hooks.onUnload(c.key);
+      break;
+    }
+    return true;
+  }
+
+  built(cx: number, cz: number): void {
+    this.hooks.builtChunk?.(cx, cz);
   }
 
   collectDirtySaves(): { cx: number; cz: number; data: BlockArray }[] {

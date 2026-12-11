@@ -40,7 +40,7 @@ export function computeSky(time: number, rain: number, thunder: number): SkyStat
 
 export class Sky {
   readonly group = new THREE.Group();
-  private dome: THREE.Mesh;
+  readonly dome: THREE.Mesh;
   private sun: THREE.Mesh;
   private moon: THREE.Mesh;
   private stars: THREE.Points;

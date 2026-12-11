@@ -9,6 +9,7 @@ import { SAVE_VERSION, GameMode, Difficulty } from '../core/constants';
 import type { PlayerInv } from '../core/inventory';
 import type { BlockEntity, Weather, EndState } from '../core/sim/WorldSim';
 import type { MobType } from '../core/sim/mobs';
+import type { PastureTag } from '../core/sim/pasture';
 
 export interface WorldMeta {
   id: string;
@@ -38,6 +39,8 @@ export interface SavedPlayer {
   inv: PlayerInv; health: number; food: number; sat: number; air: number; xp: number; dead: boolean;
   spawn: { x: number; y: number; z: number };
   anchor?: [number, number, number];
+  bedAt?: [number, number, number];
+  awake?: number;
   homes?: Record<string, { x: number; y: number; z: number }>;
   back?: { x: number; y: number; z: number };
 }
@@ -50,7 +53,7 @@ export interface WorldState {
   spawn: { x: number; y: number; z: number } | null;
   blockEntities: [string, BlockEntity][];
   beChunks: string[];
-  mobs: { type: MobType; x: number; y: number; z: number; health: number; att?: number; size?: number; cube?: number; name?: string }[];
+  mobs: { type: MobType; x: number; y: number; z: number; health: number; att?: number; size?: number; cube?: number; name?: string; tag?: PastureTag; vg?: string; hm?: [number, number]; ln?: [number, number, number] }[];
   fixtures?: unknown[];
   claims?: unknown;
   end?: EndState;
@@ -59,9 +62,13 @@ export interface WorldState {
   genBase?: number;
   genPts?: [number, number][];
   genLv?: Record<string, string>;
+  built?: string[];
+  villagers?: import('../core/sim/WorldSim').VillagerRec[];
   rules?: { simDistance?: number; randomTickSpeed?: number; mobSpawning?: boolean; mobCap?: number; maxHomes?: number; tpa?: boolean; allowMinimap?: boolean; allowCoords?: boolean; border?: number };
   cheats: boolean;
   datapacks?: DataRecipes[];
+  maps?: unknown[];
+  mapNext?: number;
 }
 
 interface WorldRecord { meta: WorldMeta; state: WorldState | null; }
@@ -145,6 +152,10 @@ export const WorldStorage = {
     const v = await dbGet<Uint16Array>('chunks', `${id}|${cx},${cz}`);
     if (!v) return null;
     try { return decodeRLE(v instanceof Uint16Array ? v : new Uint16Array(v as ArrayBuffer)); } catch { return null; }
+  },
+
+  async deleteChunk(id: string, cx: number, cz: number): Promise<void> {
+    await dbDelete('chunks', `${id}|${cx},${cz}`);
   },
 
   async saveChunks(id: string, chunks: { cx: number; cz: number; data: BlockArray }[]): Promise<void> {

@@ -1,3 +1,8 @@
+import { entityPlatforms } from './platforms';
+import { serverPackPref } from '../ui/serverList';
+import { critSparks, damageSparks, unBox } from '../core/sim/hitFx';
+import { ownerHash } from '../core/sim/angling';
+import { geyserLift } from '../core/geyser';
 import { EarthData } from '../core/earth/EarthData';
 import type { Era } from '../core/worldgen/era';
 import { browserLoaders } from '../core/earth/loaders';
@@ -9,11 +14,13 @@ import type { BlockArray } from '../core/chunk';
 import { isNether, isEnd, localX, dimOf, borderWidth } from '../core/dimension';
 import { NETHER_FOG, type NetherBiome } from '../core/worldgen/nether';
 import { GEN_LEVEL } from '../core/worldgen/genLevel';
-import { MOB_BY_CODE } from '../core/sim/mobs';
+import { MOB_BY_CODE, PASTURE_TYPES, EQUINE } from '../core/sim/mobs';
+import { BIT_TAME } from '../core/sim/pasture';
 import { loadCustomSkin } from '../resources/skins';
 import { VoiceChat, VoiceState } from '../audio/VoiceChat';
 import type { RuleSet } from '../core/sim/WorldSim';
-import { MF } from '../core/sim/WorldSim';
+import { MF, rideOffset, CUSHION_SEAT, shelfCode } from '../core/sim/WorldSim';
+import { FACING_DIRS } from '../core/blocks';
 import * as THREE from 'three';
 import { raycast } from '../core/physics';
 import { bound, bindOf, keyName } from '../controls/keybinds';
@@ -24,6 +31,7 @@ import { Renderer, FrameEnv } from '../rendering/Renderer';
 import { ChunkManager } from './ChunkManager';
 import { LocalPlayer } from './Player';
 import { BlockInteraction } from './BlockInteraction';
+import { hasPotion } from '../core/brewing';
 import { InputState } from '../controls/InputState';
 import { DesktopControls } from '../controls/DesktopControls';
 import { MobileControls } from '../controls/MobileControls';
@@ -51,6 +59,7 @@ import type { ScreenType } from '../core/sim/WorldSim';
 import { getSettings, onSettings, updateSettings, Settings, isTouchDevice, getIdentity } from '../storage/Settings';
 import { WorldStorage, WorldMeta } from '../storage/WorldStorage';
 import { audio } from '../audio/AudioEngine';
+import { decodeRaid, raidTitle } from '../core/sim/raid';
 import { B, CB, getBlock, blockId, LIGHT_EMIT, isWaterLike, tix, bid, WIDE_BASE, ID_LIMIT, isReplaceable, isSignId, signKind, signWood, isShulker, BLOCKS } from '../core/blocks';
 import { openSignEditor } from '../ui/SignEditor';
 import { heldStack, equipmentOf } from '../core/inventory';
@@ -61,7 +70,7 @@ import type { RoomMeta, PublicPlayer } from '../core/protocol';
 import { validCharter, CHARTER_INFO, type Charter } from '../core/charter';
 import type { BreachClient } from '../breach/BreachClient';
 import type { Weather } from '../core/sim/WorldSim';
-import { getItem, I, maxDurability, spearIndex } from '../core/items';
+import { getItem, I, maxDurability, spearIndex, isMapItem } from '../core/items';
 
 export interface AppHooks {
   exitToTitle(reason?: string): void;
@@ -75,6 +84,8 @@ export interface AppHooks {
 }
 
 type State = 'loading' | 'playing' | 'paused' | 'inventory' | 'chat' | 'dead' | 'menu';
+
+const TRIDENT_POSE = [0, 0.15, 0.25, -0.5, 0.8, 0];
 
 export class Game {
   private app: AppHooks;
@@ -117,6 +128,7 @@ export class Game {
   private room: RoomMeta | null = null;
   private saveTimer = 45;
   private frames = 0;
+  private slowTold = false;
   private lastInput = performance.now();
   private rulesState: RuleSet = {};
   private breach: BreachClient | null = null;
@@ -128,6 +140,8 @@ export class Game {
   zoomLevel = 4;
   private dynLights: [number, number, number, number][] = [];
   private darkT = 0;
+  private sleeping: { x: number; y: number; z: number; f: number; t: number } | null = null;
+  private sleepVeil: HTMLDivElement | null = null;
   private loadSkip = false;
   private dim: { el: HTMLElement; phase: 'start' | 'end'; t0: number; tEnd: number; nether: boolean } | null = null;
 
@@ -225,6 +239,11 @@ export class Game {
           const held = ent.extra >> 8, big = ((ent.flags >> 13) & 1) === 1, arch = held ? archetypeOf(held) : null;
           lines = [{ t: big ? 'Sulfur Cube' : 'Small Sulfur Cube' }, ...(held ? [{ t: `Holding ${BLOCKS[held]?.name ?? 'a block'}`, c: '#aaaaaa' }, { t: `${arch?.name ?? 'Regular'} cube`, c: '#ffaa00' }] : []), { t: 'Strata', c: '#5555ff' }];
           if (!held) hearts = [ent.extra & 255, big ? 12 : 4];
+        } else if (def && PASTURE_TYPES.has(def.type)) {
+          const bits = ent.extra >> 8, tame = (bits & BIT_TAME) !== 0;
+          const max = def.type === 'greyfang' && tame ? 40 : EQUINE.has(def.type) ? Math.max(30, ent.extra & 255) : def.health;
+          lines = [{ t: def.name }, ...(tame ? [{ t: 'Tamed', c: '#55ff55' }] : []), { t: 'Strata', c: '#5555ff' }];
+          hearts = [ent.extra & 255, max];
         } else if (def) { lines = [{ t: def.name }, { t: 'Strata', c: '#5555ff' }]; hearts = [ent.extra & 255, def.health]; }
       } else if (ent.kind === 'player') {
         const creative = !!(ent.extra & 256);
@@ -372,11 +391,13 @@ export class Game {
     const rf = { ...(realistic ? { realistic: true } : {}), ...(earth ? { earth } : {}), ...(era ? { era } : {}), ...(continuum ? { continuum: true } : {}), ...(heritage ? { heritage: true } : {}) };
     this.gen = new WorldGenerator(seed, arena, remote ? { secret: null, climate, ...rf } : climate === undefined && !studio && secret === undefined && !realistic && !earth && !era && !continuum ? undefined : { climate, studio, ...rf, ...(secret === undefined ? {} : { secret }) });
     this.renderer.setLodWorld(seed, arena, climate, studio, realistic, earth?.spec ?? null, continuum);
+    this.renderer.lightSource = (cx, cz) => this.chunks?.raw(cx, cz) ?? null;
     this.renderer.setBorder(borderWidth(this.rulesState.border));
     this.renderer.moving.ctx = { atlas: this.atlas.data, gen: this.gen };
     this.renderer.ghost.ctx = { atlas: this.atlas.data, gen: this.gen };
     this.renderer.ghost.show(null);
     const curCache = new Map<number, [number, number] | null>();
+    this.player.geyser = (px, py, pz) => geyserLift(this.chunks, px, py, pz, this.session?.gameTick?.() ?? 0);
     this.player.flow = (px, py, pz) => {
       const x = Math.floor(px), z = Math.floor(pz);
       for (const y of [Math.floor(py), Math.floor(py + 0.5)]) {
@@ -407,17 +428,29 @@ export class Game {
     this.chunks = new ChunkManager(seed, arena, this.atlas.data, { climate, studio, secret, realistic, earth: earth?.spec ?? null, era, continuum, heritage }, {
       loadStored: (cx, cz) => this.storedKeys?.has(`${cx},${cz}`) && this.worldMeta ? WorldStorage.loadChunk(this.worldMeta.id, cx, cz) : null,
       requestRemote: (cx, cz) => this.session?.requestChunk?.(cx, cz),
+      netDelay: () => this.session?.stats().rtt ?? 0,
       onGenerated: (cx, cz, ents) => { if (this.session instanceof LocalSession) this.session.onGenerated(cx, cz, ents); },
       onMesh: (key, cx, cz, r) => this.renderer.setChunkMesh(key, cx, cz, r),
       onUnload: (key) => this.renderer.removeChunk(key),
       saveChunk: (cx, cz, data) => { if (this.worldMeta) void WorldStorage.saveChunks(this.worldMeta.id, [{ cx, cz, data }]); },
+      resetChunk: (cx, cz) => {
+        this.storedKeys?.delete(`${cx},${cz}`);
+        if (!this.worldMeta || !(this.session instanceof LocalSession)) return;
+        const id = this.worldMeta.id, del = () => void WorldStorage.deleteChunk(id, cx, cz);
+        del();
+        setTimeout(del, 3000);
+      },
+      builtChunk: (cx, cz) => { if (this.session instanceof LocalSession) this.session.markBuilt(cx, cz); },
       onSurface: (cx, cz, blocks) => this.renderer?.addSurface(cx, cz, blocks),
       onLoaded: (cx, cz) => { if (this.session instanceof LocalSession) this.session.sim.rs.queueRevalidate(cx, cz); },
       genLevel: (cx, cz) => (this.session instanceof LocalSession ? this.session.chunkLevel(cx, cz) : undefined) ?? GEN_LEVEL,
       genOld: (cx, cz) => (this.session instanceof LocalSession ? this.session.chunkOld(cx, cz) : null),
     }, remote);
     this.renderer.chests.getBlock = (x, y, z) => this.chunks.getBlock(x, y, z);
+    this.renderer.beamGet = (x, y, z) => this.chunks.getBlock(x, y, z);
     this.renderer.signs.data = (k) => { const be = this.session?.getBlockEntity(k); return be && be.type === 'sign' ? { f: be.f, b: be.b } : null; };
+    this.renderer.entities.maps.source = (id) => this.session?.getMap?.(id) ?? null;
+    this.renderer.decor.data = (k) => { const be = this.session?.getBlockEntity(k); return be?.type === 'banner' ? { bp: be.bp } : be?.type === 'pot' ? { sh: be.sh } : be?.type === 'shelf' ? { sf: be.items.map(shelfCode) } : null; };
     this.player.others = () => {
       const out: { x: number; y: number; z: number; hw: number; h: number }[] = [];
       const px = this.player.x, pz = this.player.z;
@@ -443,6 +476,7 @@ export class Game {
       this.disposers.push(() => root.remove());
     }
     this.inv = new InventoryUI(this.screens, this.atlas);
+    this.inv.chunkGet = (x, y, z) => this.chunks.getBlock(x, y, z);
     this.inv.onClose = () => { if (this.state === 'inventory') this.setState('playing'); };
     this.eco = new EconomyUI(this.screens, this.atlas);
     this.eco.onClose = () => { if (this.state === 'inventory') this.setState('playing'); };
@@ -540,7 +574,7 @@ export class Game {
     crucible: (v) => { this.cru = v; this.hud?.setCrucible(v, this.session.me.id, () => this.session.chat('/crucible join')); },
     trade: (info) => this.inv?.setTrade(info),
     mobName: (id, name) => this.renderer?.entities.setMobName(id, name),
-    sign: (x, y, z) => this.renderer?.signs.refresh(x, y, z),
+    sign: (x, y, z) => { this.renderer?.signs.refresh(x, y, z); this.renderer?.decor.refresh(x, y, z); },
     signEdit: (x, y, z, b) => this.openSign(x, y, z, b),
     chestLid: (x, y, z, n) => { this.renderer?.chests.setOpen(x, y, z, n); audio.play(n > 0 ? 'chest.open' : 'chest.close', x + 0.5, y + 0.5, z + 0.5); },
     hurt: (a, c, fx, fz, kb) => this.onHurt(a, c, fx, fz, kb),
@@ -556,10 +590,15 @@ export class Game {
     ride: (id, seat) => { this.riding = id >= 0 ? String(id) : null; this.seat = seat ?? 0; },
     enchantOffers: (o) => { this.inv?.setOffers(o); },
     equipment: (id, eq) => { this.renderer?.entities.setEquipment(`p:${id}`, eq); },
-    dark: (t) => { this.darkT = Math.max(this.darkT, t / 20); },
+    dark: (t) => { this.darkT = t <= 0 ? 0 : Math.max(this.darkT, t / 20); },
+    sleep: (on, x, y, z, f) => {
+      this.sleeping = on ? { x, y, z, f, t: 0 } : null;
+      if (on) this.hud.message('Sleeping... jump or sneak to leave the bed', 4);
+      else this.player.setPos(x, y, z);
+    },
     travel: (phase, nether, end) => this.onTravel(phase, nether, end),
-    effect: (k, t) => { if (k === 'levitation') this.player.levitateT = t; else if (k === 'nausea') this.nauseaT = t / 20; },
-    knock: (x, y, z, set) => this.player.push(x, y, z, !!set),
+    effect: (k, t) => { if (this.raidEffect(k, t)) return; if (this.buffEffect(k, t)) return; if (k === 'levitation') this.player.levitateT = t; else if (k === 'nausea') this.nauseaT = t / 20; else if (k === 'slowness') this.player.slowT = t; else if (k === 'freezing') { this.player.frostT = t; if (t > 0) this.buffs.set('freezing', { lv: 1, until: performance.now() + t * 50 }); else this.buffs.delete('freezing'); this.hud?.setEffects([...this.buffs].map(([key, b]) => ({ key, lv: b.lv, until: b.until }))); } else if (k === 'poison') this.poisonT = t / 20; else if (k === 'hunger') this.hungerT = t / 20; else if (k === 'grace') this.player.graceT = t; else if (k === 'conduit') this.player.conduitT = t; else if (k === 'fatigue') { if (t > 0 && this.player.fatigueT <= 0) toast('An Elder Guardian has cursed you. Digging is slow until it wears off, or you drink milk.', 'info'); this.player.fatigueT = t; } this.hud?.setAilments(this.poisonT > 0, this.hungerT > 0); },
+    knock: (x, y, z, set, spin) => { this.player.push(x, y, z, !!set); if (spin) this.player.spinT = spin; },
     boom: (x, y, z, r) => this.onBoom(x, y, z, r),
     player: (p) => this.onPlayer(p),
     playerLeft: (id) => this.onPlayerLeft(id),
@@ -613,7 +652,10 @@ export class Game {
     let packIds = s.activePacks;
     let packNote = '';
     step(`Joined ${room.name ?? code}.`);
-    if (room.pack) {
+    if (room.pack && serverPackPref(localStorage, code) === 'disabled') {
+      if (!room.settings.personalPacks) packIds = [];
+      packNote = `This world shares the resource pack "${room.pack.name}", but Server Resource Packs is set to Disabled for it in your server list.`;
+    } else if (room.pack) {
       step(`Looking for the world's resource pack "${room.pack.name}"...`);
       const id = await this.app.packIdForHash(room.pack.hash, room.pack.name);
       if (id) { packIds = [id]; packNote = `This world shares the resource pack "${room.pack.name}". It is installed, so you will see it.`; }
@@ -1095,10 +1137,12 @@ export class Game {
     const s = heldStack(this.session.me.inv);
     let id = s?.id ?? null;
     if (id === I.CROSSBOW) { const d = this.interaction?.drawing ?? 0; id = s?.ld ? I.CROSSBOW_LOADED : d > 0 ? (d > 1.1 ? I.CROSSBOW_PULL2 : d > 0.6 ? I.CROSSBOW_PULL1 : I.CROSSBOW_PULL0) : I.CROSSBOW; }
+    if (id === I.FISHING_ROD && this.renderer.entities.myBobber()) id = I.FISHING_ROD_CAST;
     if (id === I.BOW && this.interaction?.drawing > 0) { const d = this.interaction.drawing; id = d > 0.9 ? I.BOW_PULL2 : d > 0.45 ? I.BOW_PULL1 : I.BOW_PULL0; }
     if (force) this.renderer.setHeld(-99, this.session.me.appearance.skin);
-    this.renderer.setHeld(id, this.session.me.appearance.skin);
-    this.renderer.setOffHeld(this.session.me.inv.off?.[0]?.id ?? null);
+    this.renderer.setHeld(id, this.session.me.appearance.skin, s && isMapItem(s.id) ? s.mp ?? -1 : s && hasPotion(s.id) ? s.pt ?? 0 : -1);
+    const off = this.session.me.inv.off?.[0] ?? null;
+    this.renderer.setOffHeld(off?.id ?? null, off && isMapItem(off.id) ? off.mp ?? -1 : -1);
   }
 
   private breakParticles(x: number, y: number, z: number, v: number, many: boolean): void {
@@ -1114,8 +1158,8 @@ export class Game {
   // ---- SessionEvents ----
   private onBlock(): void { /* chunk data is updated by the store */ }
 
-  onEntity(id: string, kind: 'mob' | 'item' | 'arrow' | 'tnt' | 'cart' | 'fireball' | 'frame' | 'boat', type: number, x: number, y: number, z: number, yaw: number, flags: number, extra: number): void {
-    this.renderer?.entities.upsert(id, kind, type, x, y, z, yaw, 0, flags, extra, performance.now());
+  onEntity(id: string, kind: 'mob' | 'item' | 'arrow' | 'tnt' | 'cart' | 'fireball' | 'frame' | 'boat' | 'cushion' | 'stand' | 'painting', type: number, x: number, y: number, z: number, yaw: number, flags: number, extra: number): void {
+    this.renderer?.entities.upsert(id, kind, type, x, y, z, yaw, 0, flags, extra, this.session?.snapTime ?? performance.now());
   }
 
   onEntityRemove(id: string, death: boolean): void { this.renderer?.entities.remove(id, death); }
@@ -1132,12 +1176,18 @@ export class Game {
     switch (kind) {
       case 'break': if (data !== undefined) this.breakParticles(x, y, z, data, true); break;
       case 'hurt': p.puff(x, y, z, 0.8, 0.1, 0.1, 6, 2, 4, 0.08, 0.5); break;
-      case 'smoke': p.puff(x, y, z, 0.7, 0.7, 0.7, 14, 1.2, -1.5, 0.14, 1.2); break;
-      case 'crit': p.puff(x, y, z, 1, 0.85, 0.3, 10, 4, 6, 0.06, 0.5); break;
-      case 'sweep': p.puff(x, y, z, 0.95, 0.95, 0.95, 14, 1.5, 1, 0.08, 0.35); break;
-      case 'heart': p.puff(x, y, z, 1, 0.25, 0.35, 5, 0.6, -0.6, 0.09, 1.1); break;
+      case 'smoke': p.puff(x, y, z, 0.7, 0.7, 0.7, 14, 1.2, -1.5, 0.14, 1.2, 'smoke'); break;
+      case 'crit': case 'magic': {
+        if (data === undefined) { p.puff(x, y, z, 1, 0.85, 0.3, 10, 4, 6, 0.06, 0.5, 'crit'); break; }
+        const [hw, h] = unBox(data);
+        p.sparks(kind, critSparks(x, y, z, hw, h, Math.random));
+        break;
+      }
+      case 'dmg': p.sparks('dmg', damageSparks(x, y, z, Math.min(40, data ?? 1), Math.random)); break;
+      case 'sweep': p.sweep(x, y, z, data === undefined ? 1 : data / 100); break;
+      case 'heart': p.puff(x, y, z, 1, 0.25, 0.35, 5, 0.6, -0.6, 0.09, 1.1, 'heart'); break;
       case 'shriek': p.puff(x, y, z, 0.2, 0.85, 0.85, 18, 1.1, -1.6, 0.08, 1.6); break;
-      case 'splash': p.puff(x, y, z, 0.6, 0.75, 1, 10, 3, 9, 0.06, 0.6); break;
+      case 'splash': p.puff(x, y, z, 0.6, 0.75, 1, 10, 3, 9, 0.06, 0.6, 'splash'); break;
       case 'xp': p.puff(x, y, z, 0.7, 1, 0.3, 8, 2, -2, 0.07, 0.8); break;
       case 'portal': p.puff(x, y, z, 0.75, 0.3, 0.95, 10, 1.4, -0.6, 0.07, 1.2); break;
       case 'breath': p.puff(x, y, z, 0.85, 0.3, 0.75, 16, 1.6, -0.4, 0.14, 1.6); break;
@@ -1145,6 +1195,19 @@ export class Game {
       case 'dragon': p.puff(x, y, z, 0.95, 0.75, 1, 60, 6, -3, 0.18, 2.4); break;
       case 'gust': p.puff(x, y, z, 0.86, 0.9, 1, 26, 7, 0.4, 0.24, 0.45); p.puff(x, y, z, 0.7, 0.78, 0.98, 14, 3, -0.8, 0.34, 0.7); break;
       case 'star': p.puff(x, y, z, 1, 0.95, 0.75, 26, 1.2, 0.4, 0.32, 2.2); p.puff(x, y, z, 0.7, 0.6, 1, 14, 2.2, 0.2, 0.2, 1.4); break;
+      case 'note': { const h = ((data ?? 0) / 24) * Math.PI * 2; p.puff(x, y, z, Math.max(0, Math.sin(h) * 0.65 + 0.35), Math.max(0, Math.sin(h + 2.09) * 0.65 + 0.35), Math.max(0, Math.sin(h + 4.19) * 0.65 + 0.35), 1, 0.2, -1.2, 0.16, 0.9); break; }
+      case 'spell': { const c = [[0.7, 0.1, 0.15], [0.3, 0.6, 0.15], [0.45, 0.5, 0.65], [0.35, 0.35, 0.4], [0.75, 0.45, 0.85]][data ?? 4] ?? [0.75, 0.45, 0.85]; p.puff(x, y, z, c[0], c[1], c[2], 24, 2.2, -0.8, 0.09, 1.1); break; }
+      case 'slime': p.puff(x, y, z, 0.45, 0.8, 0.35, 10, 2, 5, 0.08, 0.5); break;
+      case 'potion': { const c = data ?? 0x385dc6; p.puff(x, y, z, ((c >> 16) & 255) / 255, ((c >> 8) & 255) / 255, (c & 255) / 255, 36, 3.2, -0.6, 0.1, 1.1); break; }
+      case 'cloud': { const c = (data ?? 0) & 0xffffff, r = ((data ?? 0) >>> 24) / 4; for (let i = 0; i < 6; i++) { const a = Math.random() * Math.PI * 2, d = Math.sqrt(Math.random()) * r; p.puff(x + Math.cos(a) * d, y, z + Math.sin(a) * d, ((c >> 16) & 255) / 255, ((c >> 8) & 255) / 255, (c & 255) / 255, 1, 0.3, -0.4, 0.13, 1.2); } break; }
+      case 'ink': if (data) p.puff(x, y, z, 0.25, 0.95, 0.85, 30, 1.6, 0.2, 0.2, 2.2); else p.puff(x, y, z, 0.05, 0.05, 0.09, 34, 1.6, 0.2, 0.22, 2.6); break;
+      case 'pollen': p.puff(x, y + 0.3, z, 0.98, 0.86, 0.3, 8, 0.5, 0.6, 0.06, 1.2); break;
+      case 'spit': p.puff(x, y, z, 0.92, 0.92, 0.86, 12, 2.4, 3, 0.08, 0.6); break;
+      case 'resin': p.puff(x, y, z, 0.95, 0.5, 0.12, 8, 0.6, 0.5, 0.08, 0.6); break;
+      case 'snow': p.puff(x, y, z, 0.86, 0.94, 1, 14, 0.9, 0.7, 0.06, 0.9); break;
+      case 'sonic': for (let i = 0; i < 3; i++) p.puff(x, y, z, 0.3, 0.75, 0.78, 10, 1.2 + i * 0.6, 0.6, 0.12, 0.35 + i * 0.1); break;
+      case 'fangs': p.puff(x, y + 0.15, z, 0.86, 0.84, 0.74, 14, 1.4, 4.5, 0.1, 0.5); p.puff(x, y + 0.05, z, 0.3, 0.28, 0.26, 8, 1, 1.5, 0.12, 0.7); break;
+      case 'beam': if (data !== undefined) this.renderer.entities.setBeam(Math.floor(data / 1024), x, y, z, (data % 1024) / 1000, Math.hypot(x - this.player.x, y - 0.9 - this.player.y, z - this.player.z) < 2.5); break;
     }
   }
 
@@ -1209,6 +1272,7 @@ export class Game {
   }
 
   onContainer(_key: string, _type: 'chest' | 'furnace', items: import('../core/inventory').ItemStack[] | (import('../core/inventory').ItemStack | null)[], burn?: number, burnMax?: number, cook?: number): void {
+    if (this.inv && _key !== 'work') this.inv.containerKey = _key;
     this.inv?.setContainer(items as never, burn, burnMax, cook);
   }
 
@@ -1249,6 +1313,24 @@ export class Game {
     this.hud.setSidebar(this.session.info.name.slice(0, 20), [['Money', money(st.money)], ['Kills', String(st.kills)], ['Deaths', String(st.deaths)], ['Playtime', play]]);
   }
 
+  private raidSeen = 0;
+  private raidEffect(k: string, t: number): boolean {
+    if (k === 'raid') {
+      const r = decodeRaid(t);
+      this.raidSeen = r ? performance.now() : 0;
+      this.hud?.setRaid(r ? raidTitle(r) : null, r?.frac ?? 0, r?.state === 1);
+      return true;
+    }
+    const om = k.match(/^bad_omen(\d*)$/);
+    if (om) { if (t > 0) toast(`You feel a Bad Omen${om[1] && om[1] !== '1' ? ` (level ${om[1]})` : ''}. Walk into a village to start a raid.`, 'info'); return true; }
+    if (k === 'raid_omen') { if (t > 0) { toast('A raid is gathering.', 'info'); audio.play('omen.drink'); } return true; }
+    const hero = k.match(/^hero(\d*)$/);
+    if (hero) { this.heroLvl = t > 0 ? Number(hero[1]) || 1 : 0; if (this.inv) this.inv.heroLevel = this.heroLvl; return true; }
+    return false;
+  }
+
+  heroLvl = 0;
+
   onScreen(type: ScreenType | null, title?: string): void {
     if (!this.inv) return;
     this.inv.title = title ?? null;
@@ -1271,7 +1353,7 @@ export class Game {
       this.desktop.unlock();
       this.setState('inventory');
       this.inv.open(this.session, type as InvScreen);
-    } else if (this.inv.isOpen && ['chest', 'furnace', 'workbench', 'trade', 'enchant', 'anvil', 'smith'].includes(this.inv.current)) {
+    } else if (this.inv.isOpen && ['chest', 'furnace', 'workbench', 'trade', 'enchant', 'anvil', 'smith', 'loom', 'crafter', 'beacon', 'brew', 'carto'].includes(this.inv.current)) {
       this.inv.close(true);
     }
   }
@@ -1284,7 +1366,39 @@ export class Game {
     navigator.vibrate?.(30);
   }
 
+  private buffs = new Map<string, { lv: number; until: number }>();
+  private nightVision(t: number): void { if (this.renderer) this.renderer.visionUntil = t > 0 ? performance.now() + t * 50 : 0; }
+  private buffEffect(k: string, t: number): boolean {
+    const m = /^(speed|haste|jump_boost|strength|resistance|regeneration|slowness|weakness|poison|night_vision|invisibility|fire_resistance|water_breathing|slow_falling|wind_charged|weaving|oozing|infested):(\d)$/.exec(k);
+    if (!m) return false;
+    if (m[1] === 'slowness') this.player.slowLv = Math.max(1, Number(m[2]));
+    if (m[1] === 'slow_falling') this.player.slowFallT = Number(m[2]) ? t : 0;
+    if (m[1] === 'night_vision') this.nightVision(Number(m[2]) ? t : 0);
+    const lv = Number(m[2]), p = this.player;
+    if (m[1] === 'speed') { p.speedT = lv ? t : 0; p.speedLv = lv; }
+    if (m[1] === 'haste') { p.hasteT = lv ? t : 0; p.hasteLv = lv; }
+    if (m[1] === 'jump_boost') { p.jumpT = lv ? t : 0; p.jumpLv = lv; }
+    if (lv && t > 0) this.buffs.set(m[1], { lv, until: performance.now() + t * 50 }); else this.buffs.delete(m[1]);
+    this.hud?.setEffects([...this.buffs].map(([key, b]) => ({ key, lv: b.lv, until: b.until })));
+    return true;
+  }
+  private scoping = false;
+  private beatT = 0;
+  private compassT = 0;
+  private deathKey(): string { const i = this.session?.info; return `strata.death.${i?.roomCode ?? `${i?.name ?? ''}:${i?.seed ?? 0}`}`; }
+  private compassText(): string {
+    let d: number[] | null = null;
+    try { d = JSON.parse(localStorage.getItem(this.deathKey()) ?? 'null'); } catch { d = null; }
+    const p = this.player;
+    if (!d || d.length !== 3 || dimOf(d[0]) !== dimOf(p.x)) return 'The needle spins: no death to point to here';
+    const dx = d[0] - p.x, dz = d[2] - p.z, dist = Math.round(Math.hypot(dx, dz));
+    if (dist < 2) return 'You are standing where you last died';
+    const rel = Math.atan2(-dx, -dz) - p.yaw, k = ((Math.round(rel / (Math.PI / 4)) % 8) + 8) % 8;
+    return `Last death: ${dist} blocks ${['\u2191', '\u2196', '\u2190', '\u2199', '\u2193', '\u2198', '\u2192', '\u2197'][k]}`;
+  }
+
   onDeath(msg: string): void {
+    try { const p = this.player; localStorage.setItem(this.deathKey(), JSON.stringify([Math.round(p.x), Math.round(p.y), Math.round(p.z)])); } catch { /* storage may be blocked */ }
     this.breach?.died();
     if (this.minimap) { const p = this.player; this.minimap.addDeath(p.x, p.y, p.z); }
     this.inv?.close(true);
@@ -1321,6 +1435,8 @@ export class Game {
 
   private shake = 0;
   nauseaT = 0;
+  poisonT = 0;
+  hungerT = 0;
   private nfAt = 0;
   private nfTarget: [number, number, number] = [0.2, 0.03, 0.03];
   private nfCol: [number, number, number] = [0.2, 0.03, 0.03];
@@ -1342,6 +1458,14 @@ export class Game {
 
   private updateLance(): void {
     const held = heldStack(this.session.me.inv);
+    this.renderer.lancePose = null;
+    if (held?.id === I.TRIDENT && (this.interaction.drawing ?? 0) > 0) {
+      const d = this.interaction.drawing;
+      this.renderer.lancePose = TRIDENT_POSE;
+      this.renderer.lance = Math.min(1, d / 0.5);
+      this.renderer.lanceShake = d >= 0.5 ? 0.6 : 0;
+      return;
+    }
     const si = spearIndex(held?.id ?? 0);
     if (si < 0 || !this.interaction.charging) { this.lanceAt = 0; this.renderer.lance = 0; this.renderer.lanceShake = 0; return; }
     const now = performance.now();
@@ -1366,7 +1490,7 @@ export class Game {
     const p = this.players.get(id);
     const prev = this.renderer?.entities.views.get(`p:${id}`);
     const extra = hp >= 0 ? hp | (creative ? 1 << 8 : 0) : prev?.extra ?? 20;
-    this.renderer?.entities.upsert(`p:${id}`, 'player', 0, x, y, z, yaw, pitch, flags, extra, performance.now(), p ? { name: p.name, appearance: p.appearance, skin: p.skin ?? null, sup: p.sup, cos: p.cos, staff: p.staff } : undefined);
+    this.renderer?.entities.upsert(`p:${id}`, 'player', 0, x, y, z, yaw, pitch, flags, extra, this.session?.snapTime ?? performance.now(), p ? { name: p.name, appearance: p.appearance, skin: p.skin ?? null, sup: p.sup, cos: p.cos, staff: p.staff } : undefined);
   }
 
   onRoom(meta: RoomMeta, players: PublicPlayer[]): void {
@@ -1449,15 +1573,29 @@ export class Game {
     } else this.input.consumeLook();
     const cartView = this.riding ? this.renderer.entities.views.get(this.riding) : undefined;
     if (this.riding && !cartView && !frozen) this.riding = null;
-    if (cartView && !frozen) {
-      const so = cartView.kind === 'boat' && (cartView.flags & 8) ? (this.seat === 0 ? 0.2 : -0.6) : 0;
-      this.player.setPos(cartView.x - Math.sin(cartView.yaw) * so, cartView.y + (cartView.kind === 'mob' ? 1.6 : cartView.kind === 'boat' ? 0.1 : 0.35), cartView.z - Math.cos(cartView.yaw) * so);
+    if (this.sleeping && !frozen && !me.dead) {
+      const sl = this.sleeping;
+      sl.t += dt;
+      this.player.setPos(sl.x, sl.y - 1.3, sl.z);
+      const [fx, fz] = FACING_DIRS[sl.f & 3];
+      const wake = playing && sl.t > 0.5 && (this.input.jump || this.input.crouch);
+      s.move(sl.x, sl.y, sl.z, Math.atan2(-fx, -fz), 0, MF.SLEEP | (wake ? MF.JUMP : 0));
+      s.tick(dt, performance.now());
+    } else if (cartView && !frozen) {
+      const so = cartView.kind === 'boat' && (cartView.flags & 8) ? (this.seat === 0 ? 0.2 : -0.6) : cartView.kind === 'mob' && this.seat === 1 && MOB_BY_CODE[cartView.type]?.type === 'dunestrider' ? -0.8 : 0;
+      const ghastSeat = cartView.kind === 'mob' && cartView.type === 83 ? ([[0, 0.95], [-0.95, 0], [0.95, 0], [0, -0.95]] as const)[this.seat & 3] : null;
+      if (ghastSeat) { const c = Math.cos(cartView.yaw), sn = Math.sin(cartView.yaw); this.player.setPos(cartView.x + ghastSeat[0] * c - ghastSeat[1] * sn, cartView.y + 4.05, cartView.z - ghastSeat[0] * sn - ghastSeat[1] * c); } else
+      this.player.setPos(cartView.x - Math.sin(cartView.yaw) * so, cartView.y + (cartView.kind === 'mob' ? rideOffset({ type: MOB_BY_CODE[cartView.type]?.type ?? '' }) : cartView.kind === 'boat' ? 0.1 : cartView.kind === 'cushion' ? CUSHION_SEAT : 0.35), cartView.z - Math.cos(cartView.yaw) * so);
       if (playing && this.input.usePressed && heldStack(me.inv)?.id === I.FUNGUS_STICK) { s.useEntity(this.riding!); this.input.usePressed = false; }
-      const rf = MF.RIDE | (playing && this.input.moveZ > 0.3 ? MF.FORWARD : 0) | (playing && this.input.moveZ < -0.3 ? MF.BACK : 0) | (playing && this.input.moveX < -0.3 ? MF.LEFT : 0) | (playing && this.input.moveX > 0.3 ? MF.RIGHT : 0) | (playing && this.input.crouch ? MF.CROUCH : 0) | (this.interaction?.charging ? MF.CHARGE : 0);
+      const rf = MF.RIDE | (playing && this.input.moveZ > 0.3 ? MF.FORWARD : 0) | (playing && this.input.moveZ < -0.3 ? MF.BACK : 0) | (playing && this.input.moveX < -0.3 ? MF.LEFT : 0) | (playing && this.input.moveX > 0.3 ? MF.RIGHT : 0) | (playing && this.input.crouch ? MF.CROUCH : 0) | (playing && this.input.jump ? MF.JUMP : 0) | (playing && this.input.sprint ? MF.SPRINT : 0) | (this.interaction?.charging ? MF.CHARGE : 0);
       if (!me.dead) s.move(this.player.x, this.player.y, this.player.z, this.player.yaw, this.player.pitch, rf);
       s.tick(dt, performance.now());
     } else if (!frozen && !this.dim) {
       const wasFlying = this.player.flying;
+      this.player.leatherOn = me.inv.armor.some((a) => !!a && a.id >= 330 && a.id < 334);
+      this.hud?.setFrost(this.player.chill / 140);
+      const pl = this.player.platforms; pl.length = 0;
+      entityPlatforms(this.renderer.entities.views.values(), this.player.x, this.player.y, this.player.z, pl);
       this.player.update(dt, playing ? this.input : new InputState(), this.chunks, me.mode, me.dead);
       if (this.player.borderHit) { this.player.borderHit = false; if (performance.now() - this.borderToastAt > 4000) { this.borderToastAt = performance.now(); toast(`You have reached the world border (${this.player.border.toLocaleString()} blocks wide).`, 'info'); } }
       if (this.player.flying && !wasFlying) { this.input.crouchLatch = this.input.crouch = false; this.mobile.refreshState(); }
@@ -1525,6 +1663,7 @@ export class Game {
     if (this.hurtShake > 0) { this.hurtShake -= dt; shakeX = Math.sin(this.hurtShake * 60) * 0.02; }
     this.player.rollStyle = (st.flightStyle ?? 'roll') === 'roll';
     cam.rotation.set(this.player.pitch, this.player.yaw, shakeX + bobX * 0.3 - (this.renderer.thirdPerson ? 0 : this.player.roll));
+    if (this.poisonT > 0 || this.hungerT > 0) { this.poisonT = Math.max(0, this.poisonT - dt); this.hungerT = Math.max(0, this.hungerT - dt); this.hud?.setAilments(this.poisonT > 0, this.hungerT > 0); }
     if (this.nauseaT > 0) { this.nauseaT = Math.max(0, this.nauseaT - dt); const amp = Math.min(1, this.nauseaT / 2), tt = now * 0.0016; cam.rotation.z += Math.sin(tt) * 0.13 * amp; cam.rotation.x += Math.sin(tt * 0.7 + 1) * 0.05 * amp; }
     const eye = new THREE.Vector3(this.player.x, this.player.eyeY + bobY, this.player.z);
     if (this.renderer.thirdPerson) {
@@ -1542,14 +1681,21 @@ export class Game {
       }
       cam.position.copy(eye).addScaledVector(dir, -dist);
       this.renderer.entities.setEquipment('me', equipmentOf(me.inv));
-      this.renderer.entities.upsert('me', 'player', 0, this.player.x, this.player.y, this.player.z, this.player.yaw, this.player.pitch, this.player.flags() | (this.renderer.handSwing > 0.9 ? 1024 : 0) | (this.riding ? MF.RIDE : 0), 0, performance.now(), { name: me.name, appearance: me.appearance, skin: this.renderer.selfSkin, cos: this.players.get(me.id)?.cos });
+      this.renderer.entities.upsert('me', 'player', 0, this.player.x, this.player.y, this.player.z, this.player.yaw, this.player.pitch, this.player.flags() | (this.renderer.handSwing > 0.9 ? 1024 : 0) | (this.riding ? MF.RIDE : 0) | (this.sleeping ? MF.SLEEP : 0), 0, performance.now(), { name: me.name, appearance: me.appearance, skin: this.renderer.selfSkin, cos: this.players.get(me.id)?.cos });
       if (this.interaction?.charging) { const sv = this.renderer.entities.views.get('me'); if (sv) sv.flags |= MF.CHARGE; }
     } else {
       cam.position.copy(eye);
       if (this.state === 'playing') this.renderer.entities.firstPersonTrail(this.player.x, this.player.y, this.player.z, this.player.speedBps, this.player.flags(), this.players.get(me.id)?.cos, dt);
     }
     const draw = Math.min(1, this.interaction.drawing);
-    const zoom = this.zoomHeld && this.state === 'playing' ? this.zoomLevel : 1;
+    const scoping = this.state === 'playing' && this.input.using && heldStack(this.session.me.inv)?.id === I.SPYGLASS;
+    if (scoping !== this.scoping) { this.scoping = scoping; this.hud?.setScope(scoping, this.atlas); if (scoping) audio.play('spyglass.use'); }
+    if (this.state === 'playing' && heldStack(this.session.me.inv)?.id === I.RECOVERY_COMPASS && now - this.compassT > 400) { this.compassT = now; this.hud?.message(this.compassText(), 0.6); }
+    if (now - this.beatT > 1100) {
+      this.beatT = now;
+      for (const v of this.renderer.entities.views.values()) if (v.kind === 'mob' && v.type === 79 && Math.hypot(v.x - this.player.x, v.y - this.player.y, v.z - this.player.z) < 16) { audio.play('mob.echomaw.heartbeat', v.x, v.y + 1.6, v.z); break; }
+    }
+    const zoom = scoping ? 10 : this.zoomHeld && this.state === 'playing' ? this.zoomLevel : 1;
     const fovTarget = (this.nauseaT > 0 ? Math.sin(now * 0.0023) * 7 * Math.min(1, this.nauseaT / 2) : 0) + ((st.fov + this.player.fovBoost * 9 * (this.player.flying ? 1.4 : 1) + this.player.speedFov * 26 * (st.speedFov ?? 0.6)) * (1 - 0.15 * draw * draw)) / zoom;
     if (Math.abs(cam.fov - fovTarget) > 0.05) this.renderer.setFov(cam.fov + (fovTarget - cam.fov) * Math.min(1, dt * (zoom > 1 || cam.fov < st.fov * 0.8 ? 14 : 10)));
     this.input.lookScale = zoom > 1 ? 1 / Math.sqrt(zoom) : 1;
@@ -1562,21 +1708,28 @@ export class Game {
     const underwater = isWaterLike(camBlock);
     this.updateScreenFx(camBlock, now);
     const inLava = blockId(camBlock) === 13;
-    this.renderer.entities.interpDelay = local ? 60 : 110;
-    this.renderer.updateCages(dt, this.player.x, this.player.y, this.player.z);
+    this.renderer.entities.interpDelay = local ? 60 : 110 + Math.min(300, Math.ceil(this.session.netJitter ?? 0));
+    this.renderer.updateCages(dt, this.player.x, this.player.y, this.player.z); this.renderer.spinBeams(dt);
     {
       let dragon: { x: number; y: number; z: number; extra: number } | null = null;
+      let wither: { extra: number } | null = null;
       const crystals: { x: number; y: number; z: number }[] = [];
       for (const v of this.renderer.entities.views.values()) {
         if (v.kind !== 'mob') continue;
         if (v.type === 19 && Math.hypot(v.x - this.player.x, v.z - this.player.z) < 220) dragon = v;
+        else if (v.type === 84 && Math.hypot(v.x - this.player.x, v.z - this.player.z) < 80) wither = v;
         else if (v.type === 20) crystals.push(v);
       }
-      this.hud?.setBoss(dragon ? 'Ender Dragon' : null, dragon ? dragon.extra / 200 : 0);
+      this.hud?.setBoss(dragon ? 'Ender Dragon' : wither ? 'Wither' : null, dragon ? dragon.extra / 200 : wither ? (wither.extra & 511) / 300 : 0);
+      if (this.raidSeen && performance.now() - this.raidSeen > 12000) { this.raidSeen = 0; this.hud?.setRaid(null); }
       const beams: [number, number, number, number, number, number][] = [];
       if (dragon) { let best = null as { x: number; y: number; z: number } | null, bd = 32; for (const c of crystals) { const d = Math.hypot(c.x - dragon.x, c.y + 1.3 - dragon.y - 2, c.z - dragon.z); if (d < bd) { bd = d; best = c; } } if (best) beams.push([best.x, best.y + 1.3, best.z, dragon.x, dragon.y + 2.2, dragon.z]); }
       this.renderer.setBeams(beams);
     }
+    this.renderer.entities.cam = this.renderer.camera;
+    this.renderer.entities.firstPerson = !this.renderer.thirdPerson;
+    if (this.session?.me) this.renderer.entities.myHash = ownerHash(this.session.me.id);
+    { const vw = this.renderer.entities.viewer; vw.x = this.player.x; vw.y = this.player.y + 1.62; vw.z = this.player.z; vw.on = !this.session.me.dead; }
     this.renderer.entities.update(dt, performance.now());
     this.breach?.frame();
     if (!this.contrails) this.contrails = new Contrails(this.renderer.scene);
@@ -1589,9 +1742,10 @@ export class Game {
     if (this.shake > 0) { this.shake = Math.max(0, this.shake - dt * 1.2); this.renderer.camera.position.x += (Math.random() - 0.5) * this.shake * 0.3; this.renderer.camera.position.y += (Math.random() - 0.5) * this.shake * 0.3; }
     this.renderer.chests.update(dt, cam.position.x, cam.position.y, cam.position.z, Math.min(64, st.renderDistance * 16));
     this.renderer.signs.update(dt, cam.position.x, cam.position.y, cam.position.z, Math.min(96, st.renderDistance * 16));
+    this.renderer.decor.update(dt, cam.position.x, cam.position.y, cam.position.z, Math.min(96, st.renderDistance * 16));
     this.renderer.particles.update(dt, this.chunks);
     if (!loading) this.renderer.particles.bubbles(dt, this.player.x, this.player.eyeY, this.player.z, this.chunks);
-    if (!loading) this.renderer.particles.ambient(dt, this.player.x, this.player.eyeY, this.player.z, { night: this.renderer.skyState.night, cave: this.caveFx, rain: this.rain, underwater: blockId(this.chunks.getBlock(Math.floor(this.player.x), Math.floor(this.player.eyeY), Math.floor(this.player.z))) === 12, fx: dimOf(this.player.x) === 'nether' ? (this.nfBiome ? `n:${this.nfBiome}` : null) : dimOf(this.player.x) !== 'overworld' ? null : this.renderer.atmo.fx, fxAmt: this.renderer.atmo.fxAmt, day: this.renderer.skyState.day, dust: [this.renderer.atmo.dustColor.r, this.renderer.atmo.dustColor.g, this.renderer.atmo.dustColor.b] }, this.chunks);
+    if (!loading) this.renderer.particles.ambient(dt, this.player.x, this.player.eyeY, this.player.z, { tick: this.session.gameTick?.() ?? 0, night: this.renderer.skyState.night, cave: this.caveFx, rain: this.rain, underwater: blockId(this.chunks.getBlock(Math.floor(this.player.x), Math.floor(this.player.eyeY), Math.floor(this.player.z))) === 12, fx: dimOf(this.player.x) === 'nether' ? (this.nfBiome ? `n:${this.nfBiome}` : null) : dimOf(this.player.x) !== 'overworld' ? null : this.renderer.atmo.fx, fxAmt: this.renderer.atmo.fxAmt, day: this.renderer.skyState.day, dust: [this.renderer.atmo.dustColor.r, this.renderer.atmo.dustColor.g, this.renderer.atmo.dustColor.b] }, this.chunks);
     const biomeAt = (x: number, z: number) => this.gen!.biomeAt(x, z, this.chunks.levelAt(x, z));
     this.renderer.weather.intensity = dimOf(this.player.x) !== 'overworld' ? 0 : this.rain;
     this.renderer.weather.splash = (x, y, z) => this.renderer.particles.puff(x, y, z, 0.6, 0.7, 0.9, 2, 1.2, 6, 0.04, 0.3);
@@ -1627,6 +1781,11 @@ export class Game {
     this.updateDim();
     this.updateBlueprint();
     if (this.darkT > 0) this.darkT = Math.max(0, this.darkT - dt);
+    {
+      const want = this.sleeping ? Math.min(0.88, this.sleeping.t / 2.5) : 0;
+      if (want > 0 && !this.sleepVeil) { const d = document.createElement('div'); d.style.cssText = 'position:fixed;inset:0;background:#000;pointer-events:none;z-index:5;opacity:0;transition:opacity .2s'; document.body.appendChild(d); this.sleepVeil = d; }
+      if (this.sleepVeil) { this.sleepVeil.style.opacity = String(want); if (want === 0) { this.sleepVeil.remove(); this.sleepVeil = null; } }
+    }
     const env: FrameEnv = { dark: this.darkT > 0 ? Math.min(1, this.darkT / 1.5) * (0.65 + 0.35 * Math.sin(performance.now() / 1000 * Math.PI * 2 / 3)) : 0, nether, end: inEnd, netherFog: this.nfCol, time: inEnd ? 6000 : this.time, rain: nether ? 0 : this.rain, thunder: nether ? 0 : this.thunder, underwater, inLava, renderDistance: st.renderDistance, fog: st.fog !== false, flash: this.flash, cave: this.caveFx, lensRain: wetSky };
     const dl = this.updateDynLights();
     const pl = Math.max(this.chunks.lightProbe(this.player.x, this.player.eyeY, this.player.z, this.renderer.skyState.day), dl);
@@ -1637,12 +1796,14 @@ export class Game {
     this.hud.tick(dt);
     this.updateLook(dt);
     this.chatUI.tick();
+    if (this.renderer.struggling && !this.slowTold) { this.slowTold = true; const st2 = getSettings(); if (st2.preset !== 'low' || st2.renderDistance > 4) toast('This device is struggling to keep up. Options, Graphics, Low (or a smaller render distance) will make the game smoother.', 'info', 9000); }
     if (!this.panoDone && this.state === 'playing' && performance.now() - this.loadStart > 20000) { this.panoDone = true; if (!localStorage.getItem('strata.panorama')) this.capturePanorama(); }
     if (this.player.inBubbles && Math.random() < dt * 4) audio.play('bubble.' + (this.player.inBubbles > 0 ? 'up' : 'down'));
     this.player.usingItem = this.interaction.eating > 0 || this.interaction.drawing > 0 || this.interaction.blocking;
     this.player.blocking = this.interaction.blocking;
     this.renderer.blocking = this.interaction.blocking;
     this.player.depthStrider = this.session.me.inv.armor[3]?.en?.depth_strider ?? 0;
+    this.player.leatherFeet = this.session.me.inv.armor[3]?.id === 333;
     { const el = this.session.me.inv.armor[1]; this.player.elytra = !!el && el.id === I.ELYTRA && (el.dmg ?? 0) < maxDurability(I.ELYTRA) - 1; this.player.soulSpeed = this.session.me.inv.armor[3]?.en?.soul_speed ?? 0; }
     { const held = heldStack(this.session.me.inv); this.hud.setAttackCharge(attackCharge(performance.now() - Math.max(this.interaction.lastSwing, this.interaction.strengthT), attackStats(held).speed)); }
     if (this.interaction.drawing > 0 || this.bowShown) { this.bowShown = this.interaction.drawing > 0; this.setHeld(); }

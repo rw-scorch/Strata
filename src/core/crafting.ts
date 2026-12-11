@@ -1,20 +1,21 @@
 import { TRIM_PATTERNS, TEMPLATE_BASE, TEMPLATE_COPY } from './trims';
-import { XB, XV, SB, B, BLOCKS, COLORS, DyeColor, woolId, terracottaId, powderId, stainedGlassId, SHAPE_MATS, slabItem, stairsItem, TRAPDOOR_WOODS, CB, NB, WOODS, WALL_MATS, FENCE_BASE, GATE_BASE, WALL_BASE, GLASS_PANE, STAINED_PANE_BASE, WOOD_KINDS, STRIPPED_LOG_BASE, WOOD_BASE, STRIPPED_WOOD_BASE, DEEPSLATE_ORE_BASE, STARSHARD_BLOCK, shulkerId, PB, SU, wallId, carpetId } from './blocks';
-import { I, toolId, armorId, dyeId, SPEAR_MATS, getItem } from './items';
+import { XB, XV, SB, B, BLOCKS, COLORS, DyeColor, woolId, terracottaId, powderId, stainedGlassId, SHAPE_MATS, slabItem, stairsItem, TRAPDOOR_WOODS, DOOR_KINDS, DOOR_BASE, TRAPDOOR_WOODS2, TRAPDOOR2_BASE, OB, RF, COPPER_IDS, COPPER_FAMILIES, type CopperFamily, CB, NB, WOODS, WALL_MATS, FENCE_BASE, GATE_BASE, WALL_BASE, GLASS_PANE, STAINED_PANE_BASE, WOOD_KINDS, STRIPPED_LOG_BASE, WOOD_BASE, STRIPPED_WOOD_BASE, DEEPSLATE_ORE_BASE, STARSHARD_BLOCK, shulkerId, PB, SU, wallId, carpetId, FB, bedId, DB, RB, candleId, EB, VB, IB, WOOL_SHAPE0, STRAW_BED, FLOWER_POT, SHELF_WOODS, SHELF_BASE, STRIPPED_CRIMSON_STEM, STRIPPED_WARPED_STEM } from './blocks';
+import { I, toolId, armorId, toolItemId, armorItemId, dyeId, SPEAR_MATS, getItem, bannerItem } from './items';
 import type { ItemStack } from './inventory';
 
 export type Ingredient = number | string | number[];
 
 export const TAGS: Record<string, number[]> = {
+  pot_faces: [I.BRICK, ...Array.from({ length: 13 }, (_, i) => 972 + i)],
   shulker_boxes: [CB.SHULKER_BOX, ...COLORS.map((c) => shulkerId(c))],
-  planks: [B.OAK_PLANKS, B.BIRCH_PLANKS, B.SPRUCE_PLANKS, B.JUNGLE_PLANKS, SB.ACACIA_PLANKS, SB.DARK_OAK_PLANKS, SB.CHERRY_PLANKS, SB.MANGROVE_PLANKS, XB + XV.CRIMSON_PLANKS, XB + XV.WARPED_PLANKS, PB.POPLAR_PLANKS],
-  logs: [B.OAK_LOG, B.BIRCH_LOG, B.SPRUCE_LOG, B.JUNGLE_LOG, SB.ACACIA_LOG, SB.DARK_OAK_LOG, SB.CHERRY_LOG, SB.MANGROVE_LOG, ...Array.from({ length: 24 }, (_, i) => STRIPPED_LOG_BASE + i), PB.POPLAR_LOG, PB.POPLAR_WOOD, PB.STRIPPED_POPLAR_LOG, PB.STRIPPED_POPLAR_WOOD],
+  planks: [B.OAK_PLANKS, B.BIRCH_PLANKS, B.SPRUCE_PLANKS, B.JUNGLE_PLANKS, SB.ACACIA_PLANKS, SB.DARK_OAK_PLANKS, SB.CHERRY_PLANKS, SB.MANGROVE_PLANKS, XB + XV.CRIMSON_PLANKS, XB + XV.WARPED_PLANKS, PB.POPLAR_PLANKS, 1351, VB.PALE_OAK_PLANKS],
+  logs: [B.OAK_LOG, B.BIRCH_LOG, B.SPRUCE_LOG, B.JUNGLE_LOG, SB.ACACIA_LOG, SB.DARK_OAK_LOG, SB.CHERRY_LOG, SB.MANGROVE_LOG, ...Array.from({ length: 24 }, (_, i) => STRIPPED_LOG_BASE + i), PB.POPLAR_LOG, PB.POPLAR_WOOD, PB.STRIPPED_POPLAR_LOG, PB.STRIPPED_POPLAR_WOOD, VB.PALE_OAK_LOG, VB.PALE_OAK_WOOD, VB.STRIPPED_PALE_OAK_LOG, VB.STRIPPED_PALE_OAK_WOOD],
   coals: [I.COAL, I.CHARCOAL],
   stones: [B.COBBLESTONE, B.MOSSY_COBBLESTONE],
   wool: COLORS.map(woolId),
   sand_like: [B.SAND, SB.RED_SAND],
   souls: [XB + XV.SOUL_SAND, XB + XV.SOUL_SOIL],
-  any_logs: [B.OAK_LOG, B.BIRCH_LOG, B.SPRUCE_LOG, B.JUNGLE_LOG, SB.ACACIA_LOG, SB.DARK_OAK_LOG, SB.CHERRY_LOG, SB.MANGROVE_LOG, XB + XV.CRIMSON_STEM, XB + XV.WARPED_STEM, PB.POPLAR_LOG],
+  any_logs: [B.OAK_LOG, B.BIRCH_LOG, B.SPRUCE_LOG, B.JUNGLE_LOG, SB.ACACIA_LOG, SB.DARK_OAK_LOG, SB.CHERRY_LOG, SB.MANGROVE_LOG, XB + XV.CRIMSON_STEM, XB + XV.WARPED_STEM, PB.POPLAR_LOG, VB.PALE_OAK_LOG],
 };
 
 export interface Recipe {
@@ -67,7 +68,8 @@ shaped('torch', 'basics', B.TORCH, 4, ['C', 'S'], { C: 'coals', S: I.STICK });
 shaped('furnace', 'basics', B.FURNACE, 1, ['CCC', 'C C', 'CCC'], { C: 'stones' });
 shaped('chest', 'basics', B.CHEST, 1, ['PPP', 'P P', 'PPP'], { P: 'planks' });
 shaped('ladder', 'basics', B.LADDER, 3, ['S S', 'SSS', 'S S'], { S: I.STICK });
-shaped('door', 'basics', I.DOOR, 3, ['PP', 'PP', 'PP'], { P: 'planks' });
+shaped('door', 'basics', I.DOOR, 3, ['PP', 'PP', 'PP'], { P: B.OAK_PLANKS });
+([B.SPRUCE_PLANKS, B.BIRCH_PLANKS, B.JUNGLE_PLANKS, SB.ACACIA_PLANKS, SB.DARK_OAK_PLANKS, SB.CHERRY_PLANKS, SB.MANGROVE_PLANKS, XB + XV.CRIMSON_PLANKS, XB + XV.WARPED_PLANKS, VB.PALE_OAK_PLANKS, 1351, PB.POPLAR_PLANKS, I.IRON_INGOT] as number[]).forEach((pl, i) => shaped(`${DOOR_KINDS[i]}_door`, 'basics', DOOR_BASE + i, 3, ['PP', 'PP', 'PP'], { P: pl }));
 [B.OAK_PLANKS, B.SPRUCE_PLANKS, B.BIRCH_PLANKS, B.JUNGLE_PLANKS, SB.ACACIA_PLANKS, SB.DARK_OAK_PLANKS, SB.CHERRY_PLANKS, SB.MANGROVE_PLANKS].forEach((pl, i) => shaped(`${TRAPDOOR_WOODS[i]}_trapdoor`, 'basics', SB.OAK_TRAPDOOR + i, 2, ['PPP', 'PPP'], { P: pl }));
 shaped('iron_trapdoor', 'basics', SB.IRON_TRAPDOOR, 1, ['II', 'II'], { I: I.IRON_INGOT });
 shaped('moss_carpet', 'decor', CB.MOSS_CARPET, 3, ['MM'], { M: CB.MOSS_BLOCK });
@@ -89,6 +91,13 @@ shapeless('mossy_cobblestone', 'building', B.MOSSY_COBBLESTONE, 1, [B.COBBLESTON
 shapeless('mossy_stone_bricks', 'building', B.MOSSY_STONE_BRICKS, 1, [B.STONE_BRICKS, B.TALL_GRASS]);
 shapeless('red_dye', 'decor', I.RED_DYE, 1, [B.POPPY]);
 shapeless('yellow_dye', 'decor', I.YELLOW_DYE, 1, [B.DANDELION]);
+shapeless('yellow_dye_from_wildflowers', 'decor', I.YELLOW_DYE, 1, [OB.WILDFLOWERS]);
+shapeless('pink_dye_from_pink_petals', 'decor', dyeId('pink'), 1, [OB.PINK_PETALS]);
+shapeless('pink_dye_from_cactus_flower', 'decor', dyeId('pink'), 1, [OB.CACTUS_FLOWER]);
+shapeless('black_dye_from_wither_rose', 'decor', dyeId('black'), 1, [OB.WITHER_ROSE]);
+shapeless('melon_seeds', 'basics', I.MELON_SEEDS, 1, [I.MELON_SLICE]);
+shapeless('muddy_mangrove_roots', 'building', RF.MUDDY_MANGROVE_ROOTS, 1, [B.MUD, RF.MANGROVE_ROOTS]);
+shapeless('pumpkin_seeds', 'basics', I.PUMPKIN_SEEDS, 4, [B.PUMPKIN]);
 for (const c of COLORS) {
   const dye = dyeId(c);
   if (c !== 'red') shapeless(`${c}_wool`, 'decor', woolId(c), 1, [COLORS.filter((x) => x !== c).map(woolId), dye]);
@@ -115,7 +124,23 @@ shapeless('purple_dye', 'decor', dyeId('purple'), 2, [I.RED_DYE, dyeId('blue')])
 shaped('copper_block', 'building', B.COPPER_BLOCK, 1, ['CCC', 'CCC', 'CCC'], { C: I.COPPER_INGOT });
 shapeless('copper_from_block', 'basics', I.COPPER_INGOT, 9, [B.COPPER_BLOCK]);
 shaped('cut_copper', 'building', B.CUT_COPPER, 4, ['CC', 'CC'], { C: B.COPPER_BLOCK });
-shaped('copper_lamp', 'decor', B.COPPER_LAMP, 1, [' C ', 'CTC', ' C '], { C: B.COPPER_BLOCK, T: B.TORCH });
+shapeless('copper_from_waxed_block', 'basics', I.COPPER_INGOT, 9, [COPPER_IDS.block[1][0]]);
+for (let w = 0; w < 2; w++) for (let st = 0; st < 4; st++) {
+  const ids = (f: CopperFamily) => COPPER_IDS[f][w][st], tag = `${w ? 'waxed_' : ''}${st}`;
+  if (w || st) shaped(`cut_copper_${tag}`, 'building', ids('cut'), 4, ['CC', 'CC'], { C: ids('block') });
+  shaped(`copper_grate_${tag}`, 'building', ids('grate'), 4, [' C ', 'C C', ' C '], { C: ids('block') });
+  shaped(`chiseled_copper_${tag}`, 'building', ids('chiseled'), 1, ['S', 'S'], { S: slabItem(SHAPE_MATS.findIndex((m) => m.id === ids('cut'))) });
+}
+for (let st = 0; st < 4; st++) for (const f of COPPER_FAMILIES) shapeless(`wax_${f}_${st}`, 'building', COPPER_IDS[f][1][st], 1, [COPPER_IDS[f][0][st], I.HONEYCOMB]);
+for (let st = 0; st < 4; st++) {
+  const a = SHAPE_MATS.findIndex((m) => m.id === COPPER_IDS.cut[0][st]), b = SHAPE_MATS.findIndex((m) => m.id === COPPER_IDS.cut[1][st]);
+  shapeless(`wax_cut_slab_${st}`, 'building', slabItem(b), 1, [slabItem(a), I.HONEYCOMB]);
+  shapeless(`wax_cut_stairs_${st}`, 'building', stairsItem(b), 1, [stairsItem(a), I.HONEYCOMB]);
+}
+shaped('copper_door', 'basics', COPPER_IDS.door[0][0], 3, ['CC', 'CC', 'CC'], { C: I.COPPER_INGOT });
+shaped('copper_trapdoor', 'basics', COPPER_IDS.trapdoor[0][0], 1, ['CC', 'CC'], { C: I.COPPER_INGOT });
+([XB + XV.CRIMSON_PLANKS, XB + XV.WARPED_PLANKS, VB.PALE_OAK_PLANKS, 1351, PB.POPLAR_PLANKS] as number[]).forEach((pl, i) => shaped(`${TRAPDOOR_WOODS2[i]}_trapdoor`, 'basics', TRAPDOOR2_BASE + i, 2, ['PPP', 'PPP'], { P: pl }));
+for (let w = 0; w < 2; w++) for (let st = 0; st < 4; st++) shaped(`copper_bulb_${w}_${st}`, 'decor', COPPER_IDS.bulb[w][st], 4, [' C ', 'CBC', ' R '], { C: COPPER_IDS.block[w][st], B: I.BLAZE_ROD, R: I.REDSTONE });
 shaped('chiseled_tuff', 'building', B.CHISELED_TUFF, 1, ['P', 'P'], { P: B.POLISHED_TUFF });
 shaped('shears', 'tools', I.SHEARS, 1, [' I', 'I '], { I: I.IRON_INGOT });
 shaped('redstone_torch', 'decor', B.REDSTONE_TORCH, 1, ['R', 'S'], { R: I.REDSTONE, S: I.STICK });
@@ -139,6 +164,7 @@ WOODS.forEach(([k, , plank], i) => {
 });
 WALL_MATS.forEach(([k, , src], i) => shaped(`${k}_wall`, 'building', wallId(i), 6, ['XXX', 'XXX'], { X: src }));
 shaped('glass_pane', 'decor', GLASS_PANE, 16, ['GGG', 'GGG'], { G: B.GLASS });
+COLORS.forEach((c, i) => shaped(`${c}_cushion`, 'decor', I.CUSHION_BASE + i, 1, ['SSS'], { S: slabItem(WOOL_SHAPE0 + i) }));
 COLORS.forEach((c, i) => {
   shaped(`${c}_stained_glass_pane`, 'decor', STAINED_PANE_BASE + i, 16, ['GGG', 'GGG'], { G: stainedGlassId(c) });
   shaped(`${c}_stained_glass_pane_dye`, 'decor', STAINED_PANE_BASE + i, 8, ['PPP', 'PDP', 'PPP'], { P: GLASS_PANE, D: dyeId(c) });
@@ -154,6 +180,23 @@ shaped('prismarine', 'building', NB.PRISMARINE, 1, ['XX', 'XX'], { X: I.PRISMARI
 shaped('prismarine_bricks', 'building', NB.PRISMARINE_BRICKS, 1, ['XXX', 'XXX', 'XXX'], { X: I.PRISMARINE_SHARD });
 shaped('dark_prismarine', 'building', NB.DARK_PRISMARINE, 1, ['XXX', 'XDX', 'XXX'], { X: I.PRISMARINE_SHARD, D: dyeId('black') });
 shaped('sea_lantern', 'decor', NB.SEA_LANTERN, 1, ['SCS', 'CCC', 'SCS'], { S: I.PRISMARINE_SHARD, C: I.PRISMARINE_CRYSTALS });
+shaped('conduit', 'decor', 1338, 1, ['SSS', 'SHS', 'SSS'], { S: I.NAUTILUS_SHELL, H: I.HEART_OF_THE_SEA });
+shaped('turtle_helmet', 'combat', I.TURTLE_HELMET, 1, ['XXX', 'X X'], { X: I.TURTLE_SCUTE });
+shaped('beehive', 'decor', 1345, 1, ['PPP', 'HHH', 'PPP'], { P: 'planks', H: I.HONEYCOMB });
+shaped('honeycomb_block', 'building', 1346, 1, ['HH', 'HH'], { H: I.HONEYCOMB });
+shaped('honey_block_from_bottles', 'decor', B.HONEY_BLOCK, 1, ['HH', 'HH'], { H: I.HONEY_BOTTLE });
+shapeless('sugar_from_honey', 'food', I.SUGAR, 3, [I.HONEY_BOTTLE]);
+shaped('bamboo_block', 'basics', 1349, 1, ['BBB', 'BBB', 'BBB'], { B: 1347 });
+shapeless('bamboo_planks', 'basics', 1351, 2, [1349]);
+shapeless('bamboo_planks_stripped', 'basics', 1351, 2, [1350]);
+shaped('stick_from_bamboo', 'basics', I.STICK, 1, ['B', 'B'], { B: 1347 });
+shaped('scaffolding', 'building', 1355, 6, ['BSB', 'B B', 'B B'], { B: 1347, S: I.STRING });
+shaped('bamboo_mosaic', 'building', 1352, 1, ['S', 'S'], { S: slabItem(SHAPE_MATS.findIndex((m) => m.id === 1351)) });
+shaped('bamboo_fence', 'decor', 1353, 3, ['PSP', 'PSP'], { P: 1351, S: I.STICK });
+shaped('bamboo_fence_gate', 'decor', 1354, 1, ['SPS', 'SPS'], { P: 1351, S: I.STICK });
+shapeless('orange_dye_from_torchflower', 'basics', dyeId('orange'), 1, [1357]);
+shapeless('cyan_dye_from_pitcher', 'basics', dyeId('cyan'), 2, [1360]);
+shaped('wolf_armor', 'combat', I.WOLF_ARMOR, 1, ['S  ', 'SSS', 'S S'], { S: I.ARMADILLO_SCUTE });
 shaped('red_nether_bricks', 'building', NB.RED_NETHER_BRICKS, 2, ['NW', 'WN'], { N: XB + XV.NETHER_BRICKS, W: I.NETHER_WART });
 shaped('chiseled_nether_bricks', 'building', NB.CHISELED_NETHER_BRICKS, 1, ['X', 'X'], { X: slabOf(XB + XV.NETHER_BRICKS) });
 shaped('quartz_bricks', 'building', NB.QUARTZ_BRICKS, 4, ['XX', 'XX'], { X: XB + XV.QUARTZ_BLOCK });
@@ -179,6 +222,8 @@ shaped('anvil', 'decor', B.ANVIL, 1, ['BBB', ' I ', 'III'], { B: B.IRON_BLOCK, I
 shaped('lapis_block', 'decor', B.LAPIS_BLOCK, 1, ['LLL', 'LLL', 'LLL'], { L: I.LAPIS });
 shapeless('lapis_from_block', 'decor', I.LAPIS, 9, [B.LAPIS_BLOCK]);
 shapeless('crimson_planks', 'building', XB + XV.CRIMSON_PLANKS, 4, [XB + XV.CRIMSON_STEM]);
+shapeless('crimson_planks_from_stripped', 'building', XB + XV.CRIMSON_PLANKS, 4, [STRIPPED_CRIMSON_STEM]);
+shapeless('warped_planks_from_stripped', 'building', XB + XV.WARPED_PLANKS, 4, [STRIPPED_WARPED_STEM]);
 shapeless('warped_planks', 'building', XB + XV.WARPED_PLANKS, 4, [XB + XV.WARPED_STEM]);
 shaped('bone_block', 'building', XB + XV.BONE_BLOCK, 1, ['BBB', 'BBB', 'BBB'], { B: I.BONE_MEAL });
 shapeless('bone_meal_from_block', 'basics', I.BONE_MEAL, 9, [XB + XV.BONE_BLOCK]);
@@ -191,6 +236,7 @@ shaped('iron_bars', 'decor', B.IRON_BARS, 16, ['III', 'III'], { I: I.IRON_INGOT 
 shaped('quartz_block', 'building', XB + XV.QUARTZ_BLOCK, 1, ['QQ', 'QQ'], { Q: I.QUARTZ });
 shaped('nether_bricks', 'building', XB + XV.NETHER_BRICKS, 1, ['NN', 'NN'], { N: XB + XV.NETHERRACK });
 shapeless('blaze_powder', 'basics', I.BLAZE_POWDER, 2, [I.BLAZE_ROD]);
+shapeless('fermented_spider_eye', 'basics', I.FERMENTED_SPIDER_EYE, 1, [I.SPIDER_EYE, B.BROWN_MUSHROOM, I.SUGAR]);
 shapeless('wind_charge', 'combat', I.WIND_CHARGE, 4, [I.BREEZE_ROD]);
 shaped('nether_brick_fence', 'building', B.NETHER_BRICK_FENCE, 6, ['NRN', 'NRN'], { N: XB + XV.NETHER_BRICKS, R: XB + XV.NETHERRACK });
 shapeless('cinderite_ingot', 'basics', I.CINDERITE_INGOT, 1, [I.CINDERITE_SCRAP, I.CINDERITE_SCRAP, I.CINDERITE_SCRAP, I.CINDERITE_SCRAP, I.GOLD_INGOT, I.GOLD_INGOT, I.GOLD_INGOT, I.GOLD_INGOT]);
@@ -201,10 +247,22 @@ shaped('cinderite_upgrade_copy', 'basics', I.UPGRADE_TEMPLATE, 2, ['DTD', 'DND',
 TRIM_PATTERNS.forEach((p, i) => shaped(`${p}_armor_trim_copy`, 'basics', TEMPLATE_BASE + i, 2, ['DTD', 'DMD', 'DDD'], { D: I.AETHERITE, T: TEMPLATE_BASE + i, M: TEMPLATE_COPY[i] }));
 shaped('chiseled_polished_blackstone', 'building', XB + XV.CHISELED_POLISHED_BLACKSTONE, 1, ['S', 'S'], { S: slabItem(19) });
 shaped('saddle', 'tools', I.SADDLE, 1, [' L ', 'LIL'], { L: I.LEATHER, I: I.IRON_INGOT });
-shaped('warped_fungus_on_a_stick', 'tools', I.FUNGUS_STICK, 1, ['  S', ' SX', 'S F'], { S: 4, X: I.STRING, F: B.WARPED_FUNGUS });
+shaped('fishing_rod', 'tools', I.FISHING_ROD, 1, ['  S', ' SX', 'S X'], { S: I.STICK, X: I.STRING });
+shapeless('warped_fungus_on_a_stick', 'tools', I.FUNGUS_STICK, 1, [I.FISHING_ROD, B.WARPED_FUNGUS]);
+shaped('lead', 'tools', I.LEAD, 2, ['XX ', 'XO ', '  X'], { X: I.STRING, O: I.SLIME_BALL });
 shaped('purpur_pillar', 'building', CB.PURPUR_PILLAR, 1, ['S', 'S'], { S: slabItem(SHAPE_MATS.findIndex((m) => m.id === CB.PURPUR_BLOCK)) });
 const OAK_SLAB = slabItem(SHAPE_MATS.findIndex((m) => m.id === B.OAK_PLANKS));
 const STONE_SLAB = slabItem(SHAPE_MATS.findIndex((m) => m.id === B.SMOOTH_STONE));
+shaped('bundle', 'tools', I.BUNDLE, 1, ['S', 'L'], { S: I.STRING, L: I.LEATHER });
+COLORS.forEach((c, i) => shapeless(`${c}_bundle`, 'tools', I.BUNDLE + 1 + i, 1, [Array.from({ length: 17 }, (_, k) => I.BUNDLE + k).filter((id) => id !== I.BUNDLE + 1 + i), dyeId(c)]));
+shaped('painting', 'decor', I.PAINTING, 1, ['SSS', 'SWS', 'SSS'], { S: I.STICK, W: COLORS.map(woolId) });
+shaped('armor_stand', 'decor', I.ARMOR_STAND, 1, ['SSS', ' S ', 'SLS'], { S: I.STICK, L: STONE_SLAB });
+shaped('flower_pot', 'decor', FLOWER_POT, 1, ['B B', ' B '], { B: I.BRICK });
+shaped('map', 'basics', I.EMPTY_MAP, 1, ['PPP', 'PCP', 'PPP'], { P: I.PAPER, C: I.COMPASS });
+SHELF_WOODS.forEach((w, i) => {
+  const log = w === 'bamboo' ? 1350 : w === 'crimson' ? STRIPPED_CRIMSON_STEM : w === 'warped' ? STRIPPED_WARPED_STEM : BLOCKS.find((b) => b?.key === `stripped_${w}_log`)!.id;
+  shaped(`${w}_shelf`, 'decor', SHELF_BASE + i, 6, ['LLL', '   ', 'LLL'], { L: log });
+});
 shaped('composter', 'decor', B.COMPOSTER, 1, ['S S', 'S S', 'SSS'], { S: OAK_SLAB });
 shaped('lectern', 'decor', B.LECTERN, 1, ['SSS', ' B ', ' S '], { S: OAK_SLAB, B: B.BOOKSHELF });
 shaped('blast_furnace', 'decor', B.BLAST_FURNACE, 1, ['III', 'IFI', 'SSS'], { I: I.IRON_INGOT, F: B.FURNACE, S: B.SMOOTH_STONE });
@@ -216,6 +274,43 @@ shaped('barrel', 'decor', B.BARREL, 1, ['PSP', 'P P', 'PSP'], { P: 'planks', S: 
 shaped('cartography_table', 'decor', B.CARTOGRAPHY_TABLE, 1, ['AA', 'PP', 'PP'], { A: I.PAPER, P: 'planks' });
 shaped('cauldron', 'decor', B.CAULDRON, 1, ['I I', 'I I', 'III'], { I: I.IRON_INGOT });
 shaped('loom', 'decor', B.LOOM, 1, ['SS', 'PP'], { S: I.STRING, P: 'planks' });
+for (const c of COLORS) shaped(`${c}_banner`, 'decor', bannerItem(c), 1, ['WWW', 'WWW', ' S '], { W: woolId(c), S: I.STICK });
+shaped('candle', 'decor', RB.CANDLE, 1, ['S', 'H'], { S: I.STRING, H: I.HONEYCOMB });
+for (const c of COLORS) shapeless(`${c}_candle`, 'decor', candleId(c), 1, [RB.CANDLE, dyeId(c)]);
+shaped('brush', 'tools', I.BRUSH, 1, ['F', 'C', 'S'], { F: I.FEATHER, C: I.COPPER_INGOT, S: I.STICK });
+shaped('decorated_pot', 'decor', RB.DECORATED_POT, 1, [' X ', 'X X', ' X '], { X: 'pot_faces' });
+shapeless('flower_banner_pattern', 'decor', 985, 1, [I.PAPER, B.OXEYE_DAISY]);
+shapeless('skull_banner_pattern', 'decor', 986, 1, [I.PAPER, I.WITHER_SKULL]);
+shaped('amethyst_block', 'building', EB.AMETHYST_BLOCK, 1, ['AA', 'AA'], { A: I.AMETHYST_SHARD });
+shaped('tinted_glass', 'building', EB.TINTED_GLASS, 2, [' A ', 'AGA', ' A '], { A: I.AMETHYST_SHARD, G: B.GLASS });
+shaped('spyglass', 'tools', I.SPYGLASS, 1, ['A', 'C', 'C'], { A: I.AMETHYST_SHARD, C: I.COPPER_INGOT });
+shaped('recovery_compass', 'tools', I.RECOVERY_COMPASS, 1, ['EEE', 'ECE', 'EEE'], { E: I.ECHO_SHARD, C: I.COMPASS });
+shaped('lightning_rod', 'decor', EB.LIGHTNING_ROD, 1, ['C', 'C', 'C'], { C: I.COPPER_INGOT });
+shaped('crafter', 'decor', EB.CRAFTER, 1, ['III', 'ITI', 'RDR'], { I: I.IRON_INGOT, T: B.WORKBENCH, R: I.REDSTONE, D: B.DROPPER });
+shaped('copper_chest', 'decor', EB.COPPER_CHEST, 1, ['CCC', 'CHC', 'CCC'], { C: I.COPPER_INGOT, H: B.CHEST });
+for (const src of [VB.PALE_OAK_LOG, VB.PALE_OAK_WOOD, VB.STRIPPED_PALE_OAK_LOG, VB.STRIPPED_PALE_OAK_WOOD]) shapeless(`pale_oak_planks_from_${src}`, 'basics', VB.PALE_OAK_PLANKS, 4, [src]);
+shaped('pale_oak_wood', 'basics', VB.PALE_OAK_WOOD, 3, ['LL', 'LL'], { L: VB.PALE_OAK_LOG });
+shaped('stripped_pale_oak_wood', 'basics', VB.STRIPPED_PALE_OAK_WOOD, 3, ['LL', 'LL'], { L: VB.STRIPPED_PALE_OAK_LOG });
+shaped('pale_oak_fence', 'decor', VB.PALE_OAK_FENCE, 3, ['PSP', 'PSP'], { P: VB.PALE_OAK_PLANKS, S: I.STICK });
+shaped('pale_oak_fence_gate', 'decor', VB.PALE_OAK_FENCE_GATE, 1, ['SPS', 'SPS'], { P: VB.PALE_OAK_PLANKS, S: I.STICK });
+shaped('pale_oak_boat', 'tools', I.PALE_OAK_BOAT, 1, ['P P', 'PPP'], { P: VB.PALE_OAK_PLANKS });
+shapeless('pale_oak_chest_boat', 'tools', I.PALE_OAK_CHEST_BOAT, 1, [I.PALE_OAK_BOAT, B.CHEST]);
+shaped('pale_moss_carpet', 'decor', VB.PALE_MOSS_CARPET, 3, ['MM'], { M: VB.PALE_MOSS_BLOCK });
+shapeless('orange_dye_from_eyeblossom', 'basics', dyeId('orange'), 1, [VB.OPEN_EYEBLOSSOM]);
+shapeless('gray_dye_from_eyeblossom', 'basics', dyeId('gray'), 1, [VB.CLOSED_EYEBLOSSOM]);
+shaped('resin_block', 'building', VB.RESIN_BLOCK, 1, ['RRR', 'RRR', 'RRR'], { R: VB.RESIN_CLUMP });
+shapeless('resin_clump_from_block', 'basics', VB.RESIN_CLUMP, 9, [VB.RESIN_BLOCK]);
+shaped('resin_bricks', 'building', VB.RESIN_BRICKS, 1, ['BB', 'BB'], { B: I.RESIN_BRICK });
+shaped('chiseled_resin_bricks', 'building', VB.CHISELED_RESIN_BRICKS, 1, ['S', 'S'], { S: slabItem(SHAPE_MATS.findIndex((m) => m.key === 'resin_brick')) });
+shaped('packed_ice_bricks', 'building', IB.PACKED_ICE_BRICKS, 4, ['PP', 'PP'], { P: 77 });
+shaped('chiseled_packed_ice', 'building', IB.CHISELED_PACKED_ICE, 1, ['S', 'S'], { S: slabItem(SHAPE_MATS.findIndex((m) => m.key === 'packed_ice_brick')) });
+shaped('snow_bricks', 'building', IB.SNOW_BRICKS, 4, ['SS', 'SS'], { S: B.SNOW });
+shaped('calcite_pillar', 'building', IB.CALCITE_PILLAR, 2, ['C', 'C'], { C: EB.CALCITE });
+shaped('polished_calcite', 'building', IB.POLISHED_CALCITE, 4, ['CC', 'CC'], { C: EB.CALCITE });
+shaped('polished_calcite_bricks', 'building', IB.POLISHED_CALCITE_BRICKS, 4, ['PP', 'PP'], { P: IB.POLISHED_CALCITE });
+shaped('dried_ghast', 'decor', VB.DRIED_GHAST, 1, ['TTT', 'TST', 'TTT'], { T: I.GHAST_TEAR, S: 'souls' });
+COLORS.forEach((c, i) => shaped(`${c}_harness`, 'tools', I.HARNESS_BASE + i, 1, ['LLL', 'GWG'], { L: I.LEATHER, G: B.GLASS, W: woolId(c) }));
+shaped('beacon', 'decor', VB.BEACON, 1, ['GGG', 'GNG', 'OOO'], { G: B.GLASS, N: I.NETHER_STAR, O: B.OBSIDIAN });
 shaped('grindstone', 'decor', B.GRINDSTONE, 1, ['TST', 'P P'], { T: I.STICK, S: STONE_SLAB, P: 'planks' });
 shaped('chain', 'decor', I.CHAIN, 1, ['N', 'I', 'N'], { N: I.IRON_NUGGET, I: I.IRON_INGOT });
 shaped('lantern', 'decor', B.LANTERN, 1, ['NNN', 'NTN', 'NNN'], { N: I.IRON_NUGGET, T: B.TORCH });
@@ -285,8 +380,29 @@ shaped('clay_block', 'building', B.CLAY, 1, ['CC', 'CC'], { C: I.CLAY_BALL });
 shaped('golden_apple', 'food', I.GOLDEN_APPLE, 1, ['GGG', 'GAG', 'GGG'], { G: I.GOLD_INGOT, A: I.APPLE });
 shaped('bowl', 'basics', I.BOWL, 4, ['P P', ' P '], { P: 'planks' });
 shapeless('mushroom_stew', 'food', I.MUSHROOM_STEW, 1, [I.BOWL, B.RED_MUSHROOM, B.BROWN_MUSHROOM]);
+for (const c of COLORS) shaped(`${c}_bed`, 'decor', bedId(c), 1, ['WWW', 'PPP'], { W: woolId(c), P: 'planks' });
+for (const c of COLORS) if (c !== 'white') shapeless(`dye_${c}_bed`, 'decor', bedId(c), 1, [bedId('white'), dyeId(c)]);
+shaped('jack_o_lantern', 'decor', FB.JACK_O_LANTERN, 1, ['P', 'T'], { P: FB.CARVED_PUMPKIN, T: B.TORCH });
+shaped('note_block', 'tools', DB.NOTE_BLOCK, 1, ['PPP', 'PRP', 'PPP'], { P: 'planks', R: I.REDSTONE });
+shaped('jukebox', 'tools', DB.JUKEBOX, 1, ['PPP', 'PDP', 'PPP'], { P: 'planks', D: I.AETHERITE });
+shaped('target', 'tools', DB.TARGET, 1, [' R ', 'RHR', ' R '], { R: I.REDSTONE, H: B.HAY_BLOCK });
+shapeless('trapped_chest', 'tools', DB.TRAPPED_CHEST, 1, [B.CHEST, I.TRIPWIRE_HOOK]);
+shaped('daylight_detector', 'tools', DB.DAYLIGHT_DETECTOR, 1, ['GGG', 'QQQ', 'SSS'], { G: B.GLASS, Q: I.QUARTZ, S: slabOf(B.OAK_PLANKS) });
+shaped('slime_block_from_balls', 'decor', B.SLIME_BLOCK, 1, ['XXX', 'XXX', 'XXX'], { X: I.SLIME_BALL });
+shapeless('slime_balls', 'basics', I.SLIME_BALL, 9, [B.SLIME_BLOCK]);
+shaped('glowstone_from_dust', 'decor', B.GLOWSTONE, 1, ['XX', 'XX'], { X: I.GLOWSTONE_DUST });
+shapeless('rabbit_stew', 'food', I.RABBIT_STEW, 1, [I.COOKED_RABBIT, I.CARROT, I.BAKED_POTATO, B.BROWN_MUSHROOM, I.BOWL]);
+shapeless('rabbit_stew_red', 'food', I.RABBIT_STEW, 1, [I.COOKED_RABBIT, I.CARROT, I.BAKED_POTATO, B.RED_MUSHROOM, I.BOWL]);
+shaped('leather_from_hide', 'basics', I.LEATHER, 1, ['HH', 'HH'], { H: I.RABBIT_HIDE });
+shapeless('sugar', 'food', I.SUGAR, 1, [B.SUGAR_CANE]);
+shaped('snow_from_balls', 'building', B.SNOW, 1, ['SS', 'SS'], { S: I.SNOWBALL });
+shapeless('yellow_dye_from_sunflower', 'decor', dyeId('yellow'), 2, [FB.SUNFLOWER]);
+shapeless('magenta_dye_from_lilac', 'decor', dyeId('magenta'), 2, [FB.LILAC]);
+shapeless('red_dye_from_rose_bush', 'decor', dyeId('red'), 2, [FB.ROSE_BUSH]);
+shapeless('pink_dye_from_peony', 'decor', dyeId('pink'), 2, [FB.PEONY]);
 shaped('bow', 'combat', I.BOW, 1, [' TS', 'T S', ' TS'], { T: I.STICK, S: I.STRING });
 shaped('arrow', 'combat', I.ARROW, 4, ['F', 'S', 'E'], { F: I.FLINT, S: I.STICK, E: I.FEATHER });
+shaped('tipped_arrow', 'combat', I.TIPPED_ARROW, 8, ['AAA', 'ALA', 'AAA'], { A: I.ARROW, L: I.LINGERING_POTION });
 shaped('iron_block', 'building', B.IRON_BLOCK, 1, ['III', 'III', 'III'], { I: I.IRON_INGOT });
 shaped('gold_block', 'building', B.GOLD_BLOCK, 1, ['III', 'III', 'III'], { I: I.GOLD_INGOT });
 shaped('aetherite_block', 'building', B.AETHERITE_BLOCK, 1, ['III', 'III', 'III'], { I: I.AETHERITE });
@@ -301,7 +417,9 @@ shaped('emerald_block', 'building', B.EMERALD_BLOCK, 1, ['EEE', 'EEE', 'EEE'], {
 shapeless('emerald_from_block', 'basics', I.EMERALD, 9, [B.EMERALD_BLOCK]);
 shaped('hay_block', 'building', B.HAY_BLOCK, 1, ['WWW', 'WWW', 'WWW'], { W: I.WHEAT });
 shapeless('wheat_from_hay', 'food', I.WHEAT, 9, [B.HAY_BLOCK]);
+shaped('straw_bed', 'decor', STRAW_BED, 4, ['HHH'], { H: B.HAY_BLOCK });
 shaped('packed_ice', 'building', B.PACKED_ICE, 1, ['III', 'III', 'III'], { I: B.ICE });
+shaped('blue_ice', 'building', XB + XV.BLUE_ICE, 1, ['III', 'III', 'III'], { I: B.PACKED_ICE });
 shapeless('bone_meal', 'basics', I.BONE_MEAL, 3, [I.BONE]);
 shaped('bone_block', 'building', B.BONE_BLOCK, 1, ['MMM', 'MMM', 'MMM'], { M: I.BONE_MEAL });
 shapeless('bone_meal_from_block', 'basics', I.BONE_MEAL, 9, [B.BONE_BLOCK]);
@@ -335,6 +453,8 @@ for (let m = 0; m < 4; m++) {
     shaped(`${armorMatNames[m]}_${armorNames[s]}`, 'combat', armorId(m, s), 1, armorPatterns[s], { M: armorMats[m] });
   }
 }
+for (let t = 0; t < 5; t++) shaped(`copper_${toolTypeNames[t]}`, t === 3 ? 'combat' : 'tools', toolItemId(6, t), 1, toolPatterns[t], { M: I.COPPER_INGOT, S: I.STICK });
+for (let s = 0; s < 4; s++) shaped(`copper_${armorNames[s]}`, 'combat', armorItemId(5, s), 1, armorPatterns[s], { M: I.COPPER_INGOT });
 
 export const RECIPES: Recipe[] = R;
 export const RECIPE_BY_ID = new Map(R.map((r) => [r.id, r]));
@@ -418,6 +538,7 @@ export function findRecipe(grid: (ItemStack | null)[], size: number, book: Recip
 
 export interface SmeltRecipe { input: Ingredient; result: number; xp: number; }
 export const SMELTING: SmeltRecipe[] = [
+  { input: VB.RESIN_CLUMP, result: I.RESIN_BRICK, xp: 0.1 },
   { input: CB.COBBLED_DEEPSLATE, result: CB.DEEPSLATE, xp: 0.1 },
   { input: B.IRON_ORE, result: I.IRON_INGOT, xp: 0.7 },
   { input: B.GOLD_ORE, result: I.GOLD_INGOT, xp: 1 },
@@ -439,6 +560,12 @@ export const SMELTING: SmeltRecipe[] = [
   { input: I.CHORUS_FRUIT, result: I.POPPED_CHORUS_FRUIT, xp: 0.1 },
   { input: I.RAW_MUTTON, result: I.COOKED_MUTTON, xp: 0.35 },
   { input: I.RAW_POULTRY, result: I.COOKED_POULTRY, xp: 0.35 },
+  { input: I.RAW_BEEF, result: I.STEAK, xp: 0.35 },
+  { input: I.RAW_RABBIT, result: I.COOKED_RABBIT, xp: 0.35 },
+  { input: I.RAW_COD, result: I.COOKED_COD, xp: 0.35 },
+  { input: I.RAW_SALMON, result: I.COOKED_SALMON, xp: 0.35 },
+  { input: 1337, result: 1336, xp: 0.15 },
+  { input: 1331, result: dyeId('lime'), xp: 0.1 },
   { input: B.CLAY, result: B.TERRACOTTA, xp: 0.35 },
   { input: B.STONE, result: B.SMOOTH_STONE, xp: 0.1 },
   { input: B.STONE_BRICKS, result: B.CRACKED_STONE_BRICKS, xp: 0.1 },

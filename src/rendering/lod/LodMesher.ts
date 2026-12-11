@@ -10,7 +10,7 @@ const LEAF_TINT: Record<number, [number, number, number] | null> = { 0: null, 1:
 const TREE_CELL = (b: string) => (b === 'jungle' || b === 'forest' || b === 'birch_forest' || b === 'taiga' || b === 'dark_forest' || b === 'old_growth_taiga' ? 4 : b === 'savanna' || b === 'cherry_grove' ? 7 : b === 'mangrove_swamp' ? 5 : b === 'mushroom_fields' || b === 'ice_spikes' ? 9 : 6);
 
 const CANOPY: Record<string, [number, number]> = {
-  forest: [16, 0], birch_forest: [15, 1], dark_forest: [16, 9], dappled_forest: [12, 1], taiga: [26, 2], old_growth_taiga: [36, 7], jungle: [30, 6], swamp: [10, 5], mangrove_swamp: [9, 11],
+  forest: [16, 0], birch_forest: [15, 1], dark_forest: [16, 9], dappled_forest: [12, 1], tower_karst: [18, 6], pillar_forest: [14, 2], taiga: [26, 2], old_growth_taiga: [36, 7], jungle: [30, 6], swamp: [10, 5], mangrove_swamp: [9, 11],
 };
 
 export class LodMesher {

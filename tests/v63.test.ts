@@ -54,7 +54,7 @@ describe('v63 eras', () => {
   it('bumps the generation level for period interiors and the protocol for the new eras', () => {
     expect(GEN_LEVEL).toBeGreaterThanOrEqual(24);
     expect(ERA_LEVEL).toBe(24);
-    expect(Number(GAME_VERSION.split('.')[1])).toBeGreaterThanOrEqual(63);
+    expect(Number(GAME_VERSION.split('.')[0]) * 1000 + Number(GAME_VERSION.split('.')[1])).toBeGreaterThanOrEqual(63);
     expect(PROTOCOL_VERSION).toBeGreaterThanOrEqual(52);
     expect(MIN_PROTOCOL_VERSION).toBeGreaterThanOrEqual(52);
   });

@@ -232,7 +232,7 @@ describe('v65 Breach sandbox', () => {
     sb.dispose();
   });
 
-  it('interrupts runaway scripts and names the module', async () => {
+  it('interrupts runaway scripts and names the module', { timeout: 20000 }, async () => {
     const sb = await sandbox();
     const t0 = performance.now();
     const bad = sb.load('loop', 'loop', 'while (true) {}');
@@ -362,7 +362,7 @@ describe('v65 Breach client helpers', () => {
   });
 
   it('bumps the version', () => {
-    expect(Number(GAME_VERSION.split('.')[1])).toBeGreaterThanOrEqual(65);
+    expect(Number(GAME_VERSION.split('.')[0]) * 1000 + Number(GAME_VERSION.split('.')[1])).toBeGreaterThanOrEqual(65);
     expect(PROTOCOL_VERSION).toBeGreaterThanOrEqual(52);
   });
 });

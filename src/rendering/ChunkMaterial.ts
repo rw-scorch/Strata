@@ -15,6 +15,7 @@ export interface WorldUniforms extends AtmoUniforms {
   uTime: { value: number };
   uBrightness: { value: number };
   uAmbient: { value: number };
+  uVision: { value: number };
   uShadowMap: { value: THREE.Texture | null };
   uShadowMatrix: { value: THREE.Matrix4 };
   uShadowOn: { value: number };
@@ -38,6 +39,10 @@ export interface WorldUniforms extends AtmoUniforms {
   uLodScale: { value: number };
   uEmitBoost: { value: number };
   uDynLights: { value: THREE.Vector4[] };
+  uLightVol: { value: THREE.Data3DTexture | null };
+  uSkyVol: { value: THREE.Data3DTexture | null };
+  uVolMin: { value: THREE.Vector3 };
+  uVolOn: { value: number };
 }
 
 export function createWorldUniforms(): WorldUniforms {
@@ -45,12 +50,12 @@ export function createWorldUniforms(): WorldUniforms {
     ...atmoUniforms(),
     uAtlas: { value: null }, uAtlasGrid: { value: new THREE.Vector2(32, 8) }, uTexel: { value: 0.5 / 16 },
     uDay: { value: 1 }, uSkyColor: { value: new THREE.Color(1, 1, 1) }, uSkyTop: { value: new THREE.Color(0.4, 0.6, 1) }, uFogColor: { value: new THREE.Color(0.7, 0.8, 1) },
-    uFogNear: { value: 60 }, uFogFar: { value: 96 }, uTime: { value: 0 }, uBrightness: { value: 0.5 }, uAmbient: { value: 0 },
+    uFogNear: { value: 60 }, uFogFar: { value: 96 }, uTime: { value: 0 }, uBrightness: { value: 0.5 }, uAmbient: { value: 0 }, uVision: { value: 0 },
     uShadowMap: { value: null }, uShadowMatrix: { value: new THREE.Matrix4() }, uShadowOn: { value: 0 }, uShadowTexel: { value: 1 / 2048 }, uShadowBias: { value: new THREE.Vector2(0.05, 0.0002) },
     uSunDir: { value: new THREE.Vector3(0, 1, 0) }, uFlash: { value: 0 }, uRain: { value: 0 }, uWind: { value: 0 },
     uCloudMap: { value: null }, uCloudShift: { value: 0 }, uCloudShadow: { value: 0 }, uWorldOrigin: { value: new THREE.Vector2() }, uUnderwater: { value: 0 },
     uSceneColor: { value: null }, uSceneDepth: { value: null }, uResolution: { value: new THREE.Vector2(1, 1) },
-    uCamNear: { value: 0.08 }, uCamFar: { value: 1000 }, uProj: { value: new THREE.Matrix4() }, uLodScale: { value: 1 }, uEmitBoost: { value: 1 }, uDynLights: { value: [new THREE.Vector4(), new THREE.Vector4(), new THREE.Vector4(), new THREE.Vector4()] },
+    uCamNear: { value: 0.08 }, uCamFar: { value: 1000 }, uProj: { value: new THREE.Matrix4() }, uLodScale: { value: 1 }, uEmitBoost: { value: 1 }, uLightVol: { value: null }, uSkyVol: { value: null }, uVolMin: { value: new THREE.Vector3() }, uVolOn: { value: 0 }, uDynLights: { value: [new THREE.Vector4(), new THREE.Vector4(), new THREE.Vector4(), new THREE.Vector4()] },
   };
 }
 
@@ -63,6 +68,7 @@ export interface ChunkFx {
   glow: boolean;
   water: 0 | 1 | 2;
   reflect: 0 | 1 | 2;
+  colorLight?: boolean;
 }
 
 export const FX_LOW: ChunkFx = { shadowTaps: 0, cloudShadows: false, wet: false, caustics: false, leafLight: false, glow: false, water: 0, reflect: 0 };
@@ -133,6 +139,7 @@ uniform float uAlphaTest;
 uniform float uOpacity;
 uniform float uBrightness;
 uniform float uAmbient;
+uniform float uVision;
 uniform sampler2DShadow uShadowMap;
 uniform float uShadowOn;
 uniform float uShadowTexel;
@@ -156,6 +163,13 @@ uniform mat4 uProj;
 uniform float uLodScale;
 uniform float uEmitBoost;
 uniform vec4 uDynLights[4];
+#ifdef COLOR_LIGHT
+precision highp sampler3D;
+uniform sampler3D uLightVol;
+uniform sampler3D uSkyVol;
+uniform vec3 uVolMin;
+uniform float uVolOn;
+#endif
 varying vec4 vUV;
 varying vec4 vLight;
 varying vec4 vTint;
@@ -164,6 +178,7 @@ varying vec3 vWorld;
 ${COMMON}
 
 vec4 tileSample(float tile, vec2 f, vec2 gx, vec2 gy) {
+  tile = floor(tile + 0.5);
   float col = mod(tile, uAtlasGrid.x);
   float row = floor(tile / uAtlasGrid.x + 0.0001);
   vec2 uv = (vec2(col, row) + clamp(f, vec2(uTexel), vec2(1.0 - uTexel))) / uAtlasGrid;
@@ -171,7 +186,7 @@ vec4 tileSample(float tile, vec2 f, vec2 gx, vec2 gy) {
 }
 
 float curve(float l) {
-  float c = pow(0.8, (1.0 - l) * 15.0);
+  float c = exp2((l - 1.0) * 4.828921423310435);
   return mix(c, l, uBrightness * 0.55);
 }
 
@@ -354,12 +369,28 @@ void main() {
 #endif
   float sky = curve(skyL) * uDay;
   sky *= mix(1.0, mix(0.55, 1.0, sun), smoothstep(0.6, 0.85, skyL) * smoothstep(0.2, 0.45, uDay));
-  float flick = 1.0 + 0.035 * sin(uTime * 9.0 + dot(floor(vWorld), vec3(1.7, 2.3, 1.1)));
   float dyn = 0.0;
   for (int i = 0; i < 4; i++) { vec4 L = uDynLights[i]; if (L.w > 0.0) dyn = max(dyn, (L.w - distance(vWorld, L.xyz)) / 15.0); }
-  float blk = curve(max(vLight.y, dyn)) * flick;
-  vec3 light = max(vec3(sky) * uSkyColor, vec3(blk) * vec3(1.0, 0.86, 0.66));
+  float blkRaw = max(vLight.y, dyn);
+  float flick = blkRaw > 0.0 ? 1.0 + 0.035 * sin(uTime * 9.0 + dot(floor(vWorld), vec3(1.7, 2.3, 1.1))) : 1.0;
+  float blk = curve(blkRaw) * flick;
+  vec3 blockTint = vec3(1.0, 0.86, 0.66), skyTint = vec3(1.0);
+#ifdef COLOR_LIGHT
+  if (uVolOn > 0.5) {
+    vec3 vp = (vWorld + n * 0.5 - uVolMin) / vec3(64.0, 48.0, 64.0);
+    vec3 ve = min(vp, 1.0 - vp);
+    float inside = clamp(min(ve.x, min(ve.y, ve.z)) * 16.0, 0.0, 1.0);
+    if (inside > 0.0) {
+      vec3 lc = texture(uLightVol, vp).rgb;
+      float lm = max(lc.r, max(lc.g, lc.b));
+      if (lm > 0.02) blockTint = mix(blockTint, lc / lm, inside * smoothstep(0.02, 0.1, lm));
+      skyTint = mix(skyTint, texture(uSkyVol, vp).rgb, inside);
+    }
+  }
+#endif
+  vec3 light = max(vec3(sky) * uSkyColor * skyTint, vec3(blk) * blockTint);
   light = max(light, vec3(0.1 + uBrightness * 0.12) * vec3(0.92, 0.95, 1.0) + uAmbient * vec3(1.0, 0.78, 0.7));
+  light = max(light, vec3(uVision));
   bool flowV = bitf(flags, 128.0) > 0.5;
   light *= flowV ? 1.0 : (0.42 + 0.58 * vLight.z) * vLight.w;
   light += vec3(uFlash * skyL);
@@ -524,6 +555,7 @@ void main() {
 export function chunkDefines(fx: ChunkFx, pass: 'opaque' | 'cutout' | 'trans'): Record<string, string | number | boolean> {
   const d: Record<string, string | number | boolean> = { SHADOW_TAPS: pass === 'trans' ? 0 : fx.shadowTaps };
   if (fx.cloudShadows) d.CLOUD_SHADOWS = 1;
+  if (fx.colorLight) d.COLOR_LIGHT = 1;
   if (fx.wet && pass === 'opaque') d.WET = 1;
   if (fx.caustics && pass !== 'trans') d.CAUSTICS = 1;
   if (fx.leafLight && pass === 'cutout') d.LEAF_LIGHT = 1;
@@ -595,7 +627,8 @@ export function createTerrainDepthMaterial(u: WorldUniforms): THREE.ShaderMateri
     fragmentShader: /* glsl */ `
       uniform sampler2D uAtlas; uniform vec2 uAtlasGrid; uniform float uTexel; varying vec3 vT;
       void main() {
-        float col = mod(vT.z, uAtlasGrid.x); float row = floor(vT.z / uAtlasGrid.x + 0.0001);
+        float tile = floor(vT.z + 0.5);
+        float col = mod(tile, uAtlasGrid.x); float row = floor(tile / uAtlasGrid.x + 0.0001);
         vec2 uv = (vec2(col, row) + clamp(fract(vT.xy), vec2(uTexel), vec2(1.0 - uTexel))) / uAtlasGrid;
         if (textureLod(uAtlas, uv, 0.0).a < 0.5) discard;
         gl_FragColor = vec4(1.0);

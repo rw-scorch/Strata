@@ -59,6 +59,8 @@ function withTip(el: HTMLElement, tip?: string): HTMLElement {
   return el;
 }
 
+export function showTip(text: string, x: number, y: number): void { if (themeAtlas) tooltip().show(themeAtlas, wrap(text), x, y); }
+
 function wrap(t: string): { text: string; color: string }[] {
   const out: { text: string; color: string }[] = [];
   let line = '';

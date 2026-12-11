@@ -32,7 +32,7 @@ export function riverWidth(acc: number, k = 0.8, max = 90, min = MIN_ACC): numbe
   return acc < min ? 0 : Math.min(max, 1 + k * Math.pow(acc, 0.75));
 }
 
-export interface NetScale { minAcc: number; node: number; widthK: number; maxWidth: number; maxDepth: number; valley: number; deltaAcc: number }
+export interface NetScale { minAcc: number; node: number; widthK: number; maxWidth: number; maxDepth: number; valley: number; deltaAcc: number; bank?: number; bankTail?: number; bankSlope?: number; cells?: number }
 export const TRUESCALE: NetScale = { minAcc: MIN_ACC, node: NODE, widthK: 0.8, maxWidth: 90, maxDepth: 10, valley: 4, deltaAcc: 60 };
 
 export class StreamNet {
@@ -220,7 +220,8 @@ export class StreamNet {
     let v = this.sc.get(k);
     if (v) return v;
     const segs: Seg[] = [], lakes: Lake[] = [];
-    for (let cz = qz - 2; cz <= qz + 2; cz++) for (let cx = qx - 2; cx <= qx + 2; cx++) {
+    const R = this.scale.cells ?? 2;
+    for (let cz = qz - R; cz <= qz + R; cz++) for (let cx = qx - R; cx <= qx + R; cx++) {
       if (this.down(cx, cz) === OCEAN) continue;
       const ax = this.nodeX(cx, cz), az = this.nodeZ(cx, cz);
       const lv = this.lakeAt(cx, cz);
@@ -276,8 +277,8 @@ export class StreamNet {
       const along = (raw - t) * L;
       const d = Math.sqrt(along * along + (perp - off) * (perp - off));
       const hw = (s.wa + (s.wb - s.wa) * t) * 0.5;
-      const valley = this.scale.valley + hw * 0.8;
-      if (d >= hw + valley) continue;
+      const valley = this.scale.valley + hw * 0.8, bank = s.fall ? 0 : this.scale.bank ?? 0;
+      if (d >= Math.max(hw + valley, bank)) continue;
       const S = s.fall ? (t < 0.5 ? s.sa : s.sb) : s.sa + (s.sb - s.sa) * t;
       const ws = Math.floor(S);
       if (d < hw) {
@@ -294,6 +295,9 @@ export class StreamNet {
           const dx = ex / L - (ez / L) * k, dz = ez / L + (ex / L) * k, dl = Math.hypot(dx, dz);
           out.dir = [dx / dl, dz / dl];
         }
+      } else if (d >= hw + valley) {
+        const e = d - hw - valley, tail = this.scale.bankTail ?? bank, k = d > tail ? (d - tail) / (bank - tail) : 0;
+        out.cap = Math.min(out.cap, Math.floor(ws + valley * 0.7 + e * (this.scale.bankSlope ?? 1) + k * k * 600));
       } else {
         out.cap = Math.min(out.cap, Math.floor(ws + (d - hw) * 0.7));
         if (d < hw + 2.5) out.raise = Math.max(out.raise, ws);

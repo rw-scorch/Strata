@@ -1,7 +1,8 @@
-import { B, NB, XV, terracottaId, woolId, concreteId, COLORS as DYE_COLORS } from './blocks';
+import { B, NB, XV, terracottaId, woolId, concreteId, COLORS as DYE_COLORS, GLASS_PANE } from './blocks';
 import type { Era } from './worldgen/era';
 import { ENCHANTS, JavaRandom, selectEnchants } from './enchants';
-import { I, toolId, armorId, dyeId } from './items';
+import { I, toolId, armorId, dyeId, CHAIN_ARMOR_BASE, explorerId, bannerItem } from './items';
+import { vtIndex, VillagerType } from './sim/villagerType';
 import type { PlayerInv, ItemStack } from './inventory';
 import { countItem, giveItem } from './inventory';
 
@@ -23,13 +24,18 @@ export interface TradeOffer {
 }
 
 type Special = { book?: boolean; ench?: number; dye?: boolean; glazed?: boolean; wool?: boolean };
-interface OfferDef { tier: number; cost: ItemStack[]; give: ItemStack; max: number; xp: number; sp?: Special }
+interface OfferDef { tier: number; cost: ItemStack[]; give: ItemStack; max: number; xp: number; sp?: Special; vt?: number[] }
 
 const E = I.EMERALD;
 const s = (id: number, count = 1): ItemStack => ({ id, count });
 const o = (tier: number, cost: ItemStack[], give: ItemStack, max: number, xp: number, sp?: Special): OfferDef => ({ tier, cost, give, max, xp, sp });
+const only = (d: OfferDef, types: VillagerType[]): OfferDef => ({ ...d, vt: types.map(vtIndex) });
 const book = (tier: number, xp: number) => o(tier, [s(E), s(I.BOOK)], s(I.ENCHANTED_BOOK), 12, xp, { book: true });
 const ench = (tier: number, base: number, id: number, xp: number) => o(tier, [s(E, base)], s(id), 3, xp, { ench: base });
+
+const BONUS: Partial<Record<Profession, OfferDef[]>> = {
+  fisherman: [o(0, [s(E)], s(I.RAW_COD, 6), 16, 1), o(1, [s(I.RAW_COD, 6), s(E)], s(I.COOKED_COD, 6), 16, 5)],
+};
 
 const POOLS: Record<Profession, OfferDef[]> = {
   farmer: [
@@ -55,8 +61,8 @@ const POOLS: Record<Profession, OfferDef[]> = {
   ],
   armorer: [
     o(0, [s(I.COAL, 15)], s(E), 16, 2), o(0, [s(E, 5)], s(armorId(1, 0)), 12, 1), o(0, [s(E, 9)], s(armorId(1, 1)), 12, 1), o(0, [s(E, 7)], s(armorId(1, 2)), 12, 1), o(0, [s(E, 4)], s(armorId(1, 3)), 12, 1),
-    o(1, [s(I.IRON_INGOT, 4)], s(E), 12, 10), o(1, [s(E, 36)], s(B.BELL), 12, 5),
-    o(2, [s(I.LAVA_BUCKET)], s(E), 12, 20), o(2, [s(I.AETHERITE)], s(E), 12, 20),
+    o(1, [s(I.IRON_INGOT, 4)], s(E), 12, 10), o(1, [s(E, 36)], s(B.BELL), 12, 5), o(1, [s(E, 3)], s(CHAIN_ARMOR_BASE + 2), 12, 5), o(1, [s(E)], s(CHAIN_ARMOR_BASE + 3), 12, 5),
+    o(2, [s(I.LAVA_BUCKET)], s(E), 12, 20), o(2, [s(I.AETHERITE)], s(E), 12, 20), o(2, [s(E)], s(CHAIN_ARMOR_BASE), 12, 10), o(2, [s(E, 4)], s(CHAIN_ARMOR_BASE + 1), 12, 10),
     ench(3, 14, armorId(3, 2), 15), ench(3, 8, armorId(3, 3), 15),
     ench(4, 8, armorId(3, 0), 30), ench(4, 16, armorId(3, 1), 30),
   ],
@@ -92,8 +98,17 @@ const POOLS: Record<Profession, OfferDef[]> = {
     o(0, [s(I.STRING, 20)], s(E), 16, 2), o(0, [s(I.COAL, 10)], s(E), 16, 2),
   ],
   cartographer: [
-    o(0, [s(I.PAPER, 24)], s(E), 12, 2),
+    o(0, [s(I.PAPER, 24)], s(E), 12, 2), o(0, [s(E, 7)], s(I.EMPTY_MAP), 12, 1),
+    o(1, [s(GLASS_PANE, 11)], s(E), 12, 10),
+    ...([['taiga_village_map', ['swamp', 'snow', 'plains']], ['swamp_hut_map', ['taiga', 'snow', 'jungle']], ['snowy_village_map', ['taiga', 'swamp']], ['plains_village_map', ['taiga', 'snow', 'savanna', 'desert']], ['jungle_pyramid_map', ['swamp', 'savanna', 'desert']], ['desert_village_map', ['savanna', 'jungle']]] as [string, VillagerType[]][])
+      .map(([k, t]) => only(o(1, [s(E, 8), s(I.COMPASS)], s(explorerId(k)), 12, 5), t)),
     o(2, [s(I.COMPASS)], s(E), 12, 20),
+    o(2, [s(E, 13), s(I.COMPASS)], s(explorerId('ocean_monument_map')), 12, 10),
+    o(2, [s(E, 12), s(I.COMPASS)], s(explorerId('buried_trial_chambers_map')), 12, 10),
+    o(3, [s(E, 7)], s(I.ITEM_FRAME), 12, 15),
+    ...([['white', ['snow', 'plains']], ['orange', ['savanna', 'desert']], ['magenta', ['savanna']], ['light_blue', ['snow', 'swamp']], ['yellow', ['plains', 'jungle']], ['lime', ['desert', 'taiga']], ['pink', ['taiga', 'plains']], ['gray', ['desert']], ['cyan', ['desert', 'snow']], ['purple', ['taiga', 'swamp']], ['blue', ['snow', 'taiga']], ['brown', ['plains', 'jungle']], ['green', ['desert', 'savanna', 'jungle']], ['red', ['snow', 'savanna']], ['black', ['swamp']]] as [Parameters<typeof bannerItem>[0], VillagerType[]][])
+      .map(([c, t]) => only(o(3, [s(E, 2)], s(bannerItem(c)), 12, 15), t)),
+    o(4, [s(E, 8)], s(I.PATTERN_BASE + 2), 12, 30),
   ],
   leatherworker: [
     o(0, [s(I.LEATHER, 6)], s(E), 16, 2), o(0, [s(E, 3)], s(armorId(0, 2)), 12, 1), o(0, [s(E, 7)], s(armorId(0, 1)), 12, 1),
@@ -199,19 +214,20 @@ function poolFor(prof: Profession, era?: Era): OfferDef[] {
 
 const cache = new Map<string, TradeOffer[]>();
 
-export function villagerOffers(prof: Profession, seed: number, era?: Era): TradeOffer[] {
-  const key = !era || era === 'medieval' ? `${prof}:${seed}` : `${prof}:${seed}:${era}`;
+export function villagerOffers(prof: Profession, seed: number, era?: Era, vt = 0): TradeOffer[] {
+  const key = `${prof}:${seed}:${era && era !== 'medieval' ? era : ''}:${vt}`;
   const hit = cache.get(key);
   if (hit) return hit;
   const r = new JavaRandom(seed);
   const out: TradeOffer[] = [];
-  const all = poolFor(prof, era);
+  const all = poolFor(prof, era).filter((d) => !d.vt || d.vt.includes(vt));
   for (let tier = 0; tier < 5; tier++) {
     const pool = all.filter((d) => d.tier === tier);
     const pick = pool.slice();
     while (pick.length > 2) pick.splice(r.nextInt(pick.length), 1);
     for (const d of pick) out.push(materialize(d, r));
   }
+  for (const d of BONUS[prof] ?? []) out.push(materialize(d, r));
   if (cache.size > 256) cache.delete(cache.keys().next().value!);
   cache.set(key, out);
   return out;
@@ -226,10 +242,10 @@ export function levelFor(xp: number): number {
   return l;
 }
 
-export function unlocked(prof: Profession, xp: number, seed = 0, era?: Era): number[] {
+export function unlocked(prof: Profession, xp: number, seed = 0, era?: Era, vt = 0): number[] {
   const lvl = levelFor(xp);
   const out: number[] = [];
-  villagerOffers(prof, seed, era).forEach((of, i) => { if (of.tier <= lvl) out.push(i); });
+  villagerOffers(prof, seed, era, vt).forEach((of, i) => { if (of.tier <= lvl) out.push(i); });
   return out;
 }
 

@@ -66,7 +66,7 @@ describe('v68 Netherite spear', () => {
 describe('v68 smithing table', () => {
   it('cycles outlines through every item the upgrade accepts', () => {
     const ui = readFileSync('src/ui/InventoryUI.ts', 'utf8');
-    expect(ui).toContain("hint: () => 'Add a Smithing Template'");
+    expect(ui).toContain("hint: () => 'Add Smithing Template'");
     const bases = [armorId(3, 0), toolId(4, 3), armorId(3, 1), toolId(4, 0), armorId(3, 2), toolId(4, 1), armorId(3, 3), toolId(4, 4), I.SPEAR + 4, toolId(4, 2)];
     for (const b of bases) expect(smithResult({ id: I.UPGRADE_TEMPLATE, count: 1 }, { id: b, count: 1 }, { id: I.CINDERITE_INGOT, count: 1 })).not.toBeNull();
   });
@@ -103,7 +103,7 @@ describe('v68 bridges', () => {
   }, 600000);
 
   it('finishes bridges that v67 started and plans new ones only in new chunks', () => {
-    expect(GEN_LEVEL).toBe(BRIDGE2_LEVEL);
+    expect(GEN_LEVEL).toBeGreaterThanOrEqual(BRIDGE2_LEVEL);
     expect(BRIDGE2_LEVEL).toBe(WATERSHED_LEVEL + 1);
     const g = new WorldGenerator(4242);
     const legacy = allBridges(g, 12, true);

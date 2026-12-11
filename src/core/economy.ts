@@ -22,6 +22,66 @@ const BASE: [number, number][] = [
   [I.LAPIS, 6], [I.REDSTONE, 4], [I.ENDER_PEARL, 30], [I.QUARTZ, 6], [I.GHAST_TEAR, 60], [I.BLAZE_ROD, 25], [I.GUNPOWDER, 5],
 ];
 
+const PRICES: Record<string, number> = {
+  ancient_debris: 500, nether_star: 12000, elytra: 8000, dragon_egg: 25000, dragon_head: 3000, dragon_breath: 60,
+  heart_of_the_sea: 1500, nautilus_shell: 80, trident: 900, totem_of_undying: 400, shulker_shell: 350,
+  wither_skeleton_skull: 1500, wither_skeleton_skull_block: 1500, echo_shard: 250, sniffer_egg: 400, turtle_egg: 60, turtle_scute: 40,
+  armadillo_scute: 15, rabbit_foot: 30, rabbit_hide: 3, rabbit: 4, beef: 5, cod: 4, salmon: 5, tropical_fish: 8, pufferfish: 10,
+  ink_sac: 4, glow_ink_sac: 10, spider_eye: 5, magma_cream: 12, phantom_membrane: 25, breeze_rod: 40, goat_horn: 60,
+  honeycomb: 8, honey_bottle: 10, amethyst_shard: 10, prismarine_shard: 6, prismarine_crystals: 8, glowstone_dust: 5,
+  experience_bottle: 20, name_tag: 80, enchanted_book: 150, trial_key: 60, ominous_bottle: 40, ominous_banner: 30,
+  globe_banner_pattern: 100, filled_map: 5, snowball: 1, sweet_berries: 2, glow_berries: 3, melon_slice: 1, chorus_fruit: 4,
+  nether_wart_item: 4, nether_wart: 4, cocoa_beans: 3, potato: 2, carrot: 2, beetroot: 2, beetroot_seeds: 1, torchflower_seeds: 15,
+  pitcher_pod: 15, potion: 12, splash_potion: 16, splash_potion_healing: 18, lingering_potion: 30, ice_ball: 2,
+  slime_ball: 6, mace: 2500, resin_clump: 6, starshard: 60, fishing_rod_cast: 1, cinderite_upgrade_smithing_template: 1200,
+  chainmail_helmet: 70, chainmail_chestplate: 120, chainmail_leggings: 110, chainmail_boots: 60,
+  sulfur: 6, potent_sulfur: 14, cinnabar: 10, sulfur_spike: 4, starfall_ore: 80,
+  coal_ore: 10, copper_ore: 8, iron_ore: 26, gold_ore: 42, redstone_ore: 20, lapis_ore: 32, aetherite_ore: 220, emerald_ore: 170,
+  nether_quartz_ore: 8, nether_gold_ore: 12, gilded_blackstone: 15,
+  tuff: 1, calcite: 2, dripstone_block: 2, pointed_dripstone: 2, netherrack: 1, blackstone: 1, basalt: 1, soul_sand: 2, soul_soil: 2,
+  crimson_nylium: 2, warped_nylium: 2, end_stone: 2, cobbled_deepslate: 1, mycelium: 3, podzol: 2, rooted_dirt: 1, red_sand: 1,
+  moss_block: 2, pale_moss_block: 3, pale_hanging_moss: 2, sculk: 4, sculk_vein: 2, sculk_sensor: 60, sculk_shrieker: 120, sculk_catalyst: 200,
+  crying_obsidian: 40, reinforced_deepslate: 60, budding_amethyst: 80, amethyst_cluster: 40, small_amethyst_bud: 4, medium_amethyst_bud: 8,
+  large_amethyst_bud: 12, powder_snow: 2, brittle_ice: 1, frosted_ice: 1, ice_crystal: 3, icicle: 2, chiseled_soulshale: 5,
+  bamboo: 1, bamboo_sapling: 1, stripped_bamboo_block: 3, mangrove_roots: 2, mangrove_propagule: 2, wither_rose: 25, spore_blossom: 30,
+  azalea: 3, flowering_azalea: 4, vine: 1, kelp: 1, kelp_plant: 1, seagrass: 1, tall_seagrass: 1, shroomlight: 6, nether_wart_block: 30,
+  warped_wart_block: 6, glow_lichen: 2, hanging_roots: 1, big_dripleaf: 3, big_dripleaf_stem: 1, small_dripleaf: 4, cobweb: 6, dead_bush: 1,
+  sweet_berry_bush: 2, leaf_litter: 1, bush: 2, firefly_bush: 5, short_dry_grass: 1, tall_dry_grass: 1, shelf_mushroom: 3, red_shrub: 2,
+  pumpkin: 4, carved_pumpkin: 4, cake: 12, chorus_flower: 15, chorus_plant: 2, creaking_heart: 80, wet_sponge: 80, bee_nest: 60, bee_nest_full: 70,
+  beehive_full: 40, frogspawn: 5, bell: 150, spawner: 500, trial_spawner: 500, vault: 300, end_portal_frame: 200, mushroom_stem: 2,
+  copper_golem_statue: 60, suspicious_sand: 5, suspicious_gravel: 5, double_grass: 1, large_fern: 1, snowy_grass: 1, farmland: 1, dirt_path: 1,
+  grass: 1, dirt: 1, bedrock: 1, water: 1, lava: 1, fire: 1, soul_fire: 1, nether_portal: 1, end_portal: 1, end_gateway: 1,
+  redstone_wire: 4, piston_head: 1, moving_piston: 1, ext_block: 1, slab: 1, stairs: 1, slab3: 1, stairs3: 1, furnace_lit: 7, redstone_lamp_lit: 30,
+  unlit_redstone_torch: 4, daylight_detector_inverted: 20, oak_door: 2, wheat: 3, carrots: 2, potatoes: 2, beetroots: 2, cocoa: 3,
+  torchflower_crop: 15, pitcher_crop: 15, pitcher_plant: 15, torchflower: 15, cave_vines: 1, cave_vines_lit: 3,
+};
+
+const FAMILIES: [RegExp, number][] = [
+  [/^deepslate_(.+)_ore$/, -1], [/^(exposed|weathered|oxidized)_/, -1], [/^waxed_.*copper_golem_statue$/, -1],
+  [/^music_disc_/, 120], [/_pottery_sherd$/, 40], [/_map$/, 40], [/_candle_cake$|^candle_cake$/, 12],
+  [/^infested_/, 1], [/^suspicious_(sand|gravel)_\d$/, 5], [/^sea_pickle/, 3], [/_froglight$/, 40],
+  [/^dead_.*coral/, 1], [/coral_block$/, 6], [/coral(_fan)?$/, 4],
+  [/_(log|stem)$/, 4], [/_leaves$/, 1], [/_sapling$/, 2], [/_fungus$/, 3], [/_roots$/, 1], [/_vines$/, 1], [/^nether_sprouts$/, 1],
+  [/mushroom_block$/, 2], [/_concrete$/, 2], [/^attached_|_stem$/, 1],
+  [/tulip$|^(cornflower|lily_of_the_valley|allium|azure_bluet|blue_orchid|oxeye_daisy|sunflower|lilac|rose_bush|peony|pink_petals|wildflowers|cactus_flower|open_eyeblossom|closed_eyeblossom)$/, 2],
+];
+
+const MADE = new Set<number>();
+for (const r of RECIPES) MADE.add(r.result);
+for (const s of SMELTING) MADE.add(s.result);
+
+function familyPrice(key: string): number | undefined {
+  for (const [re, v] of FAMILIES) if (re.test(key)) return v;
+  return undefined;
+}
+
+let unpriced: string[] = [];
+
+export function unpricedItems(): string[] {
+  defaultSellPrices();
+  return unpriced;
+}
+
 export const NEVER_STOCK = new Set<number>([...SPECIAL_IDS, I.ELYTRA, CB.DRAGON_EGG, CB.END_PORTAL_FRAME, CB.END_PORTAL, CB.END_GATEWAY]);
 const NEVER_SELL = new Set<number>([I.BOW_PULL0, I.BOW_PULL1, I.BOW_PULL2, I.CROSSBOW_PULL0, I.CROSSBOW_PULL1, I.CROSSBOW_PULL2, I.CROSSBOW_LOADED]);
 
@@ -39,10 +99,25 @@ let cache: Map<number, number> | null = null;
 export function defaultSellPrices(): Map<number, number> {
   if (cache) return cache;
   const m = new Map<number, number>(BASE);
+  const byKey = new Map<string, number>();
+  for (const it of ITEMS) if (it && !byKey.has(it.key)) byKey.set(it.key, it.id);
+  const later: [number, string][] = [];
+  for (const it of ITEMS) {
+    if (!it || m.has(it.id)) continue;
+    const exact = PRICES[it.key];
+    if (exact !== undefined) { m.set(it.id, exact); continue; }
+    if (/_armor_trim_smithing_template$/.test(it.key)) { m.set(it.id, 400); continue; }
+    if (MADE.has(it.id)) continue;
+    const fam = familyPrice(it.key);
+    if (fam === -1) later.push([it.id, it.key]);
+    else if (fam !== undefined) m.set(it.id, fam);
+  }
   const busy = new Set<number>();
+  let loops = 0;
   const value = (id: number): number => {
     if (m.has(id)) return m.get(id)!;
-    if (busy.has(id)) return 0;
+    if (busy.has(id)) { loops++; return 0; }
+    const before = loops;
     busy.add(id);
     let best = 0;
     for (const r of RECIPES) {
@@ -55,15 +130,36 @@ export function defaultSellPrices(): Map<number, number> {
     for (const s of SMELTING) if (s.result === id) { const v = value(ingredientExample(s.input)); if (v) best = Math.max(best, v * 1.2); }
     busy.delete(id);
     const out = best >= 1 ? Math.floor(best) : best > 0 ? 1 : 0;
-    m.set(id, out);
+    if (out > 0 || loops === before) m.set(id, out);
     return out;
   };
+  const of = (key: string): number => { const id = byKey.get(key); return id === undefined ? 0 : m.get(id) ?? value(id); };
+  for (const [id, key] of later) {
+    const ore = /^deepslate_(.+_ore)$/.exec(key), stage = /^(?:waxed_)?(?:exposed|weathered|oxidized)_(.+)$/.exec(key) ?? /^waxed_(.+)$/.exec(key);
+    const src = ore ? of(ore[1]) : stage ? of(stage[1] === 'copper' ? 'copper_block' : stage[1]) || of(`copper_${stage[1]}`) : 0;
+    if (src) m.set(id, src);
+  }
   for (const it of ITEMS) if (it) value(it.id);
-  for (const it of ITEMS) if (it && !m.get(it.id)) m.set(it.id, fallbackPrice(it.id));
-  for (const id of NEVER_SELL) m.set(id, 0);
+  const ingot = of('cinderite_ingot');
+  for (const it of ITEMS) {
+    if (!it || m.get(it.id)) continue;
+    const up = /^cinderite_(pickaxe|axe|shovel|sword|hoe|spear|helmet|chestplate|leggings|boots)$/.exec(it.key);
+    const from = up ? of(`aetherite_${up[1]}`) : 0;
+    if (from && ingot) m.set(it.id, Math.floor((from + ingot) * 0.9));
+  }
+  for (const it of ITEMS) {
+    if (!it || m.get(it.id)) continue;
+    const sp = /^amethyst_(pickaxe|axe|shovel|hoe|sword)$/.exec(it.key);
+    if (sp) m.set(it.id, Math.floor(of(`cinderite_${sp[1]}`) * 1.5));
+  }
   const bucket = m.get(I.BUCKET) || 60;
+  const filled: Record<string, number> = { milk_bucket: 2, powder_snow_bucket: 3, cod_bucket: of('cod'), salmon_bucket: of('salmon'), tropical_fish_bucket: of('tropical_fish'), pufferfish_bucket: of('pufferfish'), axolotl_bucket: 60, tadpole_bucket: 10, sulfur_cube_bucket: 20, amethyst_bucket: 4000 };
+  for (const [key, extra] of Object.entries(filled)) { const id = byKey.get(key); if (id !== undefined && !m.get(id)) m.set(id, bucket + extra); }
   m.set(I.WATER_BUCKET, bucket + 1);
   m.set(I.LAVA_BUCKET, bucket + 8);
+  unpriced = [];
+  for (const it of ITEMS) if (it && !m.get(it.id)) { m.set(it.id, fallbackPrice(it.id)); if (!NEVER_SELL.has(it.id)) unpriced.push(it.key); }
+  for (const id of NEVER_SELL) m.set(id, 0);
   cache = m;
   return m;
 }

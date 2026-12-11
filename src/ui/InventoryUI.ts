@@ -2,42 +2,42 @@ import { h, clear } from './dom';
 import { slotContent } from './HUD';
 import type { TextureAtlas } from '../resources/TextureAtlas';
 import type { GameSession, TradeInfo } from '../game/Session';
-import { ItemStack, SlotRef, craftResult, countItem, InvOp, PlayerInv } from '../core/inventory';
-import { recipeSize, ingredientMatches, ingredientExample, Recipe, Ingredient } from '../core/crafting';
+import { ItemStack, SlotRef, craftResult, countItem, InvOp, PlayerInv, cartoResult } from '../core/inventory';
+import { mapRGB } from '../core/maps';
+import { recipeSize, ingredientMatches, ingredientExample, Recipe, Ingredient, findRecipe } from '../core/crafting';
 import { ITEM_LIST, CREATIVE_HIDDEN, CreativeTab, I, toolId, armorId } from '../core/items';
-import { B } from '../core/blocks';
+import { B, GLASS_PANE } from '../core/blocks';
 import { SkinPreview } from './SkinEditor';
 import { loadCustomSkin, skinFromAppearance, convertLegacy, detectSlim } from '../resources/skins';
 import { audio } from '../audio/AudioEngine';
 import { crop, sprite, label, guiScale, guiURL, nineSlice, tooltip, itemDock, itemTooltipLines } from './mc/Gui';
+import { POWERS, POWER_TIERS, POWER_NAMES, powerTier, type Power } from '../core/sim/veil';
 import { getSettings } from '../storage/Settings';
 import { anvilResult, enchantLabel, type TableOffer } from '../core/enchants';
 import { smithResult } from '../core/smithing';
+import { loomPatterns, loomResult, isPlainBanner, dyeColorOf } from '../core/loom';
+import { flagPreview, patternPreview } from '../rendering/bannerArt';
+import { BANNER_PATTERNS, heroCost } from '../core/sim/raid';
+import { curedCost } from '../core/sim/village';
+import { COLORS as DYES, COLOR_NAMES } from '../core/blocks';
+const DYE_NAME = (c: typeof DYES[number]): string => COLOR_NAMES[c];
 import { isTrimTemplate, TRIM_ITEMS } from '../core/trims';
 import { maxDurability } from '../core/items';
 import { xpLevel } from '../core/sim/WorldSim';
 import { sellValue, money } from '../core/economy';
+import { wanderOffers } from '../core/sim/wild';
 import { villagerOffers, PROFESSIONS, PROF_TITLE, LEVEL_NAMES, LEVEL_XP, levelFor, unlocked, canAfford } from '../core/trades';
 
 let sharedPreview: SkinPreview | null = null;
 let previewKey = '';
 
-const SMITH_TEMPLATES = [-1];
-let templateMask = '';
-function templateOutline(): string {
-  if (templateMask) return templateMask;
-  const rows = ['................', '...##########...', '..#..........#..', '..#.########.#..', '..#.#......#.#..', '..#.#.####.#.#..', '..#.#.#..#.#.#..', '..#.#.#..#.#.#..', '..#.#.####.#.#..', '..#.#......#.#..', '..#.########.#..', '..#..........#..', '..#.........##..', '..#........#.#..', '...#########....', '................'];
-  const c = document.createElement('canvas'); c.width = c.height = 16;
-  const g = c.getContext('2d')!; g.fillStyle = '#000';
-  rows.forEach((r, y) => { for (let x = 0; x < 16; x++) if (r[x] === '#') g.fillRect(x, y, 1, 1); });
-  return (templateMask = `url(${c.toDataURL()})`);
-}
-const SMITH_BASES = [armorId(3, 0), toolId(4, 3), armorId(3, 1), toolId(4, 0), armorId(3, 2), toolId(4, 1), armorId(3, 3), toolId(4, 4), I.SPEAR + 4, toolId(4, 2)];
-const SMITH_ADDS = [I.CINDERITE_INGOT];
-const TRIM_BASES = [armorId(1, 0), armorId(1, 1), armorId(1, 2), armorId(1, 3)];
-const TRIM_ADDS = TRIM_ITEMS.filter((n): n is number => n !== null);
+const SMITH_TEMPLATES = ['smithing_template_armor_trim', 'smithing_template_netherite_upgrade'];
+const SMITH_BASES = ['helmet', 'sword', 'chestplate', 'pickaxe', 'leggings', 'axe', 'boots', 'hoe', 'shovel', 'spear'];
+const SMITH_ADDS = ['ingot'];
+const TRIM_BASES = ['helmet', 'chestplate', 'leggings', 'boots'];
+const TRIM_SLOT_ADDS = ['ingot', 'redstone_dust', 'lapis_lazuli', 'quartz', 'diamond', 'emerald', 'amethyst_shard'];
 
-export type InvScreen = 'player' | 'creative' | 'workbench' | 'chest' | 'furnace' | 'trade' | 'enchant' | 'anvil' | 'smith';
+export type InvScreen = 'player' | 'creative' | 'workbench' | 'chest' | 'furnace' | 'trade' | 'enchant' | 'anvil' | 'smith' | 'loom' | 'crafter' | 'beacon' | 'brew' | 'carto';
 type CTab = CreativeTab | 'search' | 'inventory';
 
 const CTABS: { id: CTab; name: string; icon: number; top: boolean; col: number }[] = [
@@ -52,9 +52,9 @@ const CTABS: { id: CTab; name: string; icon: number; top: boolean; col: number }
   { id: 'inventory', name: 'Survival Inventory', icon: B.CHEST, top: false, col: 6 },
 ];
 
-function stackSig(st: ItemStack): string { return `${st.id}:${st.count}:${st.dmg ?? 0}:${st.en ? JSON.stringify(st.en) : ''}:${st.nm ?? ''}:${st.ld ?? ''}:${st.box ? st.box.length + '/' + st.box.reduce((n, x) => n + (x?.count ?? 0), 0) : ''}:${st.wt ?? ''}:${st.tr ?? ''}`; }
+function stackSig(st: ItemStack): string { return `${st.id}:${st.count}:${st.dmg ?? 0}:${st.en ? JSON.stringify(st.en) : ''}:${st.nm ?? ''}:${st.ld ?? ''}:${st.box ? st.box.length + '/' + st.box.reduce((n, x) => n + (x?.count ?? 0), 0) : ''}:${st.wt ?? ''}:${st.tr ?? ''}:${st.bd ? st.bd.map((x) => x.id + 'x' + x.count).join('.') : ''}`; }
 
-interface SlotEntry { el: HTMLElement; ref: SlotRef | null; get: () => ItemStack | null; ghost?: number; ghosts?: () => number[]; hint?: () => string; action?: (e: PointerEvent) => void; fixed?: boolean; sig?: string }
+interface SlotEntry { el: HTMLElement; ref: SlotRef | null; get: () => ItemStack | null; ghost?: number; ghosts?: () => number[]; sprites?: () => string[]; hint?: () => string; action?: (e: PointerEvent) => void; fixed?: boolean; sig?: string }
 
 export class InventoryUI {
   private root: HTMLElement;
@@ -85,6 +85,16 @@ export class InventoryUI {
   private anvilCost: HTMLElement | null = null;
   private anvilErr: HTMLElement | null = null;
   private smithErr: HTMLElement | null = null;
+  containerKey = '';
+  private lockEls: HTMLElement[] = [];
+  private beaconBtns: { p: Power | 'up'; sec: boolean; el: HTMLElement; bg: HTMLElement }[] = [];
+  private beaconPri: Power | null = null;
+  private beaconSec: Power | null = null;
+  private beaconSig = '';
+  private loomSel: string | null = null;
+  private loomSig = '';
+  private loomList: HTMLElement | null = null;
+  private loomPrev: HTMLElement | null = null;
   private smithTick = 0;
   private anvilKey = '';
 
@@ -146,6 +156,81 @@ export class InventoryUI {
     if (this.anvilErr) this.anvilErr.style.display = left && this.container?.items[1] && !r?.stack ? 'block' : 'none';
   }
 
+  private beaconInfo(): { lv: number; pri: Power | null; sec: Power | null } {
+    const be = this.containerKey ? this.session?.getBlockEntity(this.containerKey) : undefined;
+    const raw = be as { type: string; dis?: number; pri?: Power; sec?: Power } | undefined;
+    const dis = raw?.type === 'beacon' ? (raw.pri ? POWERS.indexOf(raw.pri) + 1 : 0) | ((raw.sec ? POWERS.indexOf(raw.sec) + 1 : 0) << 4) : raw?.type === 'chest' ? raw.dis ?? 0 : 0;
+    const [x, y, z] = (this.containerKey ?? '0,0,0').split(',').map(Number);
+    const lv = this.chunkGet ? (this.chunkGet(x, y, z) >>> 8) & 7 : 0;
+    return { lv, pri: POWERS[(dis & 15) - 1] ?? null, sec: POWERS[((dis >> 4) & 15) - 1] ?? null };
+  }
+
+  chunkGet: ((x: number, y: number, z: number) => number) | null = null;
+
+  private refreshBeacon(): void {
+    if (this.screen !== 'beacon' || !this.beaconBtns.length) return;
+    const info = this.beaconInfo(), A = this.atlas, s = this.s;
+    const sig = `${info.lv}|${info.pri}|${info.sec}`;
+    if (sig !== this.beaconSig) { this.beaconSig = sig; this.beaconPri = info.pri; this.beaconSec = info.sec; }
+    for (const b of this.beaconBtns) {
+      const up = b.p === 'up', bp: Power | null = b.p === 'up' ? this.beaconPri : b.p;
+      const allowed = !!bp && (b.sec ? info.lv >= 4 : powerTier(bp) <= Math.min(3, info.lv));
+      const chosen = !!bp && (b.sec ? this.beaconSec === bp : this.beaconPri === bp);
+      const key = !allowed ? 'button_disabled' : chosen ? 'button_selected' : b.el.dataset.hover ? 'button_highlighted' : 'button';
+      const url = guiURL(A, `gs:container/beacon/${key}`);
+      b.bg.style.background = url ? `url(${url}) 0 0/100% 100%` : allowed ? (chosen ? '#5a8a5a' : '#3a3a4a') : '#2a2a2a';
+      if (allowed) delete b.el.dataset.off; else b.el.dataset.off = '1';
+      if (up) {
+        b.el.style.display = this.beaconPri ? '' : 'none';
+        b.el.title = this.beaconPri ? `${POWER_NAMES[this.beaconPri]} II` : '';
+        const ic = b.el.querySelector('.beacon-up-ico') as HTMLElement | null, iu = this.beaconPri ? guiURL(A, `gs:mob_effect/${this.beaconPri}`) : '';
+        if (ic) { ic.style.background = iu ? `url(${iu}) 0 0/100% 100%` : ''; ic.textContent = iu ? '' : 'II'; }
+      }
+      void s;
+    }
+    const pay = !!this.container?.items[0], ok = pay && !!this.beaconPri;
+    const cf = this.beaconBtns[0]?.el.parentElement?.querySelector('[data-bkey="confirm"]') as HTMLElement | null;
+    if (cf) { const u = guiURL(A, `gs:container/beacon/${ok ? 'button' : 'button_disabled'}`); if (u) cf.style.backgroundImage = `url(${u})`; cf.style.opacity = ok ? '1' : '0.6'; }
+  }
+
+  private refreshCrafter(): void {
+    if (this.screen !== 'crafter' || !this.lockEls.length) return;
+    const be = this.containerKey ? this.session?.getBlockEntity(this.containerKey) : undefined;
+    const dis = be && be.type === 'chest' ? be.dis ?? 0 : 0;
+    this.lockEls.forEach((el, i) => { el.style.display = (dis >> i) & 1 ? 'block' : 'none'; });
+  }
+
+  private refreshLoom(): void {
+    if (this.screen !== 'loom' || !this.loomList || !this.loomPrev) return;
+    const it = (i: number) => this.container?.items[i] ?? null;
+    const b = it(0), d = it(1), pt = it(2);
+    const pats = loomPatterns(b, d, pt);
+    if (this.loomSel && !pats.includes(this.loomSel)) this.loomSel = null;
+    const base = isPlainBanner(b) ? DYES[b!.id - I.BANNER_BASE] : null, dye = d && dyeColorOf(d.id) >= 0 ? DYES[dyeColorOf(d.id)] : null;
+    const sig = `${b?.id}|${b?.bp?.join('.')}|${d?.id}|${pt?.id}|${this.loomSel}`;
+    if (sig === this.loomSig) return;
+    this.loomSig = sig;
+    const s = this.s, A = this.atlas;
+    clear(this.loomList);
+    for (const key of pats) {
+      const sel = key === this.loomSel;
+      const el = sprite(A, `gs:container/loom/pattern${sel ? '_selected' : ''}`, 14, 14, s, 0, 0, 'mc-sprite loom-pat');
+      el.style.position = 'relative'; el.style.left = '0'; el.style.top = '0'; el.style.flex = `0 0 ${14 * s}px`;
+      if (sel) el.style.outline = `${Math.max(1, s / 2)}px solid #fff`;
+      const img = h('div', { style: `position:absolute;left:${3 * s}px;top:${2 * s}px;width:${8 * s}px;height:${12 * s}px;background:url(${patternPreview(key, base ?? 'white', dye ?? 'black')}) 0 0/100% 100%;image-rendering:pixelated` });
+      el.appendChild(img);
+      const name = BANNER_PATTERNS.find((x) => x.key === key)?.name ?? key;
+      el.addEventListener('pointerenter', (e) => { if (e.pointerType === 'mouse') tooltip().show(A, [{ text: `${dye ? DYE_NAME(dye) + ' ' : ''}${name}`, color: '#ffffff' }], e.clientX, e.clientY); });
+      el.addEventListener('pointerleave', () => tooltip().hide());
+      el.addEventListener('pointerdown', (e) => { e.stopPropagation(); this.loomSel = key; audio.play('ui.click'); this.refreshLoom(); this.refresh(); });
+      this.loomList.appendChild(el);
+    }
+    clear(this.loomPrev);
+    const out = this.loomSel ? loomResult(b, d, pt, this.loomSel) : null;
+    const show = out ?? (base ? b : null);
+    if (show && base) { const c = flagPreview(base, show.bp ?? []); c.style.width = '100%'; c.style.height = '100%'; c.style.imageRendering = 'pixelated'; this.loomPrev.appendChild(c); }
+  }
+
   private takeAnvil(): void {
     const r = this.anvilOut();
     const me = this.session?.me;
@@ -164,6 +249,7 @@ export class InventoryUI {
   private creativeRow = 0;
   private s = 2;
   private litEl: HTMLElement | null = null;
+  private brewEls: { prog: HTMLElement; bub: HTMLElement; fuel: HTMLElement } | null = null;
   private burnEl: HTMLElement | null = null;
   private bookEl: HTMLElement | null = null;
   private gridRefill: (() => void) | null = null;
@@ -303,11 +389,11 @@ export class InventoryUI {
     return new Proxy({} as PlayerInv, { get: (_t, k) => (self.session!.me.inv as unknown as Record<string | symbol, unknown>)[k] });
   }
 
-  private slot(parent: HTMLElement, ref: SlotRef | null, get: () => ItemStack | null, x: number, y: number, opts: { ghost?: number; ghosts?: () => number[]; hint?: () => string; action?: (e: PointerEvent) => void; fixed?: boolean; size?: number } = {}): HTMLElement {
+  private slot(parent: HTMLElement, ref: SlotRef | null, get: () => ItemStack | null, x: number, y: number, opts: { ghost?: number; ghosts?: () => number[]; sprites?: () => string[]; hint?: () => string; action?: (e: PointerEvent) => void; fixed?: boolean; size?: number } = {}): HTMLElement {
     const s = this.s;
     const sz = opts.size ?? 18;
     const el = h('div', { class: 'slot mc', style: `left:${(x - 1) * s}px;top:${(y - 1) * s}px;width:${sz * s}px;height:${sz * s}px` });
-    const entry: SlotEntry = { el, ref, get, ghost: opts.ghost, ghosts: opts.ghosts, hint: opts.hint, action: opts.action, fixed: opts.fixed };
+    const entry: SlotEntry = { el, ref, get, ghost: opts.ghost, ghosts: opts.ghosts, sprites: opts.sprites, hint: opts.hint, action: opts.action, fixed: opts.fixed };
     this.slotEls.push(entry);
     el.addEventListener('pointerdown', (e) => this.onSlotDown(e, entry));
     const tip = (e: PointerEvent) => { if (!get() && entry.hint && !this.session?.me.inv.cursor) { const t = entry.hint(); if (t) { tooltip().show(this.atlas, [{ text: t, color: '#aaaaaa' }], e.clientX, e.clientY); return; } } this.tipFor(get(), e.clientX, e.clientY); };
@@ -339,6 +425,7 @@ export class InventoryUI {
   private onSlotDown(e: PointerEvent, s: SlotEntry): void {
     e.stopPropagation();
     e.preventDefault();
+    if (this.screen === 'crafter' && s.ref?.c === 'cont' && !s.get() && !this.session?.me.inv.cursor) { this.session?.anvil?.(`lock:${s.ref.i}`); audio.play('ui.click'); return; }
     const touch = e.pointerType !== 'mouse';
     this.touchy = touch;
     if (s.action) {
@@ -437,13 +524,16 @@ export class InventoryUI {
       const st = s.get();
       const cyc = !st && s.ghosts ? s.ghosts() : null;
       const sil = cyc && cyc.length ? cyc[Math.floor(performance.now() / 1500) % cyc.length] : undefined;
-      const sig = (st ? stackSig(st) : sil !== undefined ? `s${sil}` : s.ghost !== undefined ? `g${s.ghost}` : '') + `@${isz}`;
+      const sps = !st && s.sprites ? s.sprites() : null;
+      const spr = sps && sps.length ? sps[Math.floor(performance.now() / 1500) % sps.length] : undefined;
+      const sig = (st ? stackSig(st) : spr !== undefined ? `p${spr}` : sil !== undefined ? `s${sil}` : s.ghost !== undefined ? `g${s.ghost}` : '') + `@${isz}`;
       if (!ghosting && sig === s.sig) continue;
       s.sig = ghosting ? undefined : sig;
       clear(s.el);
       s.el.classList.remove('ghost-out');
       for (const n of slotContent(this.atlas, st, isz)) s.el.appendChild(n);
-      if (!st && sil !== undefined) { const m = sil < 0 ? `background-image:${templateOutline()};background-size:100% 100%` : this.atlas.iconStyle(sil, isz); s.el.appendChild(h('div', { class: 'ico ghost-sil', style: m.replace(/background-/g, '-webkit-mask-') + ';' + m.replace(/background-/g, 'mask-') })); }
+      if (!st && spr !== undefined) { const u = guiURL(this.atlas, `gs:container/slot/${spr}`); if (u) s.el.appendChild(h('div', { class: 'ico ghost-spr', style: `background:url(${u}) 0 0/100% 100%` })); }
+      else if (!st && sil !== undefined) { const m = this.atlas.iconStyle(sil, isz); s.el.appendChild(h('div', { class: 'ico ghost-sil', style: m.replace(/background-/g, '-webkit-mask-') + ';' + m.replace(/background-/g, 'mask-') })); }
       else if (!st && s.ghost !== undefined) s.el.appendChild(h('div', { class: 'ico ghost-ico', style: this.atlas.iconStyle(s.ghost, isz) }));
     }
     this.paintGhost(isz);
@@ -470,6 +560,9 @@ export class InventoryUI {
     this.refreshBook();
     this.refreshEnchant();
     this.refreshAnvil();
+    this.refreshLoom();
+    this.refreshCrafter();
+    this.refreshBeacon();
     if (this.sellLabel && this.container) {
       let total = 0;
       for (const st of this.container.items) if (st) total += sellValue(st, this.sellPrices ?? new Map());
@@ -488,6 +581,13 @@ export class InventoryUI {
       this.litEl.style.top = `${(36 + 14 - k) * s}px`;
     }
     if (this.burnEl) this.burnEl.style.width = `${Math.ceil(((c?.cook ?? 0) / 200) * 24) * s}px`;
+    if (this.brewEls) {
+      const b = this.brewEls, t = c?.cook ?? 0, fuel = c?.burn ?? 0;
+      b.fuel.style.width = `${Math.min(18, Math.ceil((fuel / 20) * 18)) * s}px`;
+      b.prog.style.height = `${t > 0 ? Math.round(28 * (1 - t / 400)) * s : 0}px`;
+      const bh = t > 0 ? [29, 24, 20, 16, 11, 6, 0][Math.floor(t / 2) % 7] : 0;
+      b.bub.style.height = `${bh * s}px`; b.bub.style.top = `${(14 + 29 - bh) * s}px`;
+    }
   }
 
   private layoutSize(): [number, number] {
@@ -495,6 +595,7 @@ export class InventoryUI {
       case 'chest': { const n = this.container?.items.length ?? 27; if (n === 5) return [176, 133]; if (n === 9) return [176, 166]; const rows = n === 54 ? 6 : 3; return [176, 114 + rows * 18]; }
       case 'creative': return [195, 136 + 56];
       case 'trade': return [276, 166];
+      case 'beacon': return [230, 219];
       default: return [176, 166];
     }
   }
@@ -504,6 +605,7 @@ export class InventoryUI {
     this.slotEls = [];
     this.cursorSig = '';
     this.litEl = this.burnEl = this.bookEl = this.thumb = null;
+    this.brewEls = null;
     this.enchEls = []; this.anvilInput = null; this.anvilCost = null; this.anvilErr = null; this.smithErr = null;
     this.previewBox = null;
     this.sellLabel = null;
@@ -567,6 +669,22 @@ export class InventoryUI {
       const burn = h('div', { class: 'mc-progress', style: `left:${79 * s}px;top:${34 * s}px;width:0;height:${16 * s}px;background-image:url(${guiURL(A, 'gs:container/furnace/burn_progress')});background-size:${24 * s}px ${16 * s}px;background-position:top left` });
       win.append(lit, burn);
       this.litEl = lit; this.burnEl = burn;
+      invSlots(8, 84);
+    } else if (this.screen === 'brew') {
+      win.appendChild(crop(A, 'gt:container/brewing_stand', 256, 256, 0, 0, 176, 166, s));
+      win.appendChild(label(this.title ?? 'Brewing Stand', 88, 6, s, { center: true }));
+      win.appendChild(label('Inventory', 8, 72, s));
+      const pot = () => ['potion'];
+      this.slot(win, ref('cont', 0), () => this.container?.items[0] ?? null, 56, 51, { sprites: pot });
+      this.slot(win, ref('cont', 1), () => this.container?.items[1] ?? null, 79, 58, { sprites: pot });
+      this.slot(win, ref('cont', 2), () => this.container?.items[2] ?? null, 102, 51, { sprites: pot });
+      this.slot(win, ref('cont', 3), () => this.container?.items[3] ?? null, 79, 17);
+      this.slot(win, ref('cont', 4), () => this.container?.items[4] ?? null, 17, 17, { sprites: () => ['brewing_fuel'] });
+      const bar = (k: string, x: number, y: number, w: number, hh: number, pos: string) => h('div', { class: 'mc-progress', style: `left:${x * s}px;top:${y * s}px;width:${w * s}px;height:${hh * s}px;background-image:url(${guiURL(A, `gs:container/brewing_stand/${k}`)});background-size:${w * s}px ${hh * s}px;background-position:${pos}` });
+      const prog = bar('brew_progress', 97, 16, 9, 0, 'top left'), bub = bar('bubbles', 63, 14, 12, 0, 'bottom left'), fuel = bar('fuel_length', 60, 44, 0, 4, 'top left');
+      prog.style.backgroundSize = `${9 * s}px ${28 * s}px`; bub.style.backgroundSize = `${12 * s}px ${29 * s}px`; fuel.style.backgroundSize = `${18 * s}px ${4 * s}px`;
+      win.append(prog, bub, fuel);
+      this.brewEls = { prog, bub, fuel };
       invSlots(8, 84);
     } else if (this.screen === 'chest' && (this.container?.items.length === 5 || this.container?.items.length === 9)) {
       const n = this.container!.items.length;
@@ -661,6 +779,28 @@ export class InventoryUI {
       this.anvilCost = cost;
       win.appendChild(cost);
       invSlots(8, 84);
+    } else if (this.screen === 'carto') {
+      win.appendChild(crop(A, 'gt:container/cartography_table', 256, 256, 0, 0, 176, 166, s));
+      win.appendChild(label(this.title ?? 'Cartography Table', 8, 4, s));
+      win.appendChild(label('Inventory', 8, 72, s));
+      const it = (i: number) => this.container?.items[i] ?? null;
+      const out = () => cartoResult(it(0), it(1));
+      this.slot(win, ref('cont', 0), () => it(0), 15, 15, { hint: () => 'Add a map' });
+      this.slot(win, ref('cont', 1), () => it(1), 15, 52, { hint: () => 'Add paper to zoom out, an empty map to copy, or a glass pane to lock' });
+      this.slot(win, null, () => out(), 145, 39, { action: () => { if (!out() || this.session?.me.inv.cursor) return; this.session!.anvil?.(null); audio.play('ui.click'); } });
+      const pv = h('canvas', { width: '128', height: '128', class: 'mc-layer', style: `left:${67 * s}px;top:${13 * s}px;width:${66 * s}px;height:${66 * s}px;image-rendering:pixelated` }) as HTMLCanvasElement;
+      win.appendChild(pv);
+      let seen = false;
+      const paint = () => {
+        if (!pv.isConnected) { if (!seen) window.setTimeout(paint, 100); return; }
+        seen = true;
+        const m = it(0)?.mp !== undefined ? this.session?.getMap?.(it(0)!.mp!) : null, g = pv.getContext('2d')!;
+        g.fillStyle = '#d8c8a0'; g.fillRect(0, 0, 128, 128);
+        if (m) { const img = g.createImageData(128, 128); for (let i = 0; i < 16384; i++) { const rgb = mapRGB(m.data.c[i]); const k = i * 4; if (rgb === null) { img.data[k] = 216; img.data[k + 1] = 200; img.data[k + 2] = 160; } else { img.data[k] = rgb >> 16; img.data[k + 1] = (rgb >> 8) & 255; img.data[k + 2] = rgb & 255; } img.data[k + 3] = 255; } g.putImageData(img, 0, 0); }
+        window.setTimeout(paint, 500);
+      };
+      paint();
+      invSlots(8, 84);
     } else if (this.screen === 'smith') {
       win.appendChild(crop(A, 'gt:container/smithing', 256, 256, 0, 0, 176, 166, s));
       win.appendChild(label(this.title ?? 'Upgrade Gear', 44, 15, s));
@@ -669,14 +809,83 @@ export class InventoryUI {
       const it = (i: number) => this.container?.items[i] ?? null;
       const hasT = () => it(0)?.id === I.UPGRADE_TEMPLATE;
       const hasTrim = () => isTrimTemplate(it(0)?.id ?? 0);
-      this.slot(win, ref('cont', 0), () => it(0), 8, 48, { ghosts: () => SMITH_TEMPLATES, hint: () => 'Add a Smithing Template' });
-      this.slot(win, ref('cont', 1), () => it(1), 26, 48, { ghosts: () => (hasT() ? SMITH_BASES : hasTrim() ? TRIM_BASES : []), hint: () => (hasT() ? 'Add Diamond armor, a weapon or a tool' : hasTrim() ? 'Add a piece of armor' : '') });
-      this.slot(win, ref('cont', 2), () => it(2), 44, 48, { ghosts: () => (hasT() ? SMITH_ADDS : hasTrim() ? TRIM_ADDS : []), hint: () => (hasT() ? 'Add a Netherite Ingot' : hasTrim() ? 'Add an ingot or crystal' : '') });
-      const err = sprite(A, 'gs:container/anvil/error', 28, 21, s, 63, 45);
+      this.slot(win, ref('cont', 0), () => it(0), 8, 48, { sprites: () => SMITH_TEMPLATES, hint: () => 'Add Smithing Template' });
+      this.slot(win, ref('cont', 1), () => it(1), 26, 48, { sprites: () => (hasT() ? SMITH_BASES : hasTrim() ? TRIM_BASES : []), hint: () => (hasT() ? 'Add diamond armor, weapon, or tool' : hasTrim() ? 'Add a piece of armor' : '') });
+      this.slot(win, ref('cont', 2), () => it(2), 44, 48, { sprites: () => (hasT() ? SMITH_ADDS : hasTrim() ? TRIM_SLOT_ADDS : []), hint: () => (hasT() ? 'Add Netherite Ingot' : hasTrim() ? 'Add ingot or crystal' : '') });
+      const err = sprite(A, guiURL(A, 'gs:container/smithing/error') ? 'gs:container/smithing/error' : 'gs:container/anvil/error', 28, 21, s, 65, 46);
       err.style.display = 'none';
       win.appendChild(err);
       this.smithErr = err;
       this.slot(win, null, () => out(), 98, 48, { action: () => { if (!out() || this.session?.me.inv.cursor) return; this.session!.anvil?.(null); audio.play('ui.click'); } });
+      invSlots(8, 84);
+    } else if (this.screen === 'beacon') {
+      win.appendChild(crop(A, 'gt:container/beacon', 256, 256, 0, 0, 230, 219, s));
+      win.appendChild(label('Primary Power', 30, 10, s));
+      win.appendChild(label('Secondary Power', 128, 10, s));
+      this.beaconBtns = []; this.beaconSig = '';
+      const mk = (p: Power, x: number, y: number, sec: boolean) => {
+        const el = h('div', { class: 'mc-layer beacon-btn', title: POWER_NAMES[p] + (sec && p !== 'regeneration' ? ' II' : ''), style: `left:${x * s}px;top:${y * s}px;width:${22 * s}px;height:${22 * s}px;cursor:pointer` });
+        const bg = h('div', { style: `position:absolute;inset:0;image-rendering:pixelated` });
+        const icon = guiURL(A, `gs:mob_effect/${p}`);
+        const ic = h('div', { style: `position:absolute;left:${2 * s}px;top:${2 * s}px;width:${18 * s}px;height:${18 * s}px;image-rendering:pixelated;${icon ? `background:url(${icon}) 0 0/100% 100%` : `font:${7 * s}px monospace;color:#fff;text-align:center;line-height:${18 * s}px`}` }, icon ? '' : POWER_NAMES[p].slice(0, 2));
+        el.append(bg, ic);
+        el.addEventListener('pointerenter', () => { el.dataset.hover = '1'; this.refreshBeacon(); });
+        el.addEventListener('pointerleave', () => { delete el.dataset.hover; this.refreshBeacon(); });
+        el.addEventListener('pointerdown', (e) => { e.stopPropagation(); if (el.dataset.off) return; if (sec) this.beaconSec = p; else this.beaconPri = p; this.refreshBeacon(); audio.play('ui.click'); });
+        win.appendChild(el); this.beaconBtns.push({ p, sec, el, bg });
+      };
+      POWER_TIERS.slice(0, 3).forEach((tier, i) => tier.forEach((p, j) => mk(p, 76 + j * 24 - (tier.length * 22 + (tier.length - 1) * 2) / 2, 22 + i * 25, false)));
+      mk('regeneration', 167 - 23, 47, true);
+      const up = h('div', { class: 'mc-layer', style: `left:${(167 + 1) * s}px;top:${47 * s}px;width:${22 * s}px;height:${22 * s}px;cursor:pointer` });
+      const upBg = h('div', { style: 'position:absolute;inset:0;image-rendering:pixelated' }), upIc = h('div', { class: 'beacon-up-ico', style: `position:absolute;left:${2 * s}px;top:${2 * s}px;width:${18 * s}px;height:${18 * s}px;image-rendering:pixelated;font:${8 * s}px monospace;color:#fff;text-align:center;line-height:${18 * s}px` });
+      up.append(upBg, upIc); win.appendChild(up);
+      up.addEventListener('pointerenter', () => { up.dataset.hover = '1'; this.refreshBeacon(); });
+      up.addEventListener('pointerleave', () => { delete up.dataset.hover; this.refreshBeacon(); });
+      up.addEventListener('pointerdown', (e) => { e.stopPropagation(); if (up.dataset.off || !this.beaconPri) return; this.beaconSec = this.beaconPri; this.refreshBeacon(); audio.play('ui.click'); });
+      this.beaconBtns.push({ p: 'up', sec: true, el: up, bg: upBg });
+      [[I.CINDERITE_INGOT, 20], [I.EMERALD, 41], [I.AETHERITE, 63], [I.GOLD_INGOT, 86], [I.IRON_INGOT, 108]].forEach(([id, x]) => win.appendChild(h('div', { class: 'mc-layer ico', style: `left:${x * s}px;top:${109 * s}px;width:${16 * s}px;height:${16 * s}px;${A.iconStyle(id, 16 * s)}` })));
+      this.slot(win, ref('cont', 0), () => this.container?.items[0] ?? null, 136, 110, { hint: () => 'Pay with an Iron Ingot, Gold Ingot, Emerald, Diamond or Netherite Ingot' });
+      const btnAt = (x: number, key: string, act: () => void) => { const u = guiURL(A, `gs:container/beacon/${key}`), b = guiURL(A, 'gs:container/beacon/button'); const el = h('div', { class: 'mc-layer', 'data-bkey': key, style: `left:${x * s}px;top:${107 * s}px;width:${22 * s}px;height:${22 * s}px;cursor:pointer;image-rendering:pixelated;${b ? `background:url(${b}) 0 0/100% 100%` : 'background:#3a3a4a'}` }, h('div', { style: `position:absolute;left:${2 * s}px;top:${2 * s}px;width:${18 * s}px;height:${18 * s}px;${u ? `background:url(${u}) 0 0/100% 100%` : `color:#fff;font:${10 * s}px monospace;text-align:center`}` }, u ? '' : key === 'confirm' ? 'OK' : 'X')); el.addEventListener('pointerdown', (e) => { e.stopPropagation(); act(); }); win.appendChild(el); };
+      btnAt(164, 'confirm', () => { if (!this.beaconPri || !this.container?.items[0]) return; this.session?.anvil?.(`beacon:${this.beaconPri}:${this.beaconSec ?? ''}`); audio.play('ui.click'); });
+      btnAt(190, 'cancel', () => this.close());
+      invSlots(36, 137);
+    } else if (this.screen === 'crafter') {
+      win.appendChild(crop(A, 'gt:container/crafter', 256, 256, 0, 0, 176, 166, s));
+      win.appendChild(label(this.title ?? 'Crafter', 8, 4, s));
+      win.appendChild(label('Inventory', 8, 72, s));
+      this.lockEls = [];
+      for (let i = 0; i < 9; i++) {
+        const x = 26 + (i % 3) * 18, y = 17 + Math.floor(i / 3) * 18;
+        this.slot(win, ref('cont', i), () => this.container?.items[i] ?? null, x, y, { hint: () => 'Click with an empty hand to lock this slot' });
+        const lk = sprite(A, 'gs:container/crafter/disabled_slot', 18, 18, s, x - 1, y - 1);
+        lk.style.pointerEvents = 'none'; lk.style.display = 'none';
+        win.appendChild(lk);
+        this.lockEls.push(lk);
+      }
+      this.slot(win, null, () => { const it = this.container?.items; if (!it || it.length < 9) return null; const r = findRecipe(it.slice(0, 9), 3); return r ? { id: r.result, count: r.count } : null; }, 134, 35, { action: () => {} });
+      invSlots(8, 84);
+    } else if (this.screen === 'loom') {
+      win.appendChild(crop(A, 'gt:container/loom', 256, 256, 0, 0, 176, 166, s));
+      win.appendChild(label(this.title ?? 'Loom', 8, 4, s));
+      win.appendChild(label('Inventory', 8, 72, s));
+      const it = (i: number) => this.container?.items[i] ?? null;
+      this.slot(win, ref('cont', 0), () => it(0), 13, 26, { hint: () => 'Add a banner' });
+      this.slot(win, ref('cont', 1), () => it(1), 33, 26, { hint: () => 'Add a dye' });
+      this.slot(win, ref('cont', 2), () => it(2), 23, 45, { hint: () => 'Add a banner pattern (optional)' });
+      this.slot(win, null, () => (this.loomSel ? loomResult(it(0), it(1), it(2), this.loomSel) : null), 143, 58, { action: () => {
+        if (!this.loomSel || this.session?.me.inv.cursor || !loomResult(it(0), it(1), it(2), this.loomSel)) return;
+        this.session!.anvil?.(this.loomSel);
+        audio.play('ui.click');
+      } });
+      const list = h('div', { class: 'mc-layer loom-list', style: `left:${60 * s}px;top:${13 * s}px;width:${58 * s}px;height:${57 * s}px;overflow-y:auto;overflow-x:hidden;display:flex;flex-wrap:wrap;align-content:flex-start` });
+      list.addEventListener('pointerdown', (e) => e.stopPropagation());
+      list.addEventListener('wheel', (e) => e.stopPropagation(), { passive: true });
+      win.appendChild(list);
+      this.loomList = list;
+      const prev = h('div', { class: 'mc-layer', style: `left:${141 * s}px;top:${8 * s}px;width:${20 * s}px;height:${40 * s}px;image-rendering:pixelated` });
+      win.appendChild(prev);
+      this.loomPrev = prev;
+      this.loomSig = '\u0000';
       invSlots(8, 84);
     } else if (this.screen === 'trade') {
       this.renderTrade(win, s, invSlots);
@@ -804,17 +1013,20 @@ export class InventoryUI {
     const info = this.trade;
     invSlots(108, 84);
     if (!info) { win.appendChild(label('...', 187, 6, s, { center: true })); return; }
+    const wander = info.prof === -1;
     const prof = PROFESSIONS[info.prof] ?? 'farmer';
     const lvl = levelFor(info.xp);
-    win.appendChild(label(`${PROF_TITLE[prof]} - ${LEVEL_NAMES[lvl]}`, 187, 6, s, { center: true }));
-    win.appendChild(sprite(A, 'gs:container/villager/experience_bar_background', 102, 5, s, 136, 16));
-    const next = LEVEL_XP[lvl + 1];
-    const frac = next === undefined ? 1 : (info.xp - LEVEL_XP[lvl]) / (next - LEVEL_XP[lvl]);
-    const cur = h('div', { class: 'mc-progress', style: `left:${136 * s}px;top:${16 * s}px;width:${Math.round(102 * frac) * s}px;height:${5 * s}px;background-image:url(${guiURL(A, 'gs:container/villager/experience_bar_current')});background-size:${102 * s}px ${5 * s}px` });
-    win.appendChild(cur);
+    win.appendChild(label(wander ? 'Wandering Trader' : `${PROF_TITLE[prof]} - ${LEVEL_NAMES[lvl]}`, 187, 6, s, { center: true }));
+    if (!wander) {
+      win.appendChild(sprite(A, 'gs:container/villager/experience_bar_background', 102, 5, s, 136, 16));
+      const next = LEVEL_XP[lvl + 1];
+      const frac = next === undefined ? 1 : (info.xp - LEVEL_XP[lvl]) / (next - LEVEL_XP[lvl]);
+      const cur = h('div', { class: 'mc-progress', style: `left:${136 * s}px;top:${16 * s}px;width:${Math.round(102 * frac) * s}px;height:${5 * s}px;background-image:url(${guiURL(A, 'gs:container/villager/experience_bar_current')});background-size:${102 * s}px ${5 * s}px` });
+      win.appendChild(cur);
+    }
     const era = this.session?.info.era;
-    const OFF = villagerOffers(prof, info.seed ?? 0, era);
-    const offers = unlocked(prof, info.xp, info.seed ?? 0, era);
+    const OFF = wander ? wanderOffers(info.seed ?? 0) : this.heroed(villagerOffers(prof, info.seed ?? 0, era, info.vt ?? 0));
+    const offers = wander ? OFF.map((_, i) => i) : unlocked(prof, info.xp, info.seed ?? 0, era, info.vt ?? 0);
     if (!offers.includes(this.tradeSel)) this.tradeSel = offers[0] ?? 0;
     const maxScroll = Math.max(0, offers.length - 7);
     this.tradeScroll = Math.min(this.tradeScroll, maxScroll);
@@ -858,7 +1070,14 @@ export class InventoryUI {
     const info = this.trade;
     if (!info || !this.session) return;
     const prof = PROFESSIONS[info.prof] ?? 'farmer';
-    for (const { el, i } of this.tradeAffordEls) el.classList.toggle('poor', !canAfford(this.session.me.inv, villagerOffers(prof, info.seed ?? 0, this.session?.info.era)[i]));
+    for (const { el, i } of this.tradeAffordEls) el.classList.toggle('poor', !canAfford(this.session.me.inv, this.heroed(villagerOffers(prof, info.seed ?? 0, this.session?.info.era, info.vt ?? 0))[i]));
+  }
+
+  heroLevel = 0;
+  private heroed<T extends { cost: ItemStack[] }>(list: T[]): T[] {
+    const cut = this.trade?.cut ?? 0;
+    if (!this.heroLevel && !cut) return list;
+    return list.map((o) => ({ ...o, cost: o.cost.map((c, i) => (i === 0 ? { ...c, count: curedCost(this.heroLevel ? heroCost(c.count, this.heroLevel) : c.count, cut) } : c)) }));
   }
 
   private showGhost(r: Recipe): void {

@@ -1,5 +1,5 @@
 import { dbAll, dbDelete, dbGet, dbPut, dbPutMany, dbKeys, prefixRange } from '../storage/db';
-import { importPack, ImportedPack, PackManifest, FaceOverride, AnimInfo, packStale } from './ResourcePackImporter';
+import { importPack, ImportedPack, PackManifest, FaceOverride, AnimInfo, packStale, upgradeMode } from './ResourcePackImporter';
 import { isRawImage, rawToImageData } from './tga';
 import { getSettings, updateSettings } from '../storage/Settings';
 
@@ -70,6 +70,12 @@ class Manager {
   async stale(): Promise<PackManifest[]> {
     const all = await dbAll<PackManifest>('packs');
     return all.filter((m) => packStale(m));
+  }
+
+  async upgradeMode(ids: string[]): Promise<'none' | 'background' | 'blocking'> {
+    const ms: PackManifest[] = [];
+    for (const id of ids) { const m = await dbGet<PackManifest>('packs', id); if (m) ms.push(m); }
+    return upgradeMode(ms);
   }
 
   private running: Promise<{ upgraded: string[]; missing: string[] }> | null = null;

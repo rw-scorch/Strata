@@ -1,12 +1,16 @@
+import { PAINTINGS } from '../core/sim/painting';
 import { TRIM_PATTERNS } from '../core/trimData';
 import { COLORS } from '../core/blocks';
 import { unzipSync } from 'fflate';
 import { BLOCKS, B, CAVE_TEX, SPRITE_BLOCKS } from '../core/blocks';
 import { ITEMS } from '../core/items';
+import { MAP_DECO_FILES } from '../core/maps';
 import { decodeTGA } from './tga';
 import { GAME_VERSION } from '../core/constants';
 
 export type PackFormat = 'java' | 'bedrock';
+
+export const PACK_PARTICLES = ['geyser_plume', 'geyser_poof', 'geyser_base', 'noxious_gas', 'bubble', 'campfire_cosy_smoke', 'smoke', 'cloud', 'splash', 'falling_water', 'heart', 'crit', 'enchanted_hit', 'damage_indicator', 'sweep_attack'] as const;
 
 export interface FaceOverride { px?: string; nx?: string; py?: string; ny?: string; pz?: string; nz?: string; front?: string; overlay?: string; }
 
@@ -47,7 +51,8 @@ export interface PackManifest {
 }
 
 
-export const IMPORTER_VERSION = 34;
+export const IMPORTER_VERSION = 52;
+export const PACK_MODELS = ['straw_bed_head', 'straw_bed_foot'];
 
 export const CATALOG = (() => {
   let h = 2166136261;
@@ -60,11 +65,23 @@ export function packStale(m: { importer?: number; catalog?: string; game?: strin
   return (m.importer ?? 0) < IMPORTER_VERSION || m.catalog !== CATALOG || m.game !== GAME_VERSION;
 }
 
-export const GUI_SPRITES = [
-  'container/slot_highlight_back', 'container/slot_highlight_front', 'container/furnace/burn_progress', 'container/furnace/lit_progress',
+export function upgradeMode(packs: { importer?: number; catalog?: string; game?: string }[]): 'none' | 'background' | 'blocking' {
+  let mode: 'none' | 'background' | 'blocking' = 'none';
+  for (const m of packs) {
+    if (!packStale(m)) continue;
+    if ((m.importer ?? 0) < IMPORTER_VERSION || m.catalog !== CATALOG) return 'blocking';
+    mode = 'background';
+  }
+  return mode;
+}
+
+export const SLOT_SPRITES = ['potion', 'brewing_fuel', 'helmet', 'chestplate', 'leggings', 'boots', 'sword', 'pickaxe', 'axe', 'hoe', 'shovel', 'spear', 'ingot', 'redstone_dust', 'lapis_lazuli', 'quartz', 'diamond', 'emerald', 'amethyst_shard', 'smithing_template_armor_trim', 'smithing_template_netherite_upgrade'];
+export const GUI_SPRITES = [...SLOT_SPRITES.map((n) => `container/slot/${n}`), 'container/beacon/button', 'container/beacon/button_disabled', 'container/beacon/button_highlighted', 'container/beacon/button_selected', 'container/beacon/confirm', 'container/beacon/cancel', 'mob_effect/speed', 'mob_effect/haste', 'mob_effect/resistance', 'mob_effect/jump_boost', 'mob_effect/strength', 'mob_effect/regeneration', 'container/crafter/disabled_slot', 'container/crafter/powered_redstone', 'container/crafter/unpowered_redstone', 'container/loom/pattern', 'container/loom/pattern_selected', 'container/loom/pattern_highlighted', 'hud/raid_bar_background', 'hud/raid_bar_progress', 
+  ...['join', 'join_highlighted', 'move_up', 'move_up_highlighted', 'move_down', 'move_down_highlighted', 'unreachable', 'incompatible', ...[1, 2, 3, 4, 5].flatMap((i) => [`ping_${i}`, `pinging_${i}`])].map((k) => `server_list/${k}`),
+  'container/slot_highlight_back', 'container/slot_highlight_front', 'container/furnace/burn_progress', 'container/furnace/lit_progress', 'container/brewing_stand/brew_progress', 'container/brewing_stand/bubbles', 'container/brewing_stand/fuel_length',
   'container/enchanting_table/enchantment_slot', 'container/enchanting_table/enchantment_slot_disabled', 'container/enchanting_table/enchantment_slot_highlighted',
   ...[1, 2, 3].flatMap((i) => [`container/enchanting_table/level_${i}`, `container/enchanting_table/level_${i}_disabled`]),
-  'container/anvil/text_field', 'container/anvil/text_field_disabled', 'container/anvil/error',
+  'container/anvil/text_field', 'container/anvil/text_field_disabled', 'container/anvil/error', 'container/smithing/error',
   'container/villager/experience_bar_background', 'container/villager/experience_bar_current', 'container/villager/out_of_stock', 'container/villager/trade_arrow', 'container/villager/trade_arrow_out_of_stock', 'container/villager/scroller', 'container/villager/scroller_disabled',
   'container/creative_inventory/scroller', 'container/creative_inventory/scroller_disabled',
   ...[1, 2, 3, 4, 5, 6, 7].flatMap((i) => [`container/creative_inventory/tab_top_selected_${i}`, `container/creative_inventory/tab_top_unselected_${i}`, `container/creative_inventory/tab_bottom_selected_${i}`, `container/creative_inventory/tab_bottom_unselected_${i}`]),
@@ -75,7 +92,7 @@ export const GUI_SPRITES = [
   'recipe_book/page_forward', 'recipe_book/page_backward', 'recipe_book/page_forward_highlighted', 'recipe_book/page_backward_highlighted', 'recipe_book/tab', 'recipe_book/tab_selected',
   'recipe_book/filter_enabled', 'recipe_book/filter_disabled', 'recipe_book/filter_enabled_highlighted', 'recipe_book/filter_disabled_highlighted', 'hud/hotbar_offhand_left', 'container/slot/shield', 'icon/search',
 ];
-export const GUI_TEXTURES = ['container/enchanting_table', 'container/anvil', 'container/smithing', 'container/inventory', 'container/crafting_table', 'container/furnace', 'container/generic_54', 'container/hopper', 'container/dispenser', 'container/villager', 'container/creative_inventory/tab_items', 'container/creative_inventory/tab_item_search', 'container/creative_inventory/tab_inventory', 'recipe_book', 'menu_background', 'header_separator', 'footer_separator', 'inworld_menu_background'];
+export const GUI_TEXTURES = ['container/brewing_stand', 'container/beacon', 'container/crafter', 'container/loom', 'container/enchanting_table', 'container/anvil', 'container/smithing', 'container/cartography_table', 'container/inventory', 'container/crafting_table', 'container/furnace', 'container/generic_54', 'container/hopper', 'container/dispenser', 'container/villager', 'container/creative_inventory/tab_items', 'container/creative_inventory/tab_item_search', 'container/creative_inventory/tab_inventory', 'recipe_book', 'menu_background', 'header_separator', 'footer_separator', 'inworld_menu_background'];
 
 
 export interface PackFiles { [path: string]: Uint8Array; }
@@ -85,8 +102,94 @@ export interface ImportedPack { manifest: PackManifest; files: PackFiles; icon: 
 export { JAVA_BLOCK_NAMES } from './javaNames';
 import { JAVA_BLOCK_NAMES } from './javaNames';
 
-const skipModel = (b: { key: string; id: number }) => SKIP_MODEL.has(b.key) || (b.id >= 1024 && /(_fence|_fence_gate|_wall|_pane|^slab2|^stairs2)$/.test(b.key));
-const SKIP_MODEL = new Set(['moss_carpet', 'azalea', 'flowering_azalea', 'hanging_roots', 'cave_vines', 'cave_vines_lit', 'spore_blossom', 'big_dripleaf', 'big_dripleaf_stem', 'small_dripleaf', 'glow_lichen', 'pointed_dripstone', 'sculk_vein', 'sculk_sensor', 'sculk_shrieker', 'chest', 'oak_door', 'torch', 'ladder', 'water', 'lava', 'air', 'wheat', 'nether_wart', 'nether_brick_fence', 'carrots', 'potatoes', 'beetroots', 'lectern', 'brewing_stand', 'cauldron', 'grindstone', 'stonecutter', 'bell', 'lantern', 'cake', 'composter', 'lily_pad', 'redstone_wire', 'redstone_torch', 'unlit_redstone_torch', 'lever', 'stone_button', 'oak_button', 'stone_pressure_plate', 'oak_pressure_plate', 'repeater', 'comparator', 'redstone_lamp_lit', 'observer', 'piston', 'sticky_piston', 'piston_head', 'moving_piston', 'hopper', 'dropper', 'dispenser', 'end_rod', 'chorus_plant', 'chorus_flower', 'end_portal_frame', 'end_portal', 'end_gateway', 'dragon_egg', 'dragon_head', 'soul_torch', 'soul_lantern', 'campfire', 'soul_campfire', 'respawn_anchor']);
+const skipModel = (b: { key: string; id: number }) => SKIP_MODEL.has(b.key) || (b.id >= 1024 && /(_fence|_fence_gate|_wall|_pane|_door|^slab2|^stairs2)$/.test(b.key));
+export const PASTURE_ENTITY_FILES: [string, string[]][] = (() => {
+  const out: [string, string[]][] = [];
+  for (const c of ['temperate', 'warm', 'cold']) out.push([`cow_${c}`, [`textures/entity/cow/cow_${c}`, ...(c === 'temperate' ? ['textures/entity/cow/cow'] : [])]]);
+  for (const c of ['red', 'brown']) out.push([`mooshroom_${c}`, [`textures/entity/cow/mooshroom_${c}`, `textures/entity/cow/${c}_mooshroom`]]);
+  for (const c of ['white', 'creamy', 'chestnut', 'brown', 'black', 'gray', 'darkbrown']) out.push([`horse_${c}`, [`textures/entity/horse/horse_${c}`]]);
+  for (const m of ['white', 'whitefield', 'whitedots', 'blackdots']) out.push([`horse_markings_${m}`, [`textures/entity/horse/horse_markings_${m}`]]);
+  out.push(['donkey', ['textures/entity/horse/donkey']], ['mule', ['textures/entity/horse/mule']]);
+  for (const c of ['', 'ashen', 'black', 'chestnut', 'rusty', 'snowy', 'spotted', 'striped', 'woods']) for (const s of ['', '_tame', '_angry']) {
+    const b = c ? `wolf_${c}` : 'wolf';
+    out.push([`${b}${s}`, [`textures/entity/wolf/${b}${s}`]]);
+  }
+  for (const c of ['tabby', 'black', 'red', 'siamese', 'british_shorthair', 'calico', 'persian', 'ragdoll', 'white', 'jellie', 'all_black']) out.push([`cat_${c}`, [`textures/entity/cat/cat_${c}`, `textures/entity/cat/${c}`]]);
+  out.push(['ocelot', ['textures/entity/cat/ocelot']]);
+  out.push(['iron_golem', ['textures/entity/iron_golem/iron_golem', 'textures/entity/iron_golem']]);
+  out.push(['snow_golem', ['textures/entity/snow_golem/snow_golem', 'textures/entity/snow_golem', 'textures/entity/snowman']]);
+  for (const c of ['creamy', 'white', 'brown', 'gray']) out.push([`llama_${c}`, [`textures/entity/llama/llama_${c}`, `textures/entity/llama/${c}`]]);
+  out.push(['camel', ['textures/entity/camel/camel']]);
+  return out;
+})();
+
+export const NIGHT_ENTITY_FILES: [string, string[]][] = [
+  ['creeper', ['textures/entity/creeper/creeper', 'textures/entity/creeper']], ['slime', ['textures/entity/slime/slime', 'textures/entity/slime']],
+  ['witch', ['textures/entity/witch/witch', 'textures/entity/witch']], ['husk', ['textures/entity/zombie/husk']], ['zombie_villager', ['textures/entity/zombie_villager/zombie_villager']],
+  ['stray', ['textures/entity/skeleton/stray']], ['stray_overlay', ['textures/entity/skeleton/stray_overlay']],
+  ['bogged', ['textures/entity/skeleton/bogged']], ['bogged_overlay', ['textures/entity/skeleton/bogged_overlay']],
+  ['drowned', ['textures/entity/zombie/drowned']], ['drowned_outer_layer', ['textures/entity/zombie/drowned_outer_layer']], ['frostbite', ['textures/entity/zombie/frostbite']], ['frostbite_outer_layer', ['textures/entity/zombie/frostbite_outer_layer']],
+  ['cave_spider', ['textures/entity/spider/cave_spider']], ['silverfish', ['textures/entity/silverfish/silverfish', 'textures/entity/silverfish']],
+  ['phantom', ['textures/entity/phantom/phantom', 'textures/entity/phantom']], ['phantom_eyes', ['textures/entity/phantom/phantom_eyes', 'textures/entity/phantom_eyes']],
+  ['trapped', ['textures/entity/chest/trapped']], ['trapped_left', ['textures/entity/chest/trapped_left']], ['trapped_right', ['textures/entity/chest/trapped_right']],
+];
+
+export const TIDE_ENTITY_FILES: [string, string[]][] = [
+  ['cod', ['textures/entity/fish/cod']], ['salmon', ['textures/entity/fish/salmon']], ['pufferfish', ['textures/entity/fish/pufferfish']],
+  ...(['a', 'b'] as const).flatMap((s): [string, string[]][] => [[`tropical_${s}`, [`textures/entity/fish/tropical_${s}`]], ...[1, 2, 3, 4, 5, 6].map((n): [string, string[]] => [`tropical_${s}_pattern_${n}`, [`textures/entity/fish/tropical_${s}_pattern_${n}`]])]),
+  ['squid', ['textures/entity/squid/squid', 'textures/entity/squid']], ['glow_squid', ['textures/entity/squid/glow_squid']],
+  ['dolphin', ['textures/entity/dolphin/dolphin', 'textures/entity/dolphin']], ['turtle', ['textures/entity/turtle/turtle', 'textures/entity/turtle/big_sea_turtle']],
+  ...['lucy', 'wild', 'gold', 'cyan', 'blue'].map((c): [string, string[]] => [`axolotl_${c}`, [`textures/entity/axolotl/axolotl_${c}`]]),
+  ...['temperate', 'warm', 'cold'].map((c): [string, string[]] => [`frog_${c}`, [`textures/entity/frog/frog_${c}`, `textures/entity/frog/${c}_frog`]]),
+  ['tadpole', ['textures/entity/tadpole/tadpole']],
+  ['guardian', ['textures/entity/guardian/guardian', 'textures/entity/guardian']], ['guardian_elder', ['textures/entity/guardian/guardian_elder', 'textures/entity/guardian_elder']],
+];
+
+export const WILD_ENTITY_FILES: [string, string[]][] = [
+  ['fox', ['textures/entity/fox/fox']], ['fox_sleep', ['textures/entity/fox/fox_sleep']],
+  ['fox_snow', ['textures/entity/fox/fox_snow', 'textures/entity/fox/snow_fox']], ['fox_snow_sleep', ['textures/entity/fox/fox_snow_sleep', 'textures/entity/fox/snow_fox_sleep']],
+  ...['', '_angry', '_nectar', '_angry_nectar'].map((s): [string, string[]] => [`bee${s}`, [`textures/entity/bee/bee${s}`]]),
+  ['panda', ['textures/entity/panda/panda']],
+  ...['lazy', 'worried', 'playful', 'aggressive', 'weak', 'brown'].map((g): [string, string[]] => [`panda_${g}`, [`textures/entity/panda/panda_${g}`, `textures/entity/panda/${g}_panda`]]),
+  ...['red_blue', 'blue', 'green', 'yellow_blue', 'grey'].map((c): [string, string[]] => [`parrot_${c}`, [`textures/entity/parrot/parrot_${c}`]]),
+  ['goat', ['textures/entity/goat/goat']], ['polarbear', ['textures/entity/bear/polarbear']],
+  ['wandering_trader', ['textures/entity/wandering_trader/wandering_trader', 'textures/entity/wandering_trader']],
+  ['armadillo', ['textures/entity/armadillo/armadillo', 'textures/entity/armadillo']],
+  ['sniffer', ['textures/entity/sniffer/sniffer']], ['allay', ['textures/entity/allay/allay']],
+];
+
+export const RAID_ENTITY_FILES: [string, string[]][] = [
+  ...['pillager', 'vindicator', 'evoker', 'vex', 'vex_charging', 'ravager', 'evoker_fangs'].map((k): [string, string[]] => [k, [`textures/entity/illager/${k}`]]),
+  ['banner_base', ['textures/entity/banner/banner_base', 'textures/entity/banner_base']],
+  ...['base', 'stripe_bottom', 'stripe_top', 'stripe_left', 'stripe_right', 'stripe_center', 'stripe_middle', 'stripe_downright', 'stripe_downleft', 'small_stripes', 'cross', 'straight_cross', 'triangle_bottom', 'triangle_top', 'triangles_bottom', 'triangles_top', 'diagonal_left', 'diagonal_right', 'diagonal_up_left', 'diagonal_up_right', 'half_vertical', 'half_vertical_right', 'half_horizontal', 'half_horizontal_bottom', 'square_bottom_left', 'square_bottom_right', 'square_top_left', 'square_top_right', 'circle', 'rhombus', 'border', 'gradient', 'gradient_up', 'flower', 'skull', 'globe'].map((k): [string, string[]] => [`banner_pat_${k}`, [`textures/entity/banner/${k}`]]),
+  ['pot_base', ['textures/entity/decorated_pot/decorated_pot_base']], ['pot_side', ['textures/entity/decorated_pot/decorated_pot_side']],
+  ...['angler', 'archer', 'arms_up', 'blade', 'brewer', 'explorer', 'miner', 'mourner', 'plenty', 'prize', 'shelter', 'skull', 'snort'].map((k): [string, string[]] => [`potp_${k}`, [`textures/entity/decorated_pot/${k}_pottery_pattern`]]),
+];
+
+export const VEIL_ENTITY_FILES: [string, string[]][] = [
+  ['creaking', ['textures/entity/creaking/creaking']], ['creaking_eyes', ['textures/entity/creaking/creaking_eyes']],
+  ['happy_ghast', ['textures/entity/ghast/happy_ghast']], ['happy_ghast_baby', ['textures/entity/ghast/happy_ghast_baby']],
+  ['wither', ['textures/entity/wither/wither']], ['wither_armor', ['textures/entity/wither/wither_armor']], ['wither_invulnerable', ['textures/entity/wither/wither_invulnerable']],
+  ['beacon_beam', ['textures/entity/beacon/beacon_beam']],
+  ['straw_bed', ['textures/block/straw_bed']],
+  ['armorstand', ['textures/entity/armorstand/armorstand', 'textures/entity/armorstand/wood']],
+  ['trident', ['textures/entity/trident/trident', 'textures/entity/trident']], ['trident_riptide', ['textures/entity/trident/trident_riptide', 'textures/entity/trident_riptide']],
+  ...[...PAINTINGS.map((p) => p.key), 'back'].map((k): [string, string[]] => [`painting_${k}`, [`textures/painting/${k}`]]),
+  ['map_background', ['textures/map/map_background']], ...['player', 'player_off_map', 'player_off_limits', 'frame', ...MAP_DECO_FILES].map((k): [string, string[]] => [`map_${k}`, [`textures/map/decorations/${k}`]]),
+  ['fishing_hook', ['textures/entity/fishing/fishing_hook', 'textures/entity/fishing_hook']], ['lead_knot', ['textures/entity/lead_knot/lead_knot', 'textures/entity/lead_knot']],
+  ...['white', 'orange', 'magenta', 'light_blue', 'yellow', 'lime', 'pink', 'gray', 'light_gray', 'cyan', 'purple', 'blue', 'brown', 'green', 'red', 'black'].map((c): [string, string[]] => [`cushion_${c}`, [`textures/entity/cushion/${c}_cushion`]]),
+  ...['white', 'orange', 'magenta', 'light_blue', 'yellow', 'lime', 'pink', 'gray', 'light_gray', 'cyan', 'purple', 'blue', 'brown', 'green', 'red', 'black'].map((c): [string, string[]] => [`harness_${c}`, [`textures/entity/equipment/happy_ghast_body/${c}_harness`]]),
+];
+
+export const ECHO_ENTITY_FILES: [string, string[]][] = [
+  ['warden', ['textures/entity/warden/warden']],
+  ...['bioluminescent_layer', 'heart', 'pulsating_spots_1', 'pulsating_spots_2'].map((k): [string, string[]] => [`warden_${k}`, [`textures/entity/warden/warden_${k}`]]),
+  ...['', '_exposed', '_weathered', '_oxidized'].flatMap((o): [string, string[]][] => [[`copper_golem${o}`, [`textures/entity/copper_golem/copper_golem${o}`]], [`copper_golem_eyes${o}`, [`textures/entity/copper_golem/copper_golem_eyes${o}`]]]),
+  ['chest_copper', ['textures/entity/chest/copper']], ['chest_copper_left', ['textures/entity/chest/copper_left']], ['chest_copper_right', ['textures/entity/chest/copper_right']],
+  ...['exposed', 'weathered', 'oxidized'].flatMap((st): [string, string[]][] => ['', '_left', '_right'].map((k): [string, string[]] => [`chest_copper_${st}${k}`, [`textures/entity/chest/copper_${st}${k}`]])),
+];
+
+const SKIP_MODEL = new Set(['cactus', 'melon_stem', 'pumpkin_stem', 'attached_melon_stem', 'attached_pumpkin_stem', 'cocoa', 'pink_petals', 'wildflowers', 'firefly_bush', 'cactus_flower', 'bush', 'trapped_chest', 'daylight_detector', 'daylight_detector_inverted', 'moss_carpet', 'azalea', 'flowering_azalea', 'hanging_roots', 'cave_vines', 'cave_vines_lit', 'spore_blossom', 'big_dripleaf', 'big_dripleaf_stem', 'small_dripleaf', 'glow_lichen', 'pointed_dripstone', 'sculk_vein', 'sculk_sensor', 'sculk_shrieker', 'chest', 'oak_door', 'torch', 'ladder', 'water', 'lava', 'air', 'wheat', 'nether_wart', 'nether_brick_fence', 'carrots', 'potatoes', 'beetroots', 'lectern', 'brewing_stand', 'cauldron', 'grindstone', 'stonecutter', 'bell', 'lantern', 'cake', 'composter', 'lily_pad', 'redstone_wire', 'redstone_torch', 'unlit_redstone_torch', 'lever', 'stone_button', 'oak_button', 'stone_pressure_plate', 'oak_pressure_plate', 'repeater', 'comparator', 'redstone_lamp_lit', 'observer', 'piston', 'sticky_piston', 'piston_head', 'moving_piston', 'hopper', 'dropper', 'dispenser', 'end_rod', 'chorus_plant', 'chorus_flower', 'end_portal_frame', 'end_portal', 'end_gateway', 'dragon_egg', 'dragon_head', 'soul_torch', 'soul_lantern', 'campfire', 'soul_campfire', 'respawn_anchor']);
 
 const all6 = (t: string) => ({ px: t, nx: t, py: t, ny: t, pz: t, nz: t });
 const RS_FACES: Record<string, Record<string, string>> = {
@@ -112,7 +215,7 @@ const RS6_TEX = ['observer_back', 'observer_back_on', 'piston_inner', 'hopper_in
 
 const JAVA_ITEM_NAMES: Record<string, string> = {
   aetherite: 'diamond', raw_pork: 'porkchop', cooked_pork: 'cooked_porkchop', raw_mutton: 'mutton', raw_poultry: 'chicken',
-  cooked_poultry: 'cooked_chicken', oak_door_item: 'oak_door', blastpowder: 'gunpowder', firestriker: 'flint_and_steel', crossbow: 'crossbow_standby', nether_wart_item: 'nether_wart', compass: 'compass_16', clock: 'clock_00', cinderite_upgrade_smithing_template: 'netherite_upgrade_smithing_template',
+  cooked_poultry: 'cooked_chicken', oak_door_item: 'oak_door', blastpowder: 'gunpowder', firestriker: 'flint_and_steel', crossbow: 'crossbow_standby', nether_wart_item: 'nether_wart', compass: 'compass_16', recovery_compass: 'recovery_compass_16', clock: 'clock_00', cinderite_upgrade_smithing_template: 'netherite_upgrade_smithing_template',
 };
 
 export function langKeys(key: string, block: boolean): string[] {
@@ -406,13 +509,13 @@ export async function importPack(fileName: string, data: Uint8Array): Promise<Im
     }
     for (const b of BLOCKS) if (b && b.id && skipModel(b)) {
       const extra: Record<string, string[]> = {
-        chest: [], oak_door: ['block/oak_door_top', 'block/oak_door_bottom'], torch: ['block/torch'], ladder: ['block/ladder'],
+        chest: [], cactus: ['block/cactus_side', 'block/cactus_top', 'block/cactus_bottom'], oak_door: ['block/oak_door_top', 'block/oak_door_bottom'], torch: ['block/torch'], ladder: ['block/ladder'],
         water: ['block/water_still', 'block/water_flow'], lava: ['block/lava_still', 'block/lava_flow'], wheat: Array.from({ length: 8 }, (_, i) => `block/wheat_stage${i}`), nether_wart: [0, 1, 2].map((i) => `block/nether_wart_stage${i}`), carrots: [0, 1, 2, 3].map((i) => `block/carrots_stage${i}`), potatoes: [0, 1, 2, 3].map((i) => `block/potatoes_stage${i}`), beetroots: [0, 1, 2, 3].map((i) => `block/beetroots_stage${i}`), lily_pad: ['block/lily_pad'], air: [],
       };
       for (const t of extra[b.key] ?? []) needTex.add(t);
       if (b.render === 'boxes' || b.id >= 1024) for (const f of new Set([...Object.values(b.faces), b.front].filter(Boolean) as string[])) needTex.add(`block/${f}`);
     }
-    for (const t of [...RS6_TEX, ...CAVE_TEX, 'chorus_flower_dead', 'end_portal_frame_eye', 'campfire_log_lit', 'campfire_fire', 'soul_campfire_log_lit', 'soul_campfire_fire', 'respawn_anchor_side1', 'respawn_anchor_side2', 'respawn_anchor_side3', 'respawn_anchor_side4', 'respawn_anchor_top', 'item_frame', 'glow_item_frame', 'glass_pane_top', ...COLORS.map((c) => `${c}_stained_glass_pane_top`)]) needTex.add(`block/${t}`);
+    for (const t of [...RS6_TEX, ...CAVE_TEX, 'bamboo_stalk', 'scaffolding_side', 'scaffolding_top', 'scaffolding_bottom', 'pitcher_crop_top_stage_4', 'bee_nest_front_honey', 'beehive_front_honey', 'chorus_flower_dead', 'end_portal_frame_eye', 'campfire_log_lit', 'campfire_fire', 'soul_campfire_log_lit', 'soul_campfire_fire', 'respawn_anchor_side1', 'respawn_anchor_side2', 'respawn_anchor_side3', 'respawn_anchor_side4', 'respawn_anchor_top', 'item_frame', 'glow_item_frame', 'glass_pane_top', ...COLORS.map((c) => `${c}_stained_glass_pane_top`)]) needTex.add(`block/${t}`);
     for (let i = 0; i < 10; i++) needTex.add(`block/destroy_stage_${i}`);
     for (const k of ['grass_block_top', 'grass_block_side', 'grass_block_side_overlay', 'grass_block_snow', 'farmland_moist']) needTex.add(`block/${k}`);
     const itemModelNames = new Map<string, string>();
@@ -431,6 +534,7 @@ export async function importPack(fileName: string, data: Uint8Array): Promise<Im
       itemTextures[key] = t;
       needTex.add(t);
     }
+    for (const [k, t] of [['potion', 'item/potion'], ['splash_potion', 'item/splash_potion'], ['lingering_potion', 'item/lingering_potion'], ['tipped_arrow', 'item/tipped_arrow_base']]) if (z.has(`assets/minecraft/textures/${t}.png`)) { itemTextures[k] = t; needTex.add(t); }
     special.chest = 'entity/chest/normal';
     special.sun = 'environment/celestial/sun';
     special.moon = 'environment/celestial/moon/full_moon';
@@ -443,10 +547,19 @@ export async function importPack(fileName: string, data: Uint8Array): Promise<Im
     special.bubble = 'gui/sprites/hud/air';
     special.fire_0 = 'block/fire_0'; special.fire_1 = 'block/fire_1';
     if (z.has('assets/minecraft/textures/entity/end_portal/end_portal.png')) special['tex:end_portal'] = 'entity/end_portal/end_portal';
+    for (const t of ['potion_overlay', 'tipped_arrow_head']) if (z.has(`assets/minecraft/textures/item/${t}.png`)) special[`tex:${t}`] = `item/${t}`;
+    for (const m of PACK_MODELS) {
+      const path = `assets/minecraft/models/block/${m}.json`;
+      r.load([path]);
+      const els = (r.get(path) as { elements?: unknown } | null)?.elements;
+      if (Array.isArray(els) && els.length && els.length <= 64) special[`model:${m}`] = JSON.stringify(els);
+    }
     if (z.has('assets/minecraft/textures/environment/end_sky.png')) special.end_sky = 'environment/end_sky';
     if (z.has('assets/minecraft/textures/entity/enderdragon/dragon.png')) special.dragon_tex = 'entity/enderdragon/dragon';
     for (const g of GUI_SPRITES) if (z.has(`assets/minecraft/textures/gui/sprites/${g}.png`)) special[`gs:${g}`] = `gui/sprites/${g}`;
+    for (const g of GUI_SPRITES) if (g.startsWith('mob_effect/') && !special[`gs:${g}`] && z.has(`assets/minecraft/textures/${g}.png`)) special[`gs:${g}`] = g;
     for (const g of GUI_TEXTURES) if (z.has(`assets/minecraft/textures/gui/${g}.png`)) special[`gt:${g}`] = `gui/${g}`;
+    if (z.has('assets/minecraft/textures/misc/unknown_server.png')) special['gx:misc/unknown_server'] = 'misc/unknown_server';
     if (z.has('assets/minecraft/textures/font/ascii.png')) {
       special.font_ascii = 'font/ascii';
       r.load(['assets/minecraft/font/include/default.json', 'assets/minecraft/font/default.json']);
@@ -502,7 +615,9 @@ export async function importPack(fileName: string, data: Uint8Array): Promise<Im
       gui_crosshair: firstOf('gui/sprites/hud/crosshair'),
       gui_slot: firstOf('gui/sprites/container/slot'),
     };
-    ['oak', 'birch', 'spruce', 'jungle', 'acacia', 'dark_oak', 'cherry', 'mangrove'].forEach((w, i) => {
+    for (const [k, alts] of [...PASTURE_ENTITY_FILES, ...NIGHT_ENTITY_FILES, ...TIDE_ENTITY_FILES, ...WILD_ENTITY_FILES, ...RAID_ENTITY_FILES, ...ECHO_ENTITY_FILES, ...VEIL_ENTITY_FILES]) ent[`ent_${k}`] = firstOf(...alts.map((a) => a.replace(/^textures\//, '')));
+    for (const [k, j] of [['wooden', 'wooden'], ['stone', 'stone'], ['iron', 'iron'], ['golden', 'golden'], ['aetherite', 'diamond'], ['copper', 'copper'], ['cinderite', 'netherite']]) ent[`held_${k}_spear`] = firstOf(`item/${j}_spear_in_hand`);
+    ['oak', 'birch', 'spruce', 'jungle', 'acacia', 'dark_oak', 'cherry', 'mangrove', 'pale_oak'].forEach((w, i) => {
       ent[`ent_boat_${i}`] = firstOf(`entity/boat/${w}`);
       ent[`ent_chest_boat_${i}`] = firstOf(`entity/chest_boat/${w}`);
       ent[`ent_sign_${i}`] = firstOf(`entity/signs/${w}`);
@@ -510,7 +625,10 @@ export async function importPack(fileName: string, data: Uint8Array): Promise<Im
     });
     ['steve', 'alex', 'ari', 'efe', 'kai', 'makena', 'noor', 'sunny', 'zuri'].forEach((n, i) => { ent[`ent_player${i}`] = firstOf(`entity/player/wide/${n}`, i === 0 ? 'entity/steve' : `entity/player/wide/${n}`); });
     for (const pr of ['farmer', 'librarian', 'toolsmith', 'armorer', 'butcher', 'fletcher', 'cleric', 'mason', 'fisherman', 'cartographer', 'leatherworker', 'shepherd', 'weaponsmith']) ent[`ent_vprof_${pr}`] = firstOf(`entity/villager/profession/${pr}`);
-    for (const [m, j] of [['leather', 'leather'], ['iron', 'iron'], ['gold', 'gold'], ['aetherite', 'diamond'], ['cinderite', 'netherite']]) {
+    for (const t of ['desert', 'jungle', 'savanna', 'snow', 'swamp', 'taiga']) ent[`ent_vtype_${t}`] = firstOf(`entity/villager/type/${t}`);
+    for (const pr of ['farmer', 'librarian', 'toolsmith', 'armorer', 'butcher', 'fletcher', 'cleric', 'mason', 'fisherman', 'cartographer', 'leatherworker', 'shepherd', 'weaponsmith']) ent[`ent_zvprof_${pr}`] = firstOf(`entity/zombie_villager/profession/${pr}`);
+    for (const t of ['plains', 'desert', 'jungle', 'savanna', 'snow', 'swamp', 'taiga']) ent[`ent_zvtype_${t}`] = firstOf(`entity/zombie_villager/type/${t}`);
+    for (const [m, j] of [['leather', 'leather'], ['iron', 'iron'], ['gold', 'gold'], ['aetherite', 'diamond'], ['cinderite', 'netherite'], ['copper', 'copper'], ['chainmail', 'chainmail']]) {
       ent[`ent_armor_${m}_1`] = firstOf(`entity/equipment/humanoid/${j}`, `models/armor/${j}_layer_1`);
       ent[`ent_armor_${m}_2`] = firstOf(`entity/equipment/humanoid_leggings/${j}`, `models/armor/${j}_layer_2`);
     }
@@ -523,7 +641,15 @@ export async function importPack(fileName: string, data: Uint8Array): Promise<Im
     for (const [k, v] of Object.entries(ent)) if (v) special[k] = v;
     const altMoon = z.list('assets/minecraft/textures/environment/').find((n) => /moon/.test(n) && n.endsWith('.png'));
     if (!z.has(`assets/minecraft/textures/${special.moon}.png`) && altMoon) special.moon = altMoon.replace('assets/minecraft/textures/', '').replace(/\.png$/, '');
-    for (const [k, v] of Object.entries(special)) if (k !== 'font_ascii_chars') needTex.add(v);
+    for (const [k, v] of Object.entries(special)) if (k !== 'font_ascii_chars' && !k.startsWith('model:')) needTex.add(v);
+    const pj = z.read(PACK_PARTICLES.map((t) => `assets/minecraft/particles/${t}.json`));
+    for (const t of PACK_PARTICLES) {
+      const j = parseJson(pj[`assets/minecraft/particles/${t}.json`]) as { textures?: unknown } | null;
+      const list = (Array.isArray(j?.textures) ? j!.textures as unknown[] : []).filter((x): x is string => typeof x === 'string').map((x) => `particle/${x.replace(/^minecraft:/, '')}`).filter((p) => z.has(`assets/minecraft/textures/${p}.png`)).slice(0, 16);
+      if (!list.length) continue;
+      special[`ptc_${t}`] = list.join('|');
+      for (const p of list) needTex.add(p);
+    }
     const texPaths: string[] = [];
     for (const t of needTex) { texPaths.push(`assets/minecraft/textures/${t}.png`); texPaths.push(`assets/minecraft/textures/${t}.png.mcmeta`); }
     const got = z.read(texPaths.filter((p) => z.has(p)));
@@ -542,7 +668,7 @@ export async function importPack(fileName: string, data: Uint8Array): Promise<Im
         report.animated++;
       }
     }
-    for (const k of Object.keys(special)) if (k !== 'font_ascii_chars' && !files[special[k]]) delete special[k];
+    for (const k of Object.keys(special)) if (k !== 'font_ascii_chars' && !k.startsWith('model:') && !files[special[k]]) delete special[k];
     for (const [k, fo] of Object.entries(blockFaces)) {
       for (const f of Object.keys(fo) as (keyof FaceOverride)[]) if (fo[f] && !files[fo[f]!]) delete fo[f];
       if (!Object.keys(fo).length) { delete blockFaces[k]; report.mappedBlocks--; }
@@ -623,7 +749,11 @@ export async function importPack(fileName: string, data: Uint8Array): Promise<Im
     add('s:ent_player0', ['textures/entity/steve']);
     add('s:ent_villager', ['textures/entity/villager2/villager', 'textures/entity/villager/villager']);
     add('s:ent_villager_type', ['textures/entity/villager2/biomes/biome_plains']);
+    for (const [k, alts] of [...PASTURE_ENTITY_FILES, ...NIGHT_ENTITY_FILES, ...TIDE_ENTITY_FILES, ...WILD_ENTITY_FILES, ...RAID_ENTITY_FILES, ...ECHO_ENTITY_FILES, ...VEIL_ENTITY_FILES]) add(`s:ent_${k}`, alts);
+    for (const [k, j] of [['wooden', 'wooden'], ['stone', 'stone'], ['iron', 'iron'], ['golden', 'golden'], ['aetherite', 'diamond'], ['copper', 'copper'], ['cinderite', 'netherite']]) add(`s:held_${k}_spear`, [`textures/item/${j}_spear_in_hand`]);
     for (const pr of ['farmer', 'librarian', 'toolsmith', 'armorer', 'butcher', 'fletcher', 'cleric', 'mason', 'fisherman', 'cartographer', 'leatherworker', 'shepherd', 'weaponsmith']) add(`s:ent_vprof_${pr}`, [`textures/entity/villager2/professions/${pr}`, `textures/entity/villager/profession/${pr}`]);
+    for (const pr of ['farmer', 'librarian', 'toolsmith', 'armorer', 'butcher', 'fletcher', 'cleric', 'mason', 'fisherman', 'cartographer', 'leatherworker', 'shepherd', 'weaponsmith']) add(`s:ent_zvprof_${pr}`, [`textures/entity/zombie_villager/profession/${pr}`]);
+    for (const t of ['plains', 'desert', 'jungle', 'savanna', 'snow', 'swamp', 'taiga']) add(`s:ent_zvtype_${t}`, [`textures/entity/zombie_villager/type/${t}`]);
     add('s:foliage_colormap', ['textures/colormap/foliage']);
     const paths = new Set<string>();
     for (const c of wanted.values()) for (const p of c) { paths.add(`${p}.png`); paths.add(`${p}.tga`); }

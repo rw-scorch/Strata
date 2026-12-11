@@ -16,6 +16,7 @@ import { ResourcePackManager } from '../resources/ResourcePackManager';
 import type { TextureAtlas } from '../resources/TextureAtlas';
 import { Panorama } from './mc/Panorama';
 import { mcButton, menuScale, menuSpread, NARROW } from './mc/Widgets';
+import { serverListScreen } from './ServerListScreen';
 import { drawLogo } from './mc/Logo';
 import { tooltip } from './mc/Gui';
 import { SHOP } from '../core/economy';
@@ -252,7 +253,7 @@ export class Menus {
         if (st.canManage) box.appendChild(h('button', { class: 'btn small', onclick: async () => { const x = await supporterRequest('portal'); if (!x.ok) { toast(x.error, 'error'); return; } location.href = x.data.url!; } }, 'Manage or cancel subscription'));
         return;
       }
-      box.appendChild(h('div', { class: 'small' }, `Help keep the servers running for ${st.price ?? 'a small monthly fee'}. Perks: 2 extra homes in every world, a bigger minimap that zooms out further, a gold star by your name, and a name colour you choose.`));
+      box.appendChild(h('div', { class: 'small' }, `Help keep the servers running for ${st.price ?? 'a small monthly fee'}. Perks: one online world hosted free, 10 times the Amethyst Shards from play, a welcome package of 1150 shards, /tpahere @a to call everyone to you, 2 extra homes in every world, a bigger minimap that zooms out further, a gold star by your name, and a name colour you choose.`));
       box.appendChild(h('button', { class: 'btn small primary', onclick: async (e: Event) => {
         (e.target as HTMLButtonElement).disabled = true;
         const x = await supporterRequest('checkout');
@@ -523,19 +524,22 @@ export class Menus {
   }
 
   multiplayer(prefill = ''): void {
-    const codeInput = h('input', { class: 'input code-input', maxlength: 9, placeholder: 'ABCD2345', value: prefill, autocapitalize: 'characters', autocomplete: 'off', spellcheck: 'false', 'aria-label': 'Room code' }) as HTMLInputElement;
-    const err = h('div');
-    codeInput.addEventListener('input', () => { codeInput.value = normalizeRoomCode(codeInput.value); });
-    const go = () => {
-      clear(err);
-      let v = codeInput.value.trim();
-      const m = v.match(/join\/([A-Za-z0-9]+)/);
-      if (m) v = m[1];
-      v = normalizeRoomCode(v);
-      if (!isValidRoomCode(v)) { err.appendChild(h('div', { class: 'error-box' }, 'Room codes are 8 characters using letters A-Z (no I or O) and digits 2-9.')); return; }
-      void this.joinPreview(v);
-    };
-    codeInput.addEventListener('keydown', (e) => { if (e.key === 'Enter') go(); });
+    if (prefill && isValidRoomCode(prefill)) { void this.joinPreview(prefill); return; }
+    if (!navigator.onLine) toast('You appear to be offline. Multiplayer needs an internet connection; single-player still works.', 'error');
+    serverListScreen({
+      atlas: this.app.atlas(),
+      show: (el) => this.show(el),
+      back: () => this.title(),
+      join: (code, info) => { rememberRoom('recent', { code, name: info.name ?? code, at: Date.now(), owner: false, mode: info.mode }); this.app.playRemote(code); },
+      details: (code) => void this.joinPreview(code),
+      create: () => this.createWorld(true),
+      admin: () => void this.adminConsole(),
+      mine: () => this.roomLists(),
+      featured: () => fetchFeatured(),
+    });
+  }
+
+  roomLists(): void {
     const recent = h('div', { class: 'list' });
     const hosted = h('div', { class: 'list' });
     const renderRooms = (box: HTMLElement, kind: 'recent' | 'hosted') => {
@@ -546,28 +550,7 @@ export class Menus {
     };
     renderRooms(recent, 'recent');
     renderRooms(hosted, 'hosted');
-    const featured = h('div', { class: 'list' });
-    const featTitle = h('div', { class: 'section-title', style: 'display:none' }, 'Featured worlds');
-    void fetchFeatured().then((ws) => {
-      if (!ws.length) return;
-      featTitle.style.display = '';
-      for (const w of ws) featured.appendChild(h('div', { class: 'list-item' },
-        h('div', { class: 'meta' }, h('div', { class: 'name' }, w.name, h('span', { class: `badge ${w.online ? 'teal' : ''}`, style: 'margin-left:6px' }, `${w.online} online`)), h('div', { class: 'sub' }, w.blurb || `${w.mode} · ${w.code}`)),
-        h('div', { class: 'actions' }, h('button', { class: 'btn small teal', onclick: () => void this.joinPreview(w.code) }, 'Join'))));
-    });
-    if (!navigator.onLine) err.appendChild(h('div', { class: 'error-box' }, 'You appear to be offline. Multiplayer needs an internet connection; single-player still works.'));
-    this.show(card('Multiplayer', () => this.title(),
-      featTitle, featured,
-      h('button', { class: 'btn primary block', onclick: () => this.createWorld(true) }, 'Create online world'),
-      h('div', { class: 'section-title' }, 'Join with a code'),
-      h('div', { class: 'row' }, h('div', { class: 'grow' }, codeInput), h('button', { class: 'btn teal', onclick: go }, 'Join')),
-      h('div', { class: 'small muted' }, 'You can also paste an invitation link, or simply open it in your browser.'),
-      err,
-      h('div', { class: 'section-title' }, 'Hosted worlds'), hosted,
-      h('div', { class: 'section-title' }, 'Recent worlds'), recent,
-      h('div', { class: 'row', style: 'justify-content:flex-end;margin-top:10px' }, h('button', { class: 'btn small ghost', onclick: () => void this.adminConsole() }, 'Server admin console')),
-    ));
-    if (prefill && isValidRoomCode(prefill)) void this.joinPreview(prefill);
+    this.show(card('Your worlds', () => this.multiplayer(), h('div', { class: 'section-title' }, 'Hosted worlds'), hosted, h('div', { class: 'section-title' }, 'Recent worlds'), recent));
   }
 
   async adminConsole(): Promise<void> {

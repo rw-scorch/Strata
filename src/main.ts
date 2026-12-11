@@ -18,6 +18,7 @@ import { audio } from './audio/AudioEngine';
 import { isValidRoomCode, normalizeRoomCode } from './core/constants';
 import type { WorldMeta } from './storage/WorldStorage';
 import type { RemoteSession } from './multiplayer/RemoteSession';
+import { warmChunkWorkers } from './game/WorkerPool';
 
 interface BeforeInstallPromptEvent extends Event { prompt(): Promise<void>; userChoice: Promise<{ outcome: string }>; }
 
@@ -55,6 +56,7 @@ class App {
     if (isTouchDevice()) document.body.classList.add('touch-device');
     try { await this.rebuildAtlas(getSettings().activePacks); }
     catch (e) { console.error(e); await this.rebuildAtlas([]); toast('A resource pack failed to load; using built-in textures.', 'error'); }
+    warmChunkWorkers(this.atlas?.data ?? null);
     this.registerSW();
     const sup = new URLSearchParams(location.search).get('supporter');
     if (sup) {
@@ -102,8 +104,16 @@ class App {
     return { name: this.atlas.packNames[0] ?? 'Pack', hash: this.atlas.packHash.split('+')[0] };
   }
 
+  private packRefresh: Promise<void> | null = null;
+
   async rebuildAtlas(ids: string[]): Promise<TextureAtlas> {
-    if (ids.length) {
+    const mode = ids.length ? await ResourcePackManager.upgradeMode(ids) : 'none';
+    if (mode === 'background' && !this.packRefresh) {
+      this.packRefresh = ResourcePackManager.upgrade(ids, (n) => toast(`Refreshing ${n} in the background. You can keep playing.`, 'info', 3000))
+        .then(async (up) => { this.packRefresh = null; if (up.upgraded.length) await this.rebuildAtlas(getSettings().activePacks); })
+        .catch((e) => { this.packRefresh = null; console.error(e); });
+    }
+    if (mode === 'blocking') {
       const up = await ResourcePackManager.upgrade(ids, (n) => toast(`Updating ${n} for this version...`, 'info', 2500));
       if (up.missing.length && !(window as unknown as { __reimp?: boolean }).__reimp) (window as unknown as { __reimp?: boolean }).__reimp = true, toast(`${up.missing.join(', ')} was imported by an older version. Open Resource Packs and tap "Re-import this pack" once (no need to delete it) and it will update itself from then on.`, 'info', 15000);
     }
@@ -155,7 +165,7 @@ class App {
 
   private gameHooks() {
     return {
-      exitToTitle: (reason?: string) => { this.game = null; setInWorld(false); releaseKeys(); document.body.classList.remove('in-game'); this.menus.title(); if (reason) toast(reason, 'info', 5000); void this.rebuildAtlas(getSettings().activePacks); },
+      exitToTitle: (reason?: string) => { this.game = null; setInWorld(false); releaseKeys(); document.body.classList.remove('in-game'); this.menus.title(); warmChunkWorkers(this.atlas?.data ?? null, 2500); if (reason) toast(reason, 'info', 5000); void this.rebuildAtlas(getSettings().activePacks); },
       openSettings: (c: () => void) => this.openSettings(c),
       openPacks: (c: () => void) => this.openPacks(c),
       currentAtlas: () => this.atlas!,
