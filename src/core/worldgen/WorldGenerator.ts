@@ -9,6 +9,9 @@ import { BIOMES, Biome, BiomeId, biome } from './biomes';
 import type { ItemStack } from '../inventory';
 import { ArenaKind, arenaLayout, generateArenaChunk } from '../labs/minigames/arena';
 import { VillagePlan, VILLAGE_REGION, TOWN_REACH, planVillage, stampVillage, isGridEra } from './village';
+import { boardwalkPlan } from './boardwalk';
+import { BOARDWALK_LEVEL, SEABED_LEVEL } from './genLevel';
+import { TB } from '../blocks';
 import { CAMP_LEVEL, STATUE_LEVEL, FROST_LEVEL, PALE_LEVEL, ECHO_LEVEL, WILD_LEVEL, TIDE_LEVEL, GEN_LEVEL, DETAIL_LEVEL, CLIMATE_LEVEL, LANDFORM_LEVEL, RIVER_LEVEL, BIOME_LEVEL, BIOME2_LEVEL, CAVE_LEVEL, STRUCT_LEVEL, DEEP_LEVEL, DEEPSLATE_TOP, DEEPSLATE_SOLID, DAPPLED_LEVEL, SULFUR_LEVEL, TALL_LEVEL, STRUCT3_LEVEL, ORDER_LEVEL, ORE_LEVEL, WATERSHED_LEVEL, BRIDGE2_LEVEL, SPRING2_LEVEL, RELIEF_LEVEL, KARST_LEVEL, PLAN_LEVEL, FLORA_LEVEL, DUSK_LEVEL, GH, topFor } from './genLevel';
 import { placeDusk } from './dusk';
 import { placeTide } from './tide';
@@ -1460,6 +1463,17 @@ export class WorldGenerator {
   }
 
   private trailCache = new Map<string, [number, number][] | null>();
+  private wetCache = new Map<string, Uint8Array>();
+
+  private trailWet(key: string, pts: [number, number][]): Uint8Array {
+    const hit = this.wetCache.get(key);
+    if (hit && hit.length === pts.length) return hit;
+    if (this.wetCache.size > 512) this.wetCache.clear();
+    const depths = pts.map(([x, z]) => { const c = this.column(x, z); return c.water !== undefined && c.water > c.height ? c.water - c.height : 0; });
+    const plan = boardwalkPlan(depths);
+    this.wetCache.set(key, plan);
+    return plan;
+  }
 
   private trailPoints(rx: number, rz: number, dir: 0 | 1): [number, number][] | null {
     const key = `${rx},${rz},${dir}`;
@@ -1507,9 +1521,11 @@ export class WorldGenerator {
     for (let rz = Math.floor((bz - 2 * R - 320) / R); rz <= Math.floor((bz + S + 40) / R); rz++) for (let rx = Math.floor((bx - 2 * R - 320) / R); rx <= Math.floor((bx + S + 40) / R); rx++) for (const dir of [0, 1] as const) {
       const pts = this.trailPoints(rx, rz, dir);
       if (!pts || !pts.length) continue;
+      const wet = this.lv >= BOARDWALK_LEVEL ? this.trailWet(`${rx},${rz},${dir}`, pts) : null;
       for (let i = 0; i < pts.length; i++) {
         const [wx, wz] = pts[i];
         if (wx < bx - 2 || wx > bx + S + 1 || wz < bz - 2 || wz > bz + S + 1) continue;
+        if (wet && wet[i] === 2) continue;
         const [nx2, nz2] = pts[Math.min(pts.length - 1, i + 1)], dx = Math.sign(nx2 - wx), dz = Math.sign(nz2 - wz);
         for (const w of [0, 1]) {
           const x = wx - bx + (w ? -dz || 0 : 0), z = wz - bz + (w ? dx || 0 : 0);
@@ -1520,13 +1536,13 @@ export class WorldGenerator {
           const top = get(x, y, z);
           const deck = Math.max(c.height, SEA_LEVEL);
           if (top === B.WATER || deck - y >= 4) {
-            if (top === B.WATER && c.water !== undefined && c.water - c.height > 12) continue;
-            const dy = top === B.WATER ? y : deck;
+            if (top === B.WATER && (wet ? wet[i] !== 1 : c.water !== undefined && c.water - c.height > 12)) continue;
+            const dy = top === B.WATER ? (wet ? Math.max(y, c.water ?? y) + 1 : y) : deck;
             set(x, dy, z, B.SPRUCE_PLANKS);
             for (let k = 1; k <= 3; k++) if (get(x, dy + k, z) !== 0 && !LOGLIKE.has(bid(get(x, dy + k, z)))) set(x, dy + k, z, 0);
             const ex = x + (w ? -dz || 0 : dz || 0), ez = z + (w ? dx || 0 : -dx || 0);
             if (ex >= 0 && ex < S && ez >= 0 && ez < S && get(ex, dy, ez) !== B.SPRUCE_PLANKS) { set(ex, dy + 1, ez, makeBlock(FENCE_BASE)); if (get(ex, dy, ez) === 0 || get(ex, dy, ez) === B.WATER) set(ex, dy, ez, B.SPRUCE_PLANKS); }
-            if (top !== B.WATER && ((wx + wz) % 6) === 0) for (let yy = dy - 1; yy > dy - 40 && yy > 0 && (get(x, yy, z) === 0 || get(x, yy, z) === B.WATER); yy--) set(x, yy, z, B.SPRUCE_LOG);
+            if ((wet || top !== B.WATER) && ((wx + wz) % 6) === 0) for (let yy = dy - 1; yy > dy - 40 && yy > 0 && (get(x, yy, z) === 0 || get(x, yy, z) === B.WATER); yy--) set(x, yy, z, B.SPRUCE_LOG);
             continue;
           }
           if (top === B.GRASS || top === B.DIRT || top === COARSE || top === PODZOL || top === B.SNOWY_GRASS || top === B.MUD) set(x, y, z, makeBlock(DIRT_PATH));
@@ -2275,9 +2291,36 @@ export class WorldGenerator {
           for (let k = 0; k < tall; k++) set(lx, fy + 1 + k, lz, X(XV.TUBE_CORAL_BLOCK + ((kind + k) % 5)));
           set(lx, fy, lz, X(XV.TUBE_CORAL_BLOCK + kind));
           if ((h & 3) !== 0) set(lx, fy + 1 + tall, lz, sp(B.SEAGRASS, 1 + ((h >>> 12) % 5)));
+          else if (this.lv >= SEABED_LEVEL && depth > tall + 2) set(lx, fy + 1 + tall, lz, makeBlock(TB.SEA_PICKLE + ((h >>> 14) & 3), 0));
           continue;
         }
         if ((h & 15) < 4) { set(lx, fy + 1, lz, (h & 1) ? B.SEAGRASS : sp(B.SEAGRASS, 1 + ((h >>> 12) % 5))); continue; }
+        continue;
+      }
+      if (this.lv >= SEABED_LEVEL && ocean) {
+        const wx = cx * S + lx, wz = cz * S + lz, r = h & 15;
+        const forest = this.nVariety.noise2(wx / 46 + 91, wz / 46 - 37), meadow = this.nVariety.noise2(wx / 30 - 55, wz / 30 + 12);
+        const kelp = (len: number) => {
+          let y = fy + 1;
+          for (let k = 0; k < len; k++, y++) {
+            const w = get(lx, y + 1, lz);
+            if ((bid(w)) !== B.WATER || (w >>> 8) !== 0 || k === len - 1) { set(lx, y, lz, makeBlock(B.KELP, Math.min(25, 10 + ((h >>> 9) & 7)))); break; }
+            set(lx, y, lz, B.KELP_PLANT);
+          }
+        };
+        if (depth > 9 && (h >>> 16) % 700 === 0) { set(lx, fy, lz, B.MAGMA_BLOCK); continue; }
+        if (depth > 4 && forest > 0.22) {
+          if (r < (forest > 0.5 ? 10 : 5)) kelp(Math.min(depth - 2, 4 + ((h >>> 4) % 18)));
+          else if (r === 15) set(lx, fy + 1, lz, makeBlock(TB.SEA_PICKLE + ((h >>> 14) & 3), 0));
+          continue;
+        }
+        if (meadow > 0.18) {
+          if (r < 9) { if (depth > 3 && (h & 48) === 0) { set(lx, fy + 1, lz, makeBlock(TB.TALL_SEAGRASS, 0)); set(lx, fy + 2, lz, makeBlock(TB.TALL_SEAGRASS, DOUBLE_UPPER)); } else set(lx, fy + 1, lz, B.SEAGRASS); }
+          continue;
+        }
+        if (depth > 3 && (h >>> 8) % 90 === 0) { set(lx, fy + 1, lz, makeBlock(TB.SEA_PICKLE + ((h >>> 14) & 3), 0)); continue; }
+        if (depth > 4 && r === 0) kelp(Math.min(depth - 2, 2 + ((h >>> 4) % 10)));
+        else if (r < 3) set(lx, fy + 1, lz, B.SEAGRASS);
         continue;
       }
       if (ocean && depth > 4 && (h & 15) < 2) {

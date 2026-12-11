@@ -101,6 +101,7 @@ export interface Settings {
   wetSurfaces: boolean;
   foliageLighting: boolean;
   coloredLighting?: boolean;
+  coloredLightingPinned?: boolean;
   glowingOres: boolean;
   fpsLimit: number;
   textureQuality: 'low' | 'high';
@@ -210,7 +211,7 @@ export function getSettings(): Settings {
 
 export function updateSettings(patch: Partial<Settings>): Settings {
   const s = { ...getSettings(), ...patch };
-  if (patch.preset && patch.preset !== 'custom') Object.assign(s, PRESETS[patch.preset]);
+  if (patch.preset && patch.preset !== 'custom') { Object.assign(s, PRESETS[patch.preset]); s.coloredLightingPinned = false; }
   else if (Object.keys(patch).some((k) => (PRESET_KEYS as string[]).includes(k)) && !patch.preset) s.preset = 'custom';
   if ('shadowQuality' in patch) s.shadows = s.shadowQuality !== 'off';
   current = s;

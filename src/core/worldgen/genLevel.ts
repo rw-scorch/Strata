@@ -1,6 +1,8 @@
 import { LEGACY_HEIGHT, TALL_HEIGHT, WORLD_HEIGHT } from '../constants';
 
-export const GEN_LEVEL = 39;
+export const GEN_LEVEL = 40;
+export const BOARDWALK_LEVEL = 40;
+export const SEABED_LEVEL = 40;
 export const CAMP_LEVEL = 38;
 export const STATUE_LEVEL = 39;
 export const FROST_LEVEL = 37;

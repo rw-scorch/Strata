@@ -51,7 +51,7 @@ export interface PackManifest {
 }
 
 
-export const IMPORTER_VERSION = 52;
+export const IMPORTER_VERSION = 53;
 export const PACK_MODELS = ['straw_bed_head', 'straw_bed_foot'];
 
 export const CATALOG = (() => {
@@ -129,7 +129,7 @@ export const NIGHT_ENTITY_FILES: [string, string[]][] = [
   ['stray', ['textures/entity/skeleton/stray']], ['stray_overlay', ['textures/entity/skeleton/stray_overlay']],
   ['bogged', ['textures/entity/skeleton/bogged']], ['bogged_overlay', ['textures/entity/skeleton/bogged_overlay']],
   ['drowned', ['textures/entity/zombie/drowned']], ['drowned_outer_layer', ['textures/entity/zombie/drowned_outer_layer']], ['frostbite', ['textures/entity/zombie/frostbite']], ['frostbite_outer_layer', ['textures/entity/zombie/frostbite_outer_layer']],
-  ['cave_spider', ['textures/entity/spider/cave_spider']], ['silverfish', ['textures/entity/silverfish/silverfish', 'textures/entity/silverfish']],
+  ['cave_spider', ['textures/entity/spider/cave_spider']], ['silverfish', ['textures/entity/silverfish/silverfish', 'textures/entity/silverfish']], ['endermite', ['textures/entity/endermite/endermite', 'textures/entity/endermite']],
   ['phantom', ['textures/entity/phantom/phantom', 'textures/entity/phantom']], ['phantom_eyes', ['textures/entity/phantom/phantom_eyes', 'textures/entity/phantom_eyes']],
   ['trapped', ['textures/entity/chest/trapped']], ['trapped_left', ['textures/entity/chest/trapped_left']], ['trapped_right', ['textures/entity/chest/trapped_right']],
 ];

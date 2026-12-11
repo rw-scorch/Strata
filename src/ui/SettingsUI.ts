@@ -96,7 +96,7 @@ export function showSettings(parent: HTMLElement, ctx: SettingsContext, onClose:
           mcRow(mcToggle('Fog', s.fog !== false, (v) => set({ fog: v }), 'Turn off to see the whole render distance clearly. Fog under water, in lava and in darkness stays.')),
           mcRow(mcToggle('Cloud Shadows', s.cloudShadows, (v) => set({ cloudShadows: v })),
             mcToggle('Foliage Glow', s.foliageLighting, (v) => set({ foliageLighting: v }), 'Sunlight shines through leaves and grass.')),
-          mcRow(mcToggle('Coloured Light', s.coloredLighting ?? s.preset !== 'low', (v) => set({ coloredLighting: v }), 'Torches, lava, soul fire and other lights glow in their own colours, stained glass tints the light that passes through it, and brightly coloured blocks in the sun throw a little of their colour into nearby shade.')),
+          mcRow(mcToggle('Coloured Light', s.coloredLighting ?? s.preset !== 'low', (v) => set({ coloredLighting: v, coloredLightingPinned: v }), 'Switched on here it stays on even when the game runs slowly. Torches, lava, soul fire and other lights glow in their own colours, stained glass tints the light that passes through it, and brightly coloured blocks in the sun throw a little of their colour into nearby shade.')),
           mcRow(mcToggle('Glowing Ores', s.glowingOres, (v) => set({ glowingOres: v })),
             mcCycle('Anti-aliasing', [['off', 'OFF'], ['fxaa', 'FXAA'], ['msaa', 'MSAA 4x']], s.antiAliasing, (v) => set({ antiAliasing: v }))),
           mcRow(mcSlider('Bloom', 0, 1, 0.05, s.bloom, onOff, (v) => set({ bloom: v })),

@@ -81,6 +81,6 @@ describe('v103.1 release', () => {
 
   it('is version 1.3.1 or later on protocol 88', () => {
     expect(GAME_VERSION >= '1.3.1').toBe(true);
-    expect(PROTOCOL_VERSION).toBe(88);
+    expect(PROTOCOL_VERSION).toBeGreaterThanOrEqual(88);
   });
 });

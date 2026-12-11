@@ -7,10 +7,11 @@ import { I } from '../src/core/items';
 import { CHUNK_VOLUME, GAME_VERSION, PROTOCOL_VERSION, MIN_PROTOCOL_VERSION } from '../src/core/constants';
 import { blockIndex, chunkKey } from '../src/core/chunk';
 import { END_X } from '../src/core/dimension';
+import { GEN_LEVEL } from '../src/core/worldgen/genLevel';
 import { planRefresh, looksBuilt, REFRESH_RING, REFRESH_KEEP_MS, UNDO_SYNC_MAX, RefreshHost } from '../src/core/refresh';
 import { genKey, parseGenKey, farthest, GEN_KEEP_MAX } from '../src/storage/genKeep';
 
-const NEW = 39, OLD = 30;
+const NEW = GEN_LEVEL, OLD = 30;
 const src = (p: string) => readFileSync(p, 'utf8');
 
 function plan(o: { explored: string[]; saved?: string[]; built?: string[]; anchors?: [number, number][]; verdict?: Record<string, boolean>; old?: string[]; all?: boolean; fixed?: (cx: number, cz: number) => boolean }) {
@@ -443,8 +444,8 @@ describe('keeping generated chunks on disk in singleplayer', () => {
 describe('v103 release', () => {
   it('is version 1.3.0 or later and still speaks protocol 88, so v102 players can join', () => {
     expect(GAME_VERSION >= '1.3.0').toBe(true);
-    expect(PROTOCOL_VERSION).toBe(88);
-    expect(MIN_PROTOCOL_VERSION).toBe(88);
+    expect(PROTOCOL_VERSION).toBeGreaterThanOrEqual(88);
+    expect(MIN_PROTOCOL_VERSION).toBeGreaterThanOrEqual(88);
   });
 
   it('clears the refresh tables when the whole world is reset', () => {

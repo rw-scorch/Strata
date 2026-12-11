@@ -17,6 +17,7 @@ import type { TextureAtlas } from '../resources/TextureAtlas';
 import { Panorama } from './mc/Panorama';
 import { mcButton, menuScale, menuSpread, NARROW } from './mc/Widgets';
 import { serverListScreen } from './ServerListScreen';
+import { worldListScreen } from './WorldListScreen';
 import { drawLogo } from './mc/Logo';
 import { tooltip } from './mc/Gui';
 import { SHOP } from '../core/economy';
@@ -284,7 +285,6 @@ export class Menus {
   }
 
   async worlds(): Promise<void> {
-    const list = h('div', { class: 'list' }, h('div', { class: 'empty' }, 'Loading worlds...'));
     const importInput = h('input', { type: 'file', accept: '.json,application/json', style: 'display:none' }) as HTMLInputElement;
     importInput.addEventListener('change', async () => {
       const f = importInput.files?.[0];
@@ -292,30 +292,21 @@ export class Menus {
       if (!f) return;
       try { const m = await WorldStorage.importWorld(f); toast(`Imported "${m.name}"`, 'success'); void this.worlds(); } catch (e) { toast((e as Error).message, 'error'); }
     });
-    this.show(card('Singleplayer', () => this.title(),
-      h('div', { class: 'row' }, h('button', { class: 'btn primary grow', onclick: () => this.createWorld(false) }, 'Create new world'), h('button', { class: 'btn ghost', onclick: () => importInput.click() }, 'Import'), importInput),
-      list,
-    ));
-    let worlds: WorldMeta[] = [];
-    try { worlds = await WorldStorage.list(); } catch (e) { clear(list); list.appendChild(h('div', { class: 'error-box' }, `Storage unavailable: ${(e as Error).message}`)); return; }
-    clear(list);
-    if (!worlds.length) list.appendChild(h('div', { class: 'empty' }, 'No worlds yet. Create one to begin your journey.'));
-    for (const w of worlds) {
-      const thumb = h('canvas', { class: 'world-thumb', width: 4, height: 4 }) as HTMLCanvasElement;
-      const g = thumb.getContext('2d')!;
-      const pal = [['#56a04a', '#6b4a30', '#4e4a50', '#3a3d46'], ['#e8d9a0', '#d2bf88', '#8a7a5a', '#4e4a50'], ['#f2f6f8', '#8a8a8a', '#5a5a5a', '#3a3d46']][w.seed % 3];
-      for (let y = 0; y < 4; y++) { g.fillStyle = pal[y]; g.fillRect(0, y, 4, 1); }
-      list.appendChild(h('div', { class: 'list-item' }, thumb,
-        h('div', { class: 'meta' },
-          h('div', { class: 'name' }, w.name),
-          h('div', { class: 'sub' }, `${MODE_TITLES[w.mode].title} (${MODE_TITLES[w.mode].sub})${w.earth ? ` · Terra 1:${w.earth.scale}` : w.realistic ? ' · Truescale' : w.continuum ? ' · Continuum' : ''}${w.era && w.era !== 'medieval' ? ` · ${ERA_INFO[w.era].name}` : ''}${w.charter && w.charter !== 'frontier' ? ` · ${CHARTER_INFO[w.charter].name}` : ''} · ${w.difficulty} · ${fmtDate(w.lastPlayed)}${w.playTime ? ` · ${fmtTime(w.playTime)}` : ''}`),
-        ),
-        h('div', { class: 'actions' },
-          h('button', { class: 'btn small primary', onclick: () => this.app.playLocal(w) }, 'Play'),
-          h('button', { class: 'btn small ghost', onclick: () => this.worldActions(w) }, 'More'),
-        ),
-      ));
-    }
+    worldListScreen({
+      atlas: this.app.atlas(),
+      show: (el) => { el.appendChild(importInput); this.show(el); },
+      back: () => this.title(),
+      list: () => WorldStorage.list(),
+      play: (w) => this.app.playLocal(w),
+      create: (from) => this.createWorld(false, null, from),
+      edit: (w) => this.worldActions(w),
+      remove: async (w) => {
+        if (!(await confirmDialog('Delete world', `'${w.name}' will be lost forever! (A long time!)`, 'Delete', true))) return false;
+        await WorldStorage.remove(w.id);
+        return true;
+      },
+      importWorld: () => importInput.click(),
+    });
   }
 
   private worldActions(w: WorldMeta): void {
@@ -328,7 +319,7 @@ export class Menus {
     ), [{ label: 'Close', kind: 'ghost' }]);
   }
 
-  createWorld(multi: boolean, preset: ArenaKind | null = null): void {
+  createWorld(multi: boolean, preset: ArenaKind | null = null, from?: WorldMeta): void {
     const s = getSettings();
     let arena: ArenaKind | null = preset;
     let mode: GameMode = 'survival';
@@ -350,6 +341,7 @@ export class Menus {
     let pvp = true, guestsBuild = true, cheats = false, sharePack = !!this.app.activePackRef(), personalPacks = true;
     const name = h('input', { class: 'input', value: multi ? `${s.playerName || 'Wayfarer'}'s World` : 'New World', maxlength: 32 }) as HTMLInputElement;
     const seed = h('input', { class: 'input', placeholder: 'Leave blank for a random seed', maxlength: 40 }) as HTMLInputElement;
+    if (from) { name.value = `Copy of ${from.name}`.slice(0, 32); seed.value = String(from.seed); }
     const err = h('div');
     const modes = h('div', { class: 'mode-cards' });
     const renderModes = () => {

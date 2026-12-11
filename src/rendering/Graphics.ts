@@ -24,7 +24,7 @@ export function deriveGfx(s: Settings, pressure = 0): GfxConfig {
     glow: s.glowingOres,
     water: water as 0 | 1 | 2,
     reflect: (s.reflections === 'high' ? 2 : s.reflections === 'low' ? 1 : 0) as 0 | 1 | 2,
-    colorLight: (s.coloredLighting ?? s.preset !== 'low') && pressure < 2,
+    colorLight: (s.coloredLighting ?? s.preset !== 'low') && (pressure < 2 || !!s.coloredLightingPinned),
   };
   const p: PostConfig = {
     msaa: s.antiAliasing === 'msaa' ? 4 : 0,

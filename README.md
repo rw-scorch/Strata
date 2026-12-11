@@ -371,6 +371,18 @@ WASD move · Space jump (double-tap to fly in Architect) · Shift crouch · Ctrl
   - Era-matched loot and trades: Prehistoric villagers trade flint, bone, packed mud and hay, with no metal tools, books, clocks or compasses; Ancient masons sell sandstone, mud brick and quartz pillars; Early modern librarians and cartographers sell compasses and clocks; Industrial toolsmiths sell rails, powered rails and minecarts; Modern masons sell concrete. Chests hold hut, temple, granary and factory loot to match.
   - Medieval villages and Modern towns are unchanged, and older parts of existing worlds generate exactly as before.
   - Protocol 52: players need v63 to join a v63 server.
+- **v104 Undertow (version 1.4.0):**
+  - **Coloured light stays on when you switch it on.** Coloured light and stained glass tinting already existed, but the game switched them off by itself whenever frames ran slow, which is all the time on a busy iPad. Switching Coloured Light on in Settings now pins it on. Choosing a graphics preset unpins it.
+  - **A livelier sea** in newly generated land:
+    - Kelp grows in thick forests with open sand between them, and reaches higher in deep water.
+    - Seagrass gathers in meadows, with tall seagrass mixed in.
+    - Sea pickles glow on the open sea floor, inside kelp forests and on coral reefs.
+    - Rare magma vents sit on the deep sea floor.
+  - **Trail boardwalks over water are fixed** in newly generated land. They used to be laid two blocks above the lake bed with the water above them removed, and stopped wherever the water was deeper than 12, which left sunken fragments across lakes. A crossing of up to 24 blocks in water no deeper than 12 now gets one unbroken boardwalk a block above the surface, on log posts. Longer or deeper crossings get nothing.
+  - **Singleplayer world list in the Java style:** Select World, with a search box, three-line rows, and Play Selected World, Create New World, Edit, Delete, Re-Create and Cancel. Tap a world twice to play it. Edit opens the old world menu (rename, duplicate, export and the rest). Re-Create opens the create screen with the same seed. Import World is kept on its own row.
+  - **Endermites use the resource pack.** Packs are rebuilt once for it (importer 53).
+  - Generation level 40. Land you have already explored does not change by itself; `/refresh` brings the new sea and the fixed boardwalks to land nobody has built on.
+  - Protocol 89: players need v104 to join a v104 server.
 - **v103.2 (version 1.3.2):**
   - **Sticky pistons pick their block up again on a short pulse, as in Java.** A sticky piston that gets a pulse of one redstone tick (an observer pulse) leaves the block it pushed behind. On the next such pulse it must pull that block back. Strata left it there for good, because the piston's own moving head was counted as a block still in transit. Observer-driven piston doors and other compact builds scrambled their blocks after the first use.
     - A sticky piston with nothing on its face now also pulls the block two in front after a short pulse.

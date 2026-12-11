@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { triangleWave } from './mobAnim';
 import type { MobType } from '../core/sim/mobs';
 
-export type EntityTexKey = 'zombie_villager' | 'pig' | 'sheep' | 'sheep_wool' | 'chicken' | 'zombie' | 'skeleton' | 'spider' | 'spider_eyes' | 'villager' | 'zombified_piglin' | 'ghast' | 'magmacube' | 'strider' | 'blaze' | 'wither_skeleton' | 'piglin' | 'piglin_brute' | 'hoglin' | 'zoglin' | 'shulker' | 'enderman' | 'enderman_eyes' | `player${number}` | 'cow_temperate' | 'horse_brown' | 'donkey' | 'mule' | 'wolf' | 'cat_tabby' | 'ocelot' | 'iron_golem' | 'snow_golem' | 'creeper' | 'slime' | 'witch' | 'husk' | 'stray' | 'stray_overlay' | 'drowned' | 'drowned_outer_layer' | 'bogged' | 'bogged_overlay' | 'cave_spider' | 'silverfish' | 'phantom' | 'phantom_eyes' | 'cod' | 'salmon' | 'tropical_a' | 'tropical_b' | 'pufferfish' | 'squid' | 'glow_squid' | 'dolphin' | 'turtle' | 'axolotl_lucy' | 'axolotl_wild' | 'axolotl_gold' | 'axolotl_cyan' | 'axolotl_blue' | 'frog_temperate' | 'frog_warm' | 'frog_cold' | 'tadpole' | 'guardian' | 'guardian_elder' | 'nautilus' | 'zombie_nautilus' | 'fox' | 'bee' | 'panda' | 'parrot_red_blue' | 'goat' | 'polarbear' | 'llama_creamy' | 'wandering_trader' | 'armadillo' | 'camel' | 'sniffer' | 'allay' | 'pillager' | 'vindicator' | 'evoker' | 'vex' | 'vex_charging' | 'ravager' | 'warden' | 'warden_glow' | 'copper_golem' | 'copper_golem_eyes' | 'creaking' | 'creaking_eyes' | 'happy_ghast' | 'happy_ghast_baby' | 'wither' | 'wither_armor' | 'wither_invulnerable' | 'frostbite' | 'frostbite_outer_layer' | `harness_${string}`;
+export type EntityTexKey = 'endermite' | 'zombie_villager' | 'pig' | 'sheep' | 'sheep_wool' | 'chicken' | 'zombie' | 'skeleton' | 'spider' | 'spider_eyes' | 'villager' | 'zombified_piglin' | 'ghast' | 'magmacube' | 'strider' | 'blaze' | 'wither_skeleton' | 'piglin' | 'piglin_brute' | 'hoglin' | 'zoglin' | 'shulker' | 'enderman' | 'enderman_eyes' | `player${number}` | 'cow_temperate' | 'horse_brown' | 'donkey' | 'mule' | 'wolf' | 'cat_tabby' | 'ocelot' | 'iron_golem' | 'snow_golem' | 'creeper' | 'slime' | 'witch' | 'husk' | 'stray' | 'stray_overlay' | 'drowned' | 'drowned_outer_layer' | 'bogged' | 'bogged_overlay' | 'cave_spider' | 'silverfish' | 'phantom' | 'phantom_eyes' | 'cod' | 'salmon' | 'tropical_a' | 'tropical_b' | 'pufferfish' | 'squid' | 'glow_squid' | 'dolphin' | 'turtle' | 'axolotl_lucy' | 'axolotl_wild' | 'axolotl_gold' | 'axolotl_cyan' | 'axolotl_blue' | 'frog_temperate' | 'frog_warm' | 'frog_cold' | 'tadpole' | 'guardian' | 'guardian_elder' | 'nautilus' | 'zombie_nautilus' | 'fox' | 'bee' | 'panda' | 'parrot_red_blue' | 'goat' | 'polarbear' | 'llama_creamy' | 'wandering_trader' | 'armadillo' | 'camel' | 'sniffer' | 'allay' | 'pillager' | 'vindicator' | 'evoker' | 'vex' | 'vex_charging' | 'ravager' | 'warden' | 'warden_glow' | 'copper_golem' | 'copper_golem_eyes' | 'creaking' | 'creaking_eyes' | 'happy_ghast' | 'happy_ghast_baby' | 'wither' | 'wither_armor' | 'wither_invulnerable' | 'frostbite' | 'frostbite_outer_layer' | `harness_${string}`;
 export type Rig = 'humanoid' | 'quadruped' | 'chicken' | 'spider' | 'villager' | 'ghast' | 'magma' | 'strider' | 'blaze' | 'shulker' | 'equine' | 'wolf' | 'cat' | 'golem' | 'snowman' | 'silverfish' | 'phantom' | 'tide' | 'wild' | 'illager' | 'echo' | 'veil';
 type V3 = [number, number, number];
 
@@ -332,6 +332,17 @@ function layered(parts: VPart[], inf: number): VPart[] {
   return parts.map((p) => ({ ...p, cubes: [...p.cubes, ...p.cubes.filter((c) => !c.layer).map((c) => ({ ...c, inf: (c.inf ?? 0) + inf, layer: 'overlay' as const }))] }));
 }
 
+function endermiteParts(): VPart[] {
+  const sz: V3[] = [[4, 3, 2], [6, 4, 5], [3, 3, 1], [1, 2, 1]];
+  const uv: [number, number][] = [[0, 0], [0, 5], [0, 14], [0, 18]];
+  let f = -3.5;
+  return sz.map((s, i) => {
+    const part = { n: `segment${i}`, pivot: [0, 24 - s[1], f] as V3, cubes: [{ o: [-s[0] / 2, 0, -s[2] / 2] as V3, s, uv: uv[i] }] };
+    if (i < 3) f += (s[2] + sz[i + 1][2]) * 0.5;
+    return part;
+  });
+}
+
 function silverfishParts(): VPart[] {
   const sz: V3[] = [[3, 2, 2], [4, 3, 2], [6, 4, 3], [3, 3, 3], [2, 2, 3], [2, 1, 2], [1, 1, 2]];
   const uv: [number, number][] = [[0, 0], [0, 4], [0, 9], [0, 16], [0, 22], [11, 0], [13, 4]];
@@ -389,6 +400,7 @@ Object.assign(VANILLA, {
   rimewalker: { key: 'rimewalker', main: 'frostbite', overlay: 'frostbite_outer_layer', texH: 64, height: 1.95, modelH: 32, rig: 'humanoid', parts: layered(humanoid('player').map((p) => ({ ...p, cubes: p.cubes.filter((c) => !c.inf) })), 0.25) },
   venomweaver: { ...VANILLA.duskweaver!, key: 'venomweaver', main: 'cave_spider', height: 0.63 },
   stonemite: { key: 'stonemite', main: 'silverfish', texH: 32, height: 0.3, modelH: 8, rig: 'silverfish', parts: silverfishParts() },
+  voidmite: { key: 'voidmite', main: 'endermite', texH: 32, height: 0.3, modelH: 8, rig: 'silverfish', parts: endermiteParts() },
   nightwing: {
     key: 'nightwing', main: 'phantom', overlay: 'phantom_eyes', texH: 64, height: 0.42, modelH: 7, rig: 'phantom',
     parts: [
