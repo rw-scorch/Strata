@@ -6,6 +6,7 @@ import type { ArenaKind } from '../core/labs/minigames/arena';
 import { dbGet, dbPut, dbDelete, dbKeys, dbAll, dbPutMany, prefixRange } from './db';
 import { encodeRLE, decodeRLE, u16ToBase64, base64ToU16, type BlockArray } from '../core/chunk';
 import { SAVE_VERSION, GameMode, Difficulty } from '../core/constants';
+import { genKey, parseGenKey } from './genKeep';
 import type { PlayerInv } from '../core/inventory';
 import type { BlockEntity, Weather, EndState } from '../core/sim/WorldSim';
 import type { MobType } from '../core/sim/mobs';
@@ -122,9 +123,29 @@ export const WorldStorage = {
   },
 
   async remove(id: string): Promise<void> {
-    const keys = await dbKeys('chunks', prefixRange(`${id}|`));
+    const keys = [...await dbKeys('chunks', prefixRange(`${id}|`)), ...await dbKeys('chunks', prefixRange(`${id}~g|`))];
     for (let i = 0; i < keys.length; i += 500) await Promise.all(keys.slice(i, i + 500).map((k) => dbDelete('chunks', k)));
     await dbDelete('worlds', id);
+  },
+
+  async genKeys(id: string): Promise<Map<string, number>> {
+    const out = new Map<string, number>();
+    for (const key of (await dbKeys('chunks', prefixRange(`${id}~g|`))) as string[]) { const p = parseGenKey(id, key); if (p) out.set(p[0], p[1]); }
+    return out;
+  },
+
+  async loadGenerated(id: string, k: string, level: number): Promise<BlockArray | null> {
+    const v = await dbGet<Uint16Array>('chunks', genKey(id, k, level));
+    if (!v) return null;
+    try { return decodeRLE(v instanceof Uint16Array ? v : new Uint16Array(v as ArrayBuffer)); } catch { return null; }
+  },
+
+  async saveGenerated(id: string, items: [string, number, Uint16Array][]): Promise<void> {
+    if (items.length) await dbPutMany('chunks', items.map(([k, lv, rle]) => [genKey(id, k, lv), rle]));
+  },
+
+  async dropGenerated(id: string, items: [string, number][]): Promise<void> {
+    for (let i = 0; i < items.length; i += 500) await Promise.all(items.slice(i, i + 500).map(([k, lv]) => dbDelete('chunks', genKey(id, k, lv))));
   },
 
   async duplicate(id: string): Promise<WorldMeta | null> {

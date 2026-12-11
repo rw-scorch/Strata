@@ -58,6 +58,8 @@ import type { ArenaKind } from '../core/labs/minigames/arena';
 import type { ScreenType } from '../core/sim/WorldSim';
 import { getSettings, onSettings, updateSettings, Settings, isTouchDevice, getIdentity } from '../storage/Settings';
 import { WorldStorage, WorldMeta } from '../storage/WorldStorage';
+import { GEN_KEEP_MAX, GEN_KEEP_TRIM, farthest } from '../storage/genKeep';
+import { encodeRLE } from '../core/chunk';
 import { audio } from '../audio/AudioEngine';
 import { decodeRaid, raidTitle } from '../core/sim/raid';
 import { B, CB, getBlock, blockId, LIGHT_EMIT, isWaterLike, tix, bid, WIDE_BASE, ID_LIMIT, isReplaceable, isSignId, signKind, signWood, isShulker, BLOCKS } from '../core/blocks';
@@ -433,8 +435,25 @@ export class Game {
       onMesh: (key, cx, cz, r) => this.renderer.setChunkMesh(key, cx, cz, r),
       onUnload: (key) => this.renderer.removeChunk(key),
       saveChunk: (cx, cz, data) => { if (this.worldMeta) void WorldStorage.saveChunks(this.worldMeta.id, [{ cx, cz, data }]); },
+      stored: (cx, cz) => { if (this.worldMeta && this.session instanceof LocalSession) { (this.storedKeys ??= new Set()).add(`${cx},${cz}`); this.session.sim.refreshForget(cx, cz); this.dropGenerated(`${cx},${cz}`); } },
+      loadGenerated: (cx, cz) => {
+        if (!this.worldMeta || !(this.session instanceof LocalSession)) return null;
+        const k = `${cx},${cz}`, lv = this.genKept.get(k);
+        if (lv === undefined || lv !== this.session.chunkLevel(cx, cz)) return null;
+        return WorldStorage.loadGenerated(this.worldMeta.id, k, lv);
+      },
+      saveGenerated: (cx, cz, level, blocks) => {
+        if (level === undefined || !this.worldMeta || this.worldMeta.arena || this.worldMeta.earth || !(this.session instanceof LocalSession)) return;
+        const k = `${cx},${cz}`;
+        if (this.genKept.get(k) === level || this.storedKeys?.has(k)) return;
+        this.dropGenerated(k);
+        this.genKept.set(k, level);
+        this.genQueue.push([k, level, encodeRLE(blocks)]);
+        this.genFlushSoon();
+      },
       resetChunk: (cx, cz) => {
         this.storedKeys?.delete(`${cx},${cz}`);
+        this.dropGenerated(`${cx},${cz}`);
         if (!this.worldMeta || !(this.session instanceof LocalSession)) return;
         const id = this.worldMeta.id, del = () => void WorldStorage.deleteChunk(id, cx, cz);
         del();
@@ -556,6 +575,34 @@ export class Game {
   }
 
   private storedKeys: Set<string> | null = null;
+  private genKept = new Map<string, number>();
+  private genQueue: [string, number, Uint16Array][] = [];
+  private genTimer: ReturnType<typeof setTimeout> | null = null;
+
+  private dropGenerated(k: string): void {
+    const lv = this.genKept.get(k);
+    if (lv === undefined) return;
+    this.genKept.delete(k);
+    this.genQueue = this.genQueue.filter((q) => q[0] !== k);
+    if (this.worldMeta) void WorldStorage.dropGenerated(this.worldMeta.id, [[k, lv]]);
+  }
+
+  private genFlushSoon(): void {
+    if (this.genTimer !== null) return;
+    this.genTimer = setTimeout(() => {
+      this.genTimer = null;
+      const id = this.worldMeta?.id, batch = this.genQueue;
+      this.genQueue = [];
+      if (!id || !batch.length) return;
+      void WorldStorage.saveGenerated(id, batch).catch(() => { for (const [k] of batch) this.genKept.delete(k); });
+      if (this.genKept.size > GEN_KEEP_MAX) {
+        const far = farthest(this.genKept, Math.floor(this.player.x) >> 4, Math.floor(this.player.z) >> 4, GEN_KEEP_TRIM);
+        const gone: [string, number][] = far.map((k) => [k, this.genKept.get(k)!]);
+        for (const k of far) this.genKept.delete(k);
+        void WorldStorage.dropGenerated(id, gone);
+      }
+    }, 1200);
+  }
 
   private readonly ev: SessionEvents = {
     block: () => this.onBlock(),
@@ -628,6 +675,8 @@ export class Game {
     if (!rec) throw new Error('World not found');
     this.worldMeta = rec.meta;
     this.storedKeys = await WorldStorage.chunkKeys(meta.id);
+    this.genQueue = [];
+    this.genKept = rec.meta.arena || rec.meta.earth ? new Map() : await WorldStorage.genKeys(meta.id).catch(() => new Map<string, number>());
     const earth = rec.meta.earth ? await Game.loadEarth(rec.meta.earth, rec.state?.player ?? null) : null;
     this.setupCommon(rec.meta.seed, false, rec.meta.arena ?? null, rec.meta.climate, !!rec.meta.studio, rec.meta.secret, !!rec.meta.realistic, earth, rec.meta.era, !!rec.meta.continuum, !!rec.meta.heritage);
     const s = getSettings();

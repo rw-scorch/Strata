@@ -21,6 +21,9 @@ export interface ChunkSourceHooks {
   onMesh(key: string, cx: number, cz: number, r: MeshResult): boolean | void;
   onUnload(key: string): void;
   saveChunk?(cx: number, cz: number, data: BlockArray): void;
+  stored?(cx: number, cz: number): void;
+  loadGenerated?(cx: number, cz: number): Promise<BlockArray | null> | null;
+  saveGenerated?(cx: number, cz: number, level: number | undefined, blocks: BlockArray): void;
   resetChunk?(cx: number, cz: number): void;
   builtChunk?(cx: number, cz: number): void;
   genLevel?(cx: number, cz: number): number;
@@ -59,7 +62,7 @@ interface CChunk {
   rom?: Uint8Array | null;
 }
 
-type Job = { kind: 'gen' | 'mesh'; c: CChunk; pri: number; spec?: string; at?: number; seq?: number };
+type Job = { kind: 'gen' | 'mesh'; c: CChunk; pri: number; spec?: string; at?: number; seq?: number; level?: number; masked?: boolean };
 
 const HOT_RANGE = 40, SETTLE_MS = 3000, SETTLE_PRI = 1 << 20;
 
@@ -342,7 +345,17 @@ export class ChunkManager implements WorldStore {
               if (d) { c.gen = d; c.fresh = false; this.tryFinalize(c); }
               else { c.fresh = true; this.requestGen(c, lead(dx, dz, r)); }
             }).catch(() => { c.fresh = true; this.requestGen(c, lead(dx, dz, r)); });
-          } else this.requestGen(c, lead(dx, dz, r));
+          } else {
+            const kept = this.hooks.loadGenerated?.(cx, cz);
+            if (kept) {
+              c.loadAt = performance.now();
+              kept.then((d) => {
+                if (this.chunks.get(key) !== c || c.data || c.genRequested) return;
+                if (d) { c.gen = d; c.fresh = true; this.tryFinalize(c); }
+                else this.requestGen(c, lead(dx, dz, r));
+              }).catch(() => { if (this.chunks.get(key) === c && !c.data) this.requestGen(c, lead(dx, dz, r)); });
+            } else this.requestGen(c, lead(dx, dz, r));
+          }
         }
       }
     }
@@ -363,6 +376,7 @@ export class ChunkManager implements WorldStore {
           c.loadAt = tnow;
           const stored = this.hooks.loadStored(c.cx, c.cz);
           if (stored) stored.then((dd) => { if (this.chunks.get(c.nkey) !== c || c.data) return; if (dd) { c.gen = dd; c.fresh = false; this.tryFinalize(c); } else { c.fresh = true; this.requestGen(c, 0); } }).catch(() => {});
+          else { c.fresh = true; this.requestGen(c, 0); }
         }
       }
       stuck.sort((a, b) => a[0] - b[0]);
@@ -432,6 +446,7 @@ export class ChunkManager implements WorldStore {
     if (w) {
       c.gen = w.blocks;
       if (!this.remote && c.fresh && w.entities.length) this.hooks.onGenerated?.(c.cx, c.cz, w.entities);
+      if (!this.remote && c.fresh && !w.entities.length) this.hooks.saveGenerated?.(c.cx, c.cz, this.hooks.genLevel?.(c.cx, c.cz), w.blocks);
       this.tryFinalize(c);
       return;
     }
@@ -462,7 +477,11 @@ export class ChunkManager implements WorldStore {
       this.jobs.set(id, job);
       this.busy[i] = true;
       this.workJob[i] = id; this.workAt[i] = performance.now();
-      if (job.kind === 'gen') { job.spec = job.c.spec ?? '|'; this.workers[i].postMessage({ t: 'gen', id, cx: job.c.cx, cz: job.c.cz, level: this.remote ? job.c.rlv : this.hooks.genLevel?.(job.c.cx, job.c.cz), old: this.remote ? job.c.rom ?? null : this.hooks.genOld?.(job.c.cx, job.c.cz) ?? null }); }
+      if (job.kind === 'gen') {
+        const level = this.remote ? job.c.rlv : this.hooks.genLevel?.(job.c.cx, job.c.cz), old = this.remote ? job.c.rom ?? null : this.hooks.genOld?.(job.c.cx, job.c.cz) ?? null;
+        job.spec = job.c.spec ?? '|'; job.level = level; job.masked = !!old;
+        this.workers[i].postMessage({ t: 'gen', id, cx: job.c.cx, cz: job.c.cz, level, old });
+      }
       else {
         job.c.meshQueued = false;
         job.c.meshing = true;
@@ -501,6 +520,7 @@ export class ChunkManager implements WorldStore {
     if (m.t === 'gen' && alive && !stale) {
       c.gen = m.blocks!;
       if (!this.remote && c.fresh && m.entities?.length) this.hooks.onGenerated?.(c.cx, c.cz, m.entities);
+      if (!this.remote && c.fresh && !m.entities?.length && !job.masked) this.hooks.saveGenerated?.(c.cx, c.cz, job.level, m.blocks!);
       this.tryFinalize(c);
     } else if (m.t === 'mesh') {
       c.meshing = false;
@@ -515,7 +535,7 @@ export class ChunkManager implements WorldStore {
 
   private unload(c: CChunk): void {
     if (c.data && c.data.modified) this.hooks.onSurface?.(c.cx, c.cz, c.data.blocks);
-    if (c.saveDirty && c.data) { this.hooks.saveChunk?.(c.cx, c.cz, c.data.blocks); c.saveDirty = false; }
+    if (c.saveDirty && c.data) { this.hooks.stored?.(c.cx, c.cz); this.hooks.saveChunk?.(c.cx, c.cz, c.data.blocks); c.saveDirty = false; }
     this.chunks.delete(c.nkey);
     if (this.lastC === c) this.lastC = null;
     this.hooks.onUnload(c.key);
@@ -539,9 +559,15 @@ export class ChunkManager implements WorldStore {
     this.hooks.builtChunk?.(cx, cz);
   }
 
+  dirtyKeys(): string[] {
+    const out: string[] = [];
+    for (const c of this.chunks.values()) if (c.saveDirty && c.data) out.push(c.key);
+    return out;
+  }
+
   collectDirtySaves(): { cx: number; cz: number; data: BlockArray }[] {
     const out: { cx: number; cz: number; data: BlockArray }[] = [];
-    for (const c of this.chunks.values()) if (c.saveDirty && c.data) { out.push({ cx: c.cx, cz: c.cz, data: c.data.blocks.slice() }); c.saveDirty = false; }
+    for (const c of this.chunks.values()) if (c.saveDirty && c.data) { this.hooks.stored?.(c.cx, c.cz); out.push({ cx: c.cx, cz: c.cz, data: c.data.blocks.slice() }); c.saveDirty = false; }
     return out;
   }
 

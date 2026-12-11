@@ -19,6 +19,7 @@ import type { GameSession, SessionEvents, SessionInfo } from './Session';
 import { WorldStorage, WorldMeta, WorldState } from '../storage/WorldStorage';
 import type { GenBlockEntity } from '../core/worldgen/WorldGenerator';
 import { chunkKey } from '../core/chunk';
+import type { RefreshHost } from '../core/refresh';
 import type { Appearance } from '../core/sim/WorldSim';
 
 export class LocalSession implements GameSession {
@@ -106,8 +107,30 @@ export class LocalSession implements GameSession {
   }
 
   private levels = new GenRegistry(GEN_LEVEL);
+  private stored: Set<string> = new Set();
+
+  private refreshHost(): RefreshHost {
+    return {
+      explored: () => { const out = new Set<string>(this.levels.keys()); for (const k of this.stored) out.add(k); for (const k of this.beChunks) out.add(k); return out; },
+      saved: () => { const out = new Set<string>(this.stored); for (const k of this.chunks.dirtyKeys()) out.add(k); return out; },
+      built: () => this.built,
+      level: (cx, cz) => this.levels.level(cx, cz, false),
+      fresh: (cx, cz) => this.sim.gen.generate(cx, cz, this.levels.level(cx, cz, false), this.levels.oldMask(cx, cz)),
+      load: (cx, cz) => this.chunks.raw(cx, cz) ?? (this.stored.has(chunkKey(cx, cz)) ? WorldStorage.loadChunk(this.meta.id, cx, cz) : null),
+      apply: (keys) => {
+        for (const k of keys) {
+          const [cx, cz] = k.split(',').map(Number);
+          this.chunks.reset(cx, cz);
+          this.stored.delete(k); this.beChunks.delete(k); this.built.delete(k);
+          this.levels.quiet(cx, cz, GEN_LEVEL);
+        }
+      },
+    };
+  }
 
   initLevels(state: WorldState | null, stored: Set<string>): void {
+    this.stored = stored;
+    if (!this.meta.arena && !this.meta.studio) this.sim.refreshHost = this.refreshHost();
     if (this.sim.settings.border === undefined && !this.meta.arena && !this.meta.studio) {
       const keys: [number, number][] = [];
       for (const k of [...stored, ...(state?.beChunks ?? [])]) { const [a, b] = k.split(',').map(Number); if (Number.isFinite(a) && Number.isFinite(b)) keys.push([a, b]); }
@@ -161,6 +184,8 @@ export class LocalSession implements GameSession {
       case 'vitals': if (e.p === this.me) this.emitVitals(); return;
       case 'inv': if (e.p === this.me) ev.inventory(this.me.inv); return;
       case 'container': {
+        const [bx, , bz] = e.key.split(',').map(Number);
+        if (Number.isFinite(bx) && Number.isFinite(bz)) this.sim.refreshForget(bx >> 4, bz >> 4);
         const v = this.sim.containerView(this.me);
         if (v && v.keys.includes(e.key)) {
           if (v.type === 'furnace') ev.container(v.key, 'furnace', v.items, v.burn, v.burnMax, v.cook);

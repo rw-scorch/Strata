@@ -1,5 +1,5 @@
 export const GAME_NAME = 'Strata';
-export const GAME_VERSION = '1.2.0';
+export const GAME_VERSION = '1.3.2';
 export const PROTOCOL_VERSION = 88;
 export const CONTINUUM_PROTOCOL = 55;
 export const HERITAGE_PROTOCOL = 56;

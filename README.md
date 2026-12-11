@@ -371,6 +371,37 @@ WASD move · Space jump (double-tap to fly in Architect) · Shift crouch · Ctrl
   - Era-matched loot and trades: Prehistoric villagers trade flint, bone, packed mud and hay, with no metal tools, books, clocks or compasses; Ancient masons sell sandstone, mud brick and quartz pillars; Early modern librarians and cartographers sell compasses and clocks; Industrial toolsmiths sell rails, powered rails and minecarts; Modern masons sell concrete. Chests hold hut, temple, granary and factory loot to match.
   - Medieval villages and Modern towns are unchanged, and older parts of existing worlds generate exactly as before.
   - Protocol 52: players need v63 to join a v63 server.
+- **v103.2 (version 1.3.2):**
+  - **Sticky pistons pick their block up again on a short pulse, as in Java.** A sticky piston that gets a pulse of one redstone tick (an observer pulse) leaves the block it pushed behind. On the next such pulse it must pull that block back. Strata left it there for good, because the piston's own moving head was counted as a block still in transit. Observer-driven piston doors and other compact builds scrambled their blocks after the first use.
+    - A sticky piston with nothing on its face now also pulls the block two in front after a short pulse.
+  - **Villagers no longer use straw beds.** They do not claim them, sleep in them or count them for breeding, as on the wiki.
+  - Checked against Java and found correct, no change: copper bulbs toggle at once on a rising signal, from dust on top or beside, do not conduct, are seen by observers, keep their state when a piston moves them, and show all four looks with a pack. Straw beds draw from the pack's own model.
+- **v103.1 (version 1.3.1):**
+  - **Redstone dust on glass, glowstone and upper slabs follows Java.** A signal now climbs a staircase of these blocks. It does not come back down one: dust on a block that does not conduct cannot power dust below it, which is Java's one-way rule. (Before, the signal did not climb at all.)
+    - Stone and other solid blocks carry a signal both ways, as before.
+    - A solid block above the lower dust still cuts a diagonal connection. Glass above it does not.
+  - **Waterfall mist and spray particles are off.** Splashes when something enters water, rain splashes, drips under wet ceilings and bubble columns are unchanged.
+  - Checked and found working: sticky pistons placed and powered by a player (lever, button, redstone block, dust) extend, push and pull in all directions; a sticky piston with a slime block that touches the floor does not move, as in Java, because the slime drags the floor.
+- **v103 Fallow (version 1.3.0):**
+  - **World refresh.** `/refresh` puts land that nobody has built on back to newly generated terrain, so old parts of a world get the newest world generation without a reset. Operators only. Full guide: `docs/REFRESH.md`.
+    - `/refresh preview` counts what would change and changes nothing.
+    - `/refresh here` says whether the chunk you stand in is kept, and why.
+    - `/refresh run confirm` does it. Land regenerates as players next visit it.
+    - `/refresh undo confirm` puts the refreshed land back as it was (servers, for 7 days). Anything built there since stays.
+    - Add `all` to also restore untouched land that already has the newest terrain (burnt forest and other natural wear grow back).
+  - **What a refresh keeps:**
+    - Every chunk a player has placed or broken a block in, or used a bucket, hoe, flint and steel or similar in, and the two chunks around it.
+    - Claims, homes, beds, spawn points, the place every player stands or last logged out, pets, named and traded-with creatures, boats, minecarts, armour stands, paintings and dropped items, each with the two chunks around it.
+    - Chests somebody has changed, item frames somebody hung, and anything crafted that the check finds in a saved chunk.
+    - All of the End.
+  - **How old builds are found:** worlds from before v100 have no record of where players built, so every saved chunk is compared with freshly generated terrain. A placed or removed crafted block, a mined ore, or three dug or piled natural blocks count as a build. Grass, snow, ice, water, falling sand, leaf decay, fire damage and crops do not.
+    - The check runs in the background, about 1,200 chunks a minute. A chunk that has not been checked yet is always kept.
+  - **Fixed, singleplayer:** a chunk you changed, left far behind and came back to in the same session was generated again without your changes, and building there again overwrote the saved copy. Changed chunks are now always loaded back from the save.
+  - **Faster loading, singleplayer:** generated chunks are kept on the device, so a world you reopen (or land you walk back to) loads from disk and is not generated again.
+    - Measured here on reopening a world: all 97 chunks in view had their blocks after 0.5 s, down from 3.9 s. Meshes settled after 2.7 s, down from 4.4 s.
+    - Up to 6,000 chunks are kept per world; the ones farthest from you are dropped first. Deleting a world deletes them.
+  - Blocks changed with buckets and tools, and portals the game builds for a traveller, are now recorded as built land.
+  - No protocol change: v102 and v103 players can play together.
 - **v102 Almanac (version 1.2.0):**
   - **The differences from Java listed under v101 and v100.1 are fixed.**
   - **Villagers lie down to sleep:** a sleeping villager lies in its bed with its head on the pillow.

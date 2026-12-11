@@ -17,6 +17,7 @@ import { CHUNK_SIZE, PROTOCOL_VERSION, GAME_VERSION, MIN_PROTOCOL_VERSION, CONTI
 import { ChunkData, chunkKey, encodeRLE, decodeRLE, u16ToBase64 } from '../../src/core/chunk';
 import { WorldGenerator, type GeneratedChunk } from '../../src/core/worldgen/WorldGenerator';
 import { GenRegistry, GEN_LEVEL, LEGACY_LEVEL } from '../../src/core/worldgen/genLevel';
+import { REFRESH_KEEP_MS, type RefreshHost } from '../../src/core/refresh';
 import { SUPPORTER_WELCOME_SHARDS } from '../../src/core/supporter';
 import { sanitizeWard } from '../../src/core/sim/anticheat';
 import { WorldSim, SimPlayer, SimEvent, WorldStore, newPlayer, posKey, Entity, BlockEntity, RuleSet, ruleSnapshot, entTypeCode, entExtra, INVIS_BIT, EndState, freshEndState } from '../../src/core/sim/WorldSim';
@@ -199,6 +200,10 @@ export class WorldRoom extends DurableObject<Env> {
     this.sql.exec(`CREATE TABLE IF NOT EXISTS genlv (k TEXT PRIMARY KEY, v INTEGER)`);
     this.sql.exec(`CREATE TABLE IF NOT EXISTS gcache (k TEXT PRIMARY KEY, lv INTEGER, d BLOB)`);
     this.sql.exec(`CREATE TABLE IF NOT EXISTS built (k TEXT PRIMARY KEY, at INTEGER)`);
+    this.sql.exec(`CREATE TABLE IF NOT EXISTS scan (k TEXT PRIMARY KEY, b INTEGER)`);
+    this.sql.exec(`CREATE TABLE IF NOT EXISTS rbak (k TEXT PRIMARY KEY, lv INTEGER, d BLOB)`);
+    this.sql.exec(`CREATE TABLE IF NOT EXISTS rkeys (k TEXT PRIMARY KEY)`);
+    this.sql.exec(`CREATE TABLE IF NOT EXISTS regen (k TEXT PRIMARY KEY)`);
   }
 
   private async wipe(): Promise<void> {
@@ -282,6 +287,7 @@ export class WorldRoom extends DurableObject<Env> {
       seed: m.seed, store, gen: this.gen, difficulty: m.difficulty, emit: (ev) => this.onSimEvent(ev),
       validateMoves: true, authoritative: true, spawn,
     });
+    if (!m.arena) this.sim.refreshHost = this.refreshHost();
     this.sim.serverMode = true;
     this.sim.onVirtualClose = (pp, kind, items) => this.eco.virtualClosed(pp, kind, items);
     this.sim.bank = { on: () => this.eco.on, take: (id, name, n) => this.eco.charge(id, name, n), give: (id, name, n) => this.eco.grant(id, name, n) };
@@ -591,6 +597,16 @@ export class WorldRoom extends DurableObject<Env> {
       const rle = new Uint16Array(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength));
       c = new ChunkData(cx, cz, decodeRLE(rle));
       c.modified = true;
+      if (this.sim && this.sql.exec(`SELECT 1 FROM regen WHERE k = ?`, k).toArray().length) {
+        this.sql.exec(`DELETE FROM regen WHERE k = ?`, k);
+        const g = this.gen!.generate(cx, cz, this.chunkLevel(cx, cz), this.levels?.oldMask(cx, cz) ?? null);
+        for (const e of g.entities) {
+          const wx = cx * 16 + e.x, wz = cz * 16 + e.z;
+          this.sim.addGeneratedChest(wx, e.y, wz, e.items, e.type, e.mob, e.face, e.yaw);
+          if (e.type !== 'mob' && e.type !== 'frame' && e.type !== 'cushion') this.dirtyBE.add(posKey(wx, e.y, wz));
+        }
+        this.sql.exec(`INSERT OR REPLACE INTO genbe (k) VALUES (?)`, k);
+      }
     } else {
       const lv = this.chunkLevel(cx, cz), mask = this.levels?.oldMask(cx, cz) ?? null;
       const hit = mask ? undefined : this.sql.exec(`SELECT d FROM gcache WHERE k = ? AND lv = ?`, k, lv).toArray()[0];
@@ -645,7 +661,98 @@ export class WorldRoom extends DurableObject<Env> {
     }
   }
 
+  private unjudge(k: string): void {
+    this.sql.exec(`DELETE FROM scan WHERE k = ?`, k);
+    const [cx, cz] = k.split(',').map(Number);
+    this.sim?.refreshForget(cx, cz);
+  }
+
+  private keyRows(sql: string): string[] {
+    return this.sql.exec(sql).toArray().map((r) => String(r.k));
+  }
+
+  private fillKeys(keys: string[]): void {
+    this.sql.exec(`DELETE FROM rkeys`);
+    for (let i = 0; i < keys.length; i += 90) {
+      const part = keys.slice(i, i + 90);
+      this.sql.exec(`INSERT OR IGNORE INTO rkeys (k) VALUES ${part.map(() => '(?)').join(',')}`, ...part);
+    }
+  }
+
+  private refreshStash(): { at: number; n: number } | null {
+    const row = this.sql.exec(`SELECT v FROM kv WHERE k = 'refresh'`).toArray()[0];
+    if (!row) return null;
+    try {
+      const v = JSON.parse(row.v as string) as { at: number; n: number };
+      if (!Number.isFinite(v.at) || Date.now() - v.at > REFRESH_KEEP_MS) { this.sql.exec(`DELETE FROM rbak`); this.sql.exec(`DELETE FROM kv WHERE k = 'refresh'`); return null; }
+      return { at: v.at, n: v.n };
+    } catch { return null; }
+  }
+
+  private refreshHost(): RefreshHost {
+    return {
+      explored: () => { const out = new Set<string>(this.keyRows(`SELECT k FROM genlv UNION SELECT k FROM chunks UNION SELECT k FROM gcache UNION SELECT k FROM genbe`)); for (const k of this.cache.keys()) out.add(k); return out; },
+      saved: () => { const out = new Set<string>(this.keyRows(`SELECT k FROM chunks`)); for (const [k, e] of this.cache) if (e.dirty) out.add(k); return out; },
+      built: () => this.keyRows(`SELECT k FROM built`),
+      level: (cx, cz) => this.levels?.level(cx, cz, false) ?? GEN_LEVEL,
+      fresh: (cx, cz) => this.gen!.generate(cx, cz, this.levels?.level(cx, cz, false) ?? GEN_LEVEL, this.levels?.oldMask(cx, cz) ?? null),
+      load: (cx, cz) => {
+        const k = chunkKey(cx, cz), hit = this.cache.get(k);
+        if (hit && (hit.dirty || hit.c.modified)) return hit.c.blocks;
+        const row = this.sql.exec(`SELECT d FROM chunks WHERE k = ?`, k).toArray()[0];
+        if (!row) return null;
+        const bytes = new Uint8Array(row.d as ArrayBuffer);
+        return decodeRLE(new Uint16Array(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength)));
+      },
+      others: () => {
+        const out: [number, number][] = [];
+        const at = (x: unknown, z: unknown) => { if (typeof x === 'number' && typeof z === 'number' && Number.isFinite(x) && Number.isFinite(z)) out.push([Math.floor(x) >> 4, Math.floor(z) >> 4]); };
+        for (const row of this.sql.exec(`SELECT id, data FROM players`).toArray()) {
+          if (this.sim?.players.has(row.id as string)) continue;
+          try {
+            const d = JSON.parse(row.data as string) as { x?: number; z?: number; spawn?: { x: number; z: number }; back?: { x: number; z: number }; anchor?: number[]; bedAt?: number[]; homes?: Record<string, { x: number; z: number }> };
+            at(d.x, d.z); at(d.spawn?.x, d.spawn?.z); at(d.back?.x, d.back?.z); at(d.anchor?.[0], d.anchor?.[2]); at(d.bedAt?.[0], d.bedAt?.[2]);
+            for (const h of Object.values(d.homes ?? {})) at(h?.x, h?.z);
+          } catch { /* skip corrupt */ }
+        }
+        return out;
+      },
+      verdict: (k) => { const r = this.sql.exec(`SELECT b FROM scan WHERE k = ?`, k).toArray()[0]; return r ? Number(r.b) === 1 : undefined; },
+      judged: (k, b) => { this.sql.exec(`INSERT OR REPLACE INTO scan (k, b) VALUES (?, ?)`, k, b ? 1 : 0); },
+      stash: () => this.refreshStash(),
+      stashed: () => this.keyRows(`SELECT k FROM rbak`),
+      apply: (keys, now) => {
+        for (const k of keys) { const e = this.cache.get(k); if (e?.dirty) this.writeChunk(k, e.c); this.cache.delete(k); }
+        this.fillKeys(keys);
+        this.sql.exec(`DELETE FROM rbak`);
+        this.sql.exec(`INSERT INTO rbak (k, lv, d) SELECT r.k, COALESCE(g.v, -1), c.d FROM rkeys r LEFT JOIN genlv g ON g.k = r.k LEFT JOIN chunks c ON c.k = r.k`);
+        for (const t of ['chunks', 'gcache', 'genbe', 'built', 'scan', 'regen']) this.sql.exec(`DELETE FROM ${t} WHERE k IN (SELECT k FROM rkeys)`);
+        this.sql.exec(`INSERT OR REPLACE INTO genlv (k, v) SELECT k, ? FROM rkeys`, GEN_LEVEL);
+        this.sql.exec(`DELETE FROM rkeys`);
+        for (const k of keys) { const [cx, cz] = k.split(',').map(Number); this.levels?.quiet(cx, cz, GEN_LEVEL); for (const s of this.sessions.values()) s.oreSent?.delete(k); }
+        this.sql.exec(`INSERT OR REPLACE INTO kv (k, v) VALUES ('refresh', ?)`, JSON.stringify({ at: now, n: keys.length }));
+      },
+      undo: (skip) => {
+        const rows = this.sql.exec(`SELECT k, lv FROM rbak`).toArray().map((r) => [String(r.k), Number(r.lv)] as [string, number]);
+        const back = rows.filter(([k]) => !skip(k));
+        for (const [k] of back) { const e = this.cache.get(k); if (e) this.cache.delete(k); }
+        this.fillKeys(back.map(([k]) => k));
+        for (const t of ['chunks', 'gcache', 'genbe', 'scan', 'regen']) this.sql.exec(`DELETE FROM ${t} WHERE k IN (SELECT k FROM rkeys)`);
+        this.sql.exec(`INSERT OR REPLACE INTO chunks (k, d) SELECT k, d FROM rbak WHERE d IS NOT NULL AND k IN (SELECT k FROM rkeys)`);
+        this.sql.exec(`INSERT OR REPLACE INTO regen (k) SELECT k FROM rbak WHERE d IS NOT NULL AND k IN (SELECT k FROM rkeys)`);
+        this.sql.exec(`INSERT OR REPLACE INTO genlv (k, v) SELECT k, lv FROM rbak WHERE lv >= 0 AND k IN (SELECT k FROM rkeys)`);
+        this.sql.exec(`DELETE FROM genlv WHERE k IN (SELECT k FROM rbak WHERE lv < 0) AND k IN (SELECT k FROM rkeys)`);
+        for (const [k, lv] of back) { const [cx, cz] = k.split(',').map(Number); this.levels?.quiet(cx, cz, lv >= 0 ? lv : null); for (const s of this.sessions.values()) s.oreSent?.delete(k); }
+        this.sql.exec(`DELETE FROM rkeys`);
+        this.sql.exec(`DELETE FROM rbak`);
+        this.sql.exec(`DELETE FROM kv WHERE k = 'refresh'`);
+        return back.map(([k]) => k);
+      },
+    };
+  }
+
   private writeChunk(k: string, c: ChunkData): void {
+    this.unjudge(k);
     const rle = encodeRLE(c.blocks);
     this.sql.exec(`INSERT OR REPLACE INTO chunks (k, d) VALUES (?, ?)`, k, new Uint8Array(rle.buffer, rle.byteOffset, rle.byteLength));
   }
@@ -664,6 +771,8 @@ export class WorldRoom extends DurableObject<Env> {
         const be = this.sim.blockEntities.get(k);
         if (be) this.sql.exec(`INSERT OR REPLACE INTO be (k, data) VALUES (?, ?)`, k, JSON.stringify(be));
         else this.sql.exec(`DELETE FROM be WHERE k = ?`, k);
+        const [bx, , bz] = k.split(',').map(Number);
+        if (Number.isFinite(bx) && Number.isFinite(bz)) this.unjudge(chunkKey(bx >> 4, bz >> 4));
       }
       this.dirtyBE.clear();
       for (const p of this.sim.players.values()) this.savePlayer(p);
@@ -2031,8 +2140,8 @@ export class WorldRoom extends DurableObject<Env> {
     if (this.pumpT !== null) clearTimeout(this.pumpT);
     this.pumpT = null;
     this.joinQueue = [];
-    for (const t of ['chunks', 'be', 'genbe', 'genlv', 'gcache']) this.sql.exec(`DELETE FROM ${t}`);
-    for (const k of ['spawn', 'genpts', 'oreSeed', 'countdown', 'pmobs', 'pets', 'villagers', 'fixtures', 'claims', 'mapnext']) this.sql.exec(`DELETE FROM kv WHERE k = ?`, k);
+    for (const t of ['chunks', 'be', 'genbe', 'genlv', 'gcache', 'built', 'scan', 'rbak', 'rkeys', 'regen']) this.sql.exec(`DELETE FROM ${t}`);
+    for (const k of ['spawn', 'genpts', 'oreSeed', 'countdown', 'pmobs', 'pets', 'villagers', 'fixtures', 'claims', 'mapnext', 'refresh']) this.sql.exec(`DELETE FROM kv WHERE k = ?`, k);
     this.sql.exec(`DELETE FROM kv WHERE k LIKE 'map:%'`);
     m.end = undefined;
     for (const row of this.sql.exec(`SELECT id, data FROM players`).toArray()) {

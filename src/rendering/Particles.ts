@@ -66,6 +66,7 @@ export class Particles {
   }
   private head = 0;
   private ambT = 0;
+  waterfallMist = false;
   private mistScanT = 9;
   private mistPts: number[] = [];
   private mistT = 0;
@@ -204,7 +205,7 @@ export class Particles {
       }
     }
     this.mistScanT += dt;
-    if (this.mistScanT > 1.2) {
+    if (this.waterfallMist && this.mistScanT > 1.2) {
       this.mistScanT = 0;
       const pts: number[] = [];
       const bx = Math.floor(cx), by = Math.floor(cy), bz = Math.floor(cz);

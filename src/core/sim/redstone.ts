@@ -120,16 +120,17 @@ export function attachOut(face: number): number {
 
 export type Getter = (x: number, y: number, z: number) => number;
 
-export function wireLinks(get: Getter, x: number, y: number, z: number, out: [number, number, number][]): void {
+export function wireLinks(get: Getter, x: number, y: number, z: number, out: [number, number, number][], feeds = false): void {
   out.length = 0;
   const aboveCond = isConductor(get(x, y + 1, z));
+  const down = !feeds || isConductor(get(x, y - 1, z));
   for (const d of [W, E, N, S]) {
     const [dx, , dz] = DIR6[d];
     const sx = x + dx, sz = z + dz;
     const side = get(sx, y, sz);
     if (isWire(side)) { out.push([sx, y, sz]); continue; }
-    if (isConductor(side)) { if (!aboveCond && isWire(get(sx, y + 1, sz))) out.push([sx, y + 1, sz]); }
-    else if (isWire(get(sx, y - 1, sz))) out.push([sx, y - 1, sz]);
+    if (!aboveCond && isWire(get(sx, y + 1, sz))) out.push([sx, y + 1, sz]);
+    if (down && !isConductor(side) && isWire(get(sx, y - 1, sz))) out.push([sx, y - 1, sz]);
   }
 }
 
@@ -151,8 +152,8 @@ export function wireShape(get: Getter, x: number, y: number, z: number): number 
     const side = get(x + dx, y, z + dz);
     let c = 0;
     if (connectsTo(side, opp(d))) c = 1;
-    else if (isConductor(side)) { if (!aboveCond && isWire(get(x + dx, y + 1, z + dz))) c = 2; }
-    else if (isWire(get(x + dx, y - 1, z + dz))) c = 1;
+    else if (!aboveCond && isWire(get(x + dx, y + 1, z + dz))) c = 2;
+    else if (!isConductor(side) && isWire(get(x + dx, y - 1, z + dz))) c = 1;
     m |= c << (i * 2);
   }
   const w = m & 3, e = (m >> 2) & 3, n = (m >> 4) & 3, s = (m >> 6) & 3;
@@ -751,8 +752,8 @@ export class Redstone {
     }
     if (powered || !(m & PISTON_EXT)) return;
     const pending = this.moving.filter((mv) => mv.pid === pid);
-    const spit = pending.length > 0;
-    if (spit) { this.moving = this.moving.filter((mv) => mv.pid !== pid); for (const mv of pending) this.place(mv); }
+    const spit = pending.some((mv) => blockId(mv.v) !== B.PISTON_HEAD);
+    if (pending.length) { this.moving = this.moving.filter((mv) => mv.pid !== pid); for (const mv of pending) this.place(mv); }
     const hx = x + dx, hy = y + dy, hz = z + dz;
     this.h.setState(x, y, z, makeBlock(id, m & ~PISTON_EXT));
     const hv = this.g(hx, hy, hz);
@@ -1009,7 +1010,7 @@ export class Redstone {
       for (const k of buckets[lv]) {
         if (pow.get(k) !== lv) continue;
         const [x, y, z] = net.get(k)!;
-        wireLinks(get, x, y, z, this.links);
+        wireLinks(get, x, y, z, this.links, true);
         for (const n of this.links) {
           const nk = key(n[0], n[1], n[2]);
           const cur = pow.get(nk);

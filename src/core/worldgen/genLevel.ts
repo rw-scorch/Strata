@@ -126,6 +126,15 @@ export class GenRegistry {
     this.onRecord?.(k, level);
   }
 
+  quiet(cx: number, cz: number, level: number | null): void {
+    const k = `${cx},${cz}`;
+    this.peeked.delete(k);
+    if (level === null) this.recorded.delete(k);
+    else this.recorded.set(k, level);
+  }
+
+  keys(): IterableIterator<string> { return this.recorded.keys(); }
+
   encode(): Record<string, string> {
     const out: Record<string, string[]> = {};
     for (const [k, v] of this.recorded) (out[v] ??= []).push(k);

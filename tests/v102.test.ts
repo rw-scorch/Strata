@@ -236,9 +236,9 @@ describe('minecarts and name tags', () => {
 });
 
 describe('v102 release', () => {
-  it('is version 1.2.0 on protocol 88', () => {
-    expect(GAME_VERSION).toBe('1.2.0');
-    expect(PROTOCOL_VERSION).toBe(88);
-    expect(MIN_PROTOCOL_VERSION).toBe(88);
+  it('is version 1.2.0 or later on protocol 88 or later', () => {
+    expect(GAME_VERSION >= '1.2.0').toBe(true);
+    expect(PROTOCOL_VERSION).toBeGreaterThanOrEqual(88);
+    expect(MIN_PROTOCOL_VERSION).toBeGreaterThanOrEqual(88);
   });
 });

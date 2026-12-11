@@ -7,6 +7,10 @@ import { villagerTypeFor } from './villagerType';
 import { hitBox } from './hitFx';
 import { hasBit, lowBits, highBits } from '../bits';
 import type { BlockArray } from '../chunk';
+import { chunkKey as ckey, parseChunkKey } from '../chunk';
+import { classify, looksBuilt, RefreshHost, RefreshWhy, SCAN_PER_TICK, REFRESH_KEEP_MS, UNDO_SYNC_MAX } from '../refresh';
+import type { GenBlockEntity } from '../worldgen/WorldGenerator';
+import { GEN_LEVEL } from '../worldgen/genLevel';
 import { fortressAt, fortressesNear, bastionsNear } from '../worldgen/fortress';
 import { PORTAL_GRID } from '../worldgen/ruinedPortal';
 import { smithResult } from '../smithing';
@@ -1069,7 +1073,7 @@ export class WorldSim {
     if (old === v) return;
     this.store.setBlock(x, y, z, v);
     if (blockId(v) === TB.TURTLE_EGG) this.eggSpots.add(posKey(x, y, z)); else if (blockId(old) === TB.TURTLE_EGG) this.eggSpots.delete(posKey(x, y, z));
-    if (isBed(blockId(v)) && blockMeta(v) & BED_HEAD) this.bedSpots.add(posKey(x, y, z)); else if (isBed(blockId(old)) && blockMeta(old) & BED_HEAD) this.bedSpots.delete(posKey(x, y, z));
+    if (isBed(blockId(v)) && blockId(v) !== STRAW_BED && blockMeta(v) & BED_HEAD) this.bedSpots.add(posKey(x, y, z)); else if (isBed(blockId(old)) && blockMeta(old) & BED_HEAD) this.bedSpots.delete(posKey(x, y, z));
     this.emit({ e: 'block', x, y, z, v, old, src });
     this.afterChange(x, y, z, old, v);
   }
@@ -2565,6 +2569,7 @@ export class WorldSim {
     const k = posKey(x + dx, y, z + dz);
     this.blockEntities.set(k, { type: 'portal', items: [], axis: a });
     this.emit({ e: 'container', key: k });
+    for (let i = -1; i <= 2; i++) this.store.built?.((x + dx * i) >> 4, (z + dz * i) >> 4);
     return { x: x + dx, y, z: z + dz, axis: a };
   }
 
@@ -3719,6 +3724,13 @@ export class WorldSim {
   }
 
   use(p: SimPlayer, x: number, y: number, z: number, nx: number, ny: number, nz: number, forcePlace = false, hy = 0.5, hx = 0.5, hz = 0.5): boolean {
+    const a = blockId(this.get(x, y, z)), b = blockId(this.get(x + nx, y + ny, z + nz)), ents = this.entities.size;
+    const ok = this.useAny(p, x, y, z, nx, ny, nz, forcePlace, hy, hx, hz);
+    if (ok && (blockId(this.get(x, y, z)) !== a || blockId(this.get(x + nx, y + ny, z + nz)) !== b || this.entities.size > ents)) { this.touchAt(p, x, z); this.touchAt(p, x + nx, z + nz); }
+    return ok;
+  }
+
+  private useAny(p: SimPlayer, x: number, y: number, z: number, nx: number, ny: number, nz: number, forcePlace: boolean, hy: number, hx: number, hz: number): boolean {
     this.hitAt = [hx, hz];
     if (this.useMain(p, x, y, z, nx, ny, nz, forcePlace, hy)) return true;
     const off = p.inv.off?.[0];
@@ -4360,6 +4372,218 @@ export class WorldSim {
       if (Number.isFinite(top)) this.teleportTo(o, o.x, Math.max(top, SEA_LEVEL) + 2, o.z, false);
     }
     return n;
+  }
+
+  refreshHost: RefreshHost | null = null;
+  private refreshVerdicts = new Map<string, boolean>();
+  private refreshQueue: string[] = [];
+  private refreshWait = 0;
+  private refreshUndoAsked = 0;
+  private refreshIndex: { be: Map<string, string[]>; decor: Map<string, Entity[]> } | null = null;
+
+  refreshForget(cx: number, cz: number): void { this.refreshVerdicts.delete(ckey(cx, cz)); }
+
+  private refreshVerdictOf(k: string): boolean | undefined {
+    const v = this.refreshVerdicts.get(k);
+    if (v !== undefined) return v;
+    const h = this.refreshHost?.verdict?.(k);
+    if (h !== undefined) this.refreshVerdicts.set(k, h);
+    return h;
+  }
+
+  private refreshLife(): { be: Map<string, string[]>; decor: Map<string, Entity[]> } {
+    const be = new Map<string, string[]>(), decor = new Map<string, Entity[]>();
+    const push = <T,>(m: Map<string, T[]>, k: string, v: T) => { const a = m.get(k); if (a) a.push(v); else m.set(k, [v]); };
+    for (const k of this.blockEntities.keys()) {
+      const [x, y, z] = k.split(',').map(Number);
+      if (Number.isFinite(x) && Number.isFinite(y) && Number.isFinite(z)) push(be, ckey(x >> 4, z >> 4), k);
+    }
+    for (const e of this.entities.values()) {
+      if (e.kind === 'frame') push(decor, ckey((e.sup?.[0] ?? Math.floor(e.x)) >> 4, (e.sup?.[2] ?? Math.floor(e.z)) >> 4), e);
+      else if (e.kind === 'cushion') push(decor, ckey(Math.floor(e.x) >> 4, Math.floor(e.z) >> 4), e);
+    }
+    return { be, decor };
+  }
+
+  private refreshAnchors(): [number, number][] {
+    const out: [number, number][] = [];
+    const at = (x: number, z: number) => { if (Number.isFinite(x) && Number.isFinite(z)) out.push([Math.floor(x) >> 4, Math.floor(z) >> 4]); };
+    at(this.spawn.x, this.spawn.z);
+    for (const [cx, cz] of this.claims.save().c) out.push([cx, cz]);
+    for (const p of this.players.values()) {
+      if (p.bot) continue;
+      at(p.x, p.z); at(p.spawn.x, p.spawn.z);
+      if (p.anchor) at(p.anchor[0], p.anchor[2]);
+      if (p.bedAt) at(p.bedAt[0], p.bedAt[2]);
+      if (p.back) at(p.back.x, p.back.z);
+      for (const h of Object.values(p.homes ?? {})) at(h.x, h.z);
+    }
+    for (const e of this.entities.values()) {
+      if (e.kind === 'boat' || e.kind === 'cart' || e.kind === 'stand' || e.kind === 'painting' || e.kind === 'item') at(e.x, e.z);
+      else if (e.kind === 'mob' && (e.tame || e.trust || e.built || e.chest || e.saddled || e.cname || e.leash || e.rep || e.cure || e.cured?.length || (e.vxp ?? 0) > 0)) at(e.x, e.z);
+    }
+    for (const c of this.refreshHost?.others?.() ?? []) if (Number.isFinite(c[0]) && Number.isFinite(c[1])) out.push(c);
+    return out;
+  }
+
+  private refreshMap(all: boolean): Map<string, RefreshWhy> {
+    const h = this.refreshHost!, life = this.refreshLife();
+    const saved = new Set<string>(h.saved());
+    for (const k of life.be.keys()) saved.add(k);
+    for (const k of life.decor.keys()) saved.add(k);
+    return classify({
+      explored: h.explored(), saved, built: h.built(), anchors: this.refreshAnchors(), verdict: (k) => this.refreshVerdictOf(k),
+      level: (cx, cz) => h.level(cx, cz), newest: GEN_LEVEL, all, fixed: (cx) => dimOf(cx * 16 + 8) === 'end',
+    });
+  }
+
+  private refreshScan(map: Map<string, RefreshWhy>): number {
+    if (!this.refreshQueue.length && !this.refreshWait) {
+      const q: string[] = [];
+      for (const [k, why] of map) if (why === 'unchecked') q.push(k);
+      this.refreshQueue = q;
+      this.refreshIndex = q.length ? this.refreshLife() : null;
+    }
+    return this.refreshQueue.length + this.refreshWait;
+  }
+
+  private refreshStep(): void {
+    const h = this.refreshHost;
+    if (!h || !this.authoritative) { this.refreshQueue = []; return; }
+    for (let n = 0; n < SCAN_PER_TICK && this.refreshQueue.length; n++) {
+      const k = this.refreshQueue.pop()!, [cx, cz] = parseChunkKey(k);
+      let got: BlockArray | null | Promise<BlockArray | null>;
+      try { got = h.load(cx, cz); } catch { continue; }
+      if (got instanceof Promise) {
+        this.refreshWait++;
+        got.then((d) => this.refreshJudge(k, cx, cz, d), () => {}).finally(() => { this.refreshWait--; });
+      } else this.refreshJudge(k, cx, cz, got);
+    }
+  }
+
+  private refreshJudge(k: string, cx: number, cz: number, saved: BlockArray | null): void {
+    const h = this.refreshHost;
+    if (!h) return;
+    let built = true;
+    try { built = this.refreshLooksBuilt(cx, cz, saved, h.fresh(cx, cz)); } catch { built = true; }
+    this.refreshVerdicts.set(k, built);
+    h.judged?.(k, built);
+  }
+
+  private refreshLooksBuilt(cx: number, cz: number, saved: BlockArray | null, g: { blocks: BlockArray; entities: GenBlockEntity[] }, life = this.refreshIndex ?? this.refreshLife()): boolean {
+    if (saved && looksBuilt(saved, g.blocks)) return true;
+    const ck = ckey(cx, cz), ox = cx * 16, oz = cz * 16;
+    const same = (a: (ItemStack | null)[], b: (ItemStack | null)[]) => {
+      for (let i = 0; i < Math.max(a.length, b.length); i++) { const p = a[i] ?? null, q = b[i] ?? null; if ((p?.id ?? 0) !== (q?.id ?? 0) || (p?.count ?? 0) !== (q?.count ?? 0)) return false; }
+      return true;
+    };
+    for (const pk of life.be.get(ck) ?? []) {
+      const be = this.blockEntities.get(pk);
+      if (!be) continue;
+      const [x, y, z] = pk.split(',').map(Number);
+      const ge = g.entities.find((e) => e.type !== 'mob' && e.type !== 'frame' && e.type !== 'cushion' && ox + e.x === x && e.y === y && oz + e.z === z);
+      if (!ge || be.type !== ge.type) return true;
+      if (be.type === 'chest' && !same(be.items, ge.items)) return true;
+      if (be.type === 'vault' && be.opened.length) return true;
+    }
+    for (const e of life.decor.get(ck) ?? []) {
+      if (!this.entities.has(e.id)) continue;
+      if (e.kind === 'frame') {
+        const sup = e.sup;
+        if (!sup || !g.entities.some((q) => q.type === 'frame' && ox + q.x === sup[0] && q.y === sup[1] && oz + q.z === sup[2] && (q.items[0]?.id ?? 0) === (e.item?.id ?? 0))) return true;
+      } else if (!g.entities.some((q) => q.type === 'cushion' && ox + q.x === Math.floor(e.x) && oz + q.z === Math.floor(e.z))) return true;
+    }
+    return false;
+  }
+
+  private refreshClear(keys: string[]): void {
+    const set = new Set(keys);
+    const inside = (x: number, z: number) => set.has(ckey(Math.floor(x) >> 4, Math.floor(z) >> 4));
+    for (const e of [...this.entities.values()]) if (inside(e.x, e.z) && !e.rider) { this.entities.delete(e.id); this.emit({ e: 'remove', id: e.id, why: 'despawn' }); }
+    for (const k of [...this.blockEntities.keys()]) {
+      const [x, , z] = k.split(',').map(Number);
+      if (Number.isFinite(x) && Number.isFinite(z) && inside(x, z)) { this.blockEntities.delete(k); this.emit({ e: 'container', key: k }); }
+    }
+    for (const k of keys) { this.refreshVerdicts.delete(k); this.touchSeen.delete(k); }
+  }
+
+  private refreshNotify(keys: string[]): void {
+    const near: [number, number][] = [];
+    for (const p of this.players.values()) near.push([Math.floor(p.x) >> 4, Math.floor(p.z) >> 4]);
+    for (const k of keys) {
+      const [cx, cz] = parseChunkKey(k);
+      if (near.some(([px, pz]) => Math.abs(px - cx) <= 16 && Math.abs(pz - cz) <= 16)) this.emit({ e: 'chunkReset', cx, cz });
+    }
+  }
+
+  private refreshCommand(p: SimPlayer, args: string[]): string {
+    const h = this.refreshHost;
+    if (!p.op) return 'Only operators can refresh the world.';
+    if (!h) return 'This world cannot be refreshed.';
+    if (!this.authoritative) return '';
+    const sub = args[0] ?? '', all = args.includes('all'), sure = args.includes('confirm');
+    const num = (n: number, one: string, many = `${one}s`) => `${n.toLocaleString()} ${n === 1 ? one : many}`;
+    const wait = (n: number) => { const s = n / (SCAN_PER_TICK * 20); return s < 45 ? 'in a moment' : `in about ${num(Math.ceil(s / 60), 'minute')}`; };
+    const stash = h.stash?.() ?? null;
+    const left = stash ? Math.max(0, stash.at + REFRESH_KEEP_MS - Date.now()) : 0;
+    if (sub === 'undo') {
+      if (!h.undo) return 'This world keeps no undo copy. Duplicate the world from the world list before a refresh.';
+      if (!stash || left <= 0) return 'There is nothing to undo. The copy of a refresh is kept for 7 days.';
+      if (!sure) return `This puts back the ${num(stash.n, 'chunk')} from the last refresh as they were, except where someone has built since. Type /refresh undo confirm.`;
+      const built = new Set<string>(h.built()), saved = new Set<string>(h.saved()), life = this.refreshLife();
+      const touched = (k: string) => saved.has(k) || life.be.has(k) || life.decor.has(k);
+      const open = (h.stashed?.() ?? []).filter((k) => !built.has(k) && touched(k) && this.refreshVerdictOf(k) === undefined);
+      if (open.length > UNDO_SYNC_MAX && this.refreshUndoAsked !== stash.at) {
+        this.refreshUndoAsked = stash.at;
+        if (!this.refreshQueue.length && !this.refreshWait) { this.refreshQueue = open; this.refreshIndex = life; }
+        return `Checking ${num(open.length, 'chunk')} that changed since the refresh, so that anything built there stays. Type /refresh undo confirm again ${wait(open.length)}.`;
+      }
+      this.refreshIndex = life;
+      for (const k of open.slice(0, UNDO_SYNC_MAX)) {
+        const [cx, cz] = parseChunkKey(k);
+        let got: BlockArray | null | Promise<BlockArray | null> = null;
+        try { got = h.load(cx, cz); } catch { continue; }
+        if (!(got instanceof Promise)) this.refreshJudge(k, cx, cz, got);
+      }
+      this.refreshUndoAsked = 0;
+      let skipped = 0;
+      const back = h.undo((k) => {
+        const changed = built.has(k) || (touched(k) && this.refreshVerdictOf(k) !== false);
+        if (changed) skipped++;
+        return changed;
+      });
+      this.refreshClear(back);
+      this.refreshNotify(back);
+      return `Put back ${num(back.length, 'chunk')}.${skipped ? ` ${num(skipped, 'chunk')} changed since the refresh and stayed as ${skipped === 1 ? 'it is' : 'they are'}.` : ''}`;
+    }
+    if (sub !== 'preview' && sub !== 'run' && sub !== 'here') {
+      return 'World refresh puts land nobody has built on back to newly generated terrain, so old land gets the newest world generation. Builds, claims, homes, beds, pets and the two chunks around them are kept. /refresh preview shows what would change, /refresh here explains the chunk you stand in, /refresh run confirm does it'
+        + (h.undo ? ', /refresh undo confirm puts it back (kept 7 days).' : '.') + ' Add "all" to also restore untouched land that already has the newest terrain.';
+    }
+    const map = this.refreshMap(all);
+    if (sub === 'here') {
+      const why = map.get(ckey(Math.floor(p.x) >> 4, Math.floor(p.z) >> 4)) ?? 'unexplored';
+      const text: Record<RefreshWhy, string> = {
+        built: 'This chunk is kept: something was built or dug here.', held: 'This chunk is kept: it holds a claim, home, bed, spawn point, player, pet or vehicle.',
+        around: 'This chunk is kept: it is within two chunks of a build or a held place.', fixed: 'This chunk is kept: the End is never refreshed.',
+        unchecked: 'This chunk is kept for now: it has not been checked for builds yet. Run /refresh preview.', current: 'This chunk already has the newest terrain and stays as it is.',
+        refresh: 'This chunk would be regenerated by a refresh.', unexplored: 'Nobody has been here yet, so there is nothing to refresh.',
+      };
+      return text[why];
+    }
+    const c = { refresh: 0, built: 0, held: 0, around: 0, fixed: 0, unchecked: 0, current: 0, unexplored: 0 };
+    const keys: string[] = [];
+    for (const [k, why] of map) { c[why]++; if (why === 'refresh') keys.push(k); }
+    const pending = this.refreshScan(map);
+    const checking = pending ? ` ${num(c.unchecked, 'saved chunk')} ${c.unchecked === 1 ? 'is' : 'are'} still being checked for builds and ${c.unchecked === 1 ? 'is' : 'are'} kept until then; look again ${wait(pending)}.` : '';
+    const summary = `${num(map.size, 'explored chunk')}. ${c.refresh.toLocaleString()} would be regenerated. Kept: ${c.built.toLocaleString()} built on, ${c.around.toLocaleString()} around builds and held places, ${c.held.toLocaleString()} with claims, homes, beds, players, pets or vehicles, ${c.fixed.toLocaleString()} in the End, ${c.current.toLocaleString()} already up to date.`;
+    if (sub === 'preview') return `Refresh preview: ${summary}${checking} Nothing changes until /refresh run confirm.`;
+    if (!sure) return `This regenerates ${num(keys.length, 'chunk')}: every creature and untouched chest there is replaced by what the newest terrain generates. ${summary}${checking}${stash && left > 0 ? ' The undo copy of the last refresh is replaced.' : ''}${h.undo ? '' : ' This world keeps no undo copy: duplicate it from the world list first.'} Type /refresh run${all ? ' all' : ''} confirm.`;
+    if (!keys.length) return `Nothing to refresh.${checking}`;
+    this.refreshClear(keys);
+    h.apply(keys, Date.now());
+    this.refreshNotify(keys);
+    return `Refreshed ${num(keys.length, 'chunk')}. They regenerate as players visit them.${checking}${h.undo ? ' /refresh undo confirm puts them back for 7 days.' : ''}`;
   }
 
   place(p: SimPlayer, x: number, y: number, z: number, nx: number, ny: number, nz: number, hy = 0.5): boolean {
@@ -5551,6 +5775,7 @@ export class WorldSim {
     this.tickWeather();
     this.sleepTick();
     this.tickSpawners();
+    if (this.refreshQueue.length) this.refreshStep();
     if (this.authoritative && this.tickCount % 20 === 7 && this.conduits.size) this.tickConduits();
     if (this.authoritative) { this.tickHives(); this.tickWanderer(); this.tickRaids(); this.tickIllagerSpawns(); this.tickFangs(); }
     for (const p of this.players.values()) this.tickPlayer(p);
@@ -7949,7 +8174,7 @@ export class WorldSim {
 
   private bedHead(x: number, y: number, z: number): boolean {
     const v = this.get(x, y, z);
-    return isBed(blockId(v)) && !!(blockMeta(v) & BED_HEAD);
+    return isBed(blockId(v)) && blockId(v) !== STRAW_BED && !!(blockMeta(v) & BED_HEAD);
   }
 
   private bedFree(x: number, y: number, z: number, self?: Entity): boolean {
@@ -11903,7 +12128,7 @@ export class WorldSim {
       case 'help': {
         const base = 'Teleports: /spawn, /sethome [name], /home [name], /delhome <name>, /homes, /tpa <player>, /tpahere <player> (Supporters can use @a, @p, @r and filters like @a[distance=..50]), /tpaccept, /tpdeny, /back, /rtp (random spot within 2500 blocks). Kits: /kit list, /kit <name>. World: /worldborder, /charter. Teleports take a short warm-up and are blocked in combat. Other: /coords, /clearsel, /help.' + (this.haven ? ' Land: /claim [radius], /claim info, /unclaim [all], /trust <player>, /untrust <player>, /claims.' : '') + (this.breach ? ' Breach: Right Shift opens the ClickGUI, dot commands like .t <module> and .help run in your client.' : '');
         if (!allowed) return base;
-        return `${base} Admin and creative: /time set day|noon|night|midnight|<n>, /time cycle on|off, /weather clear|rain|thunder, /give <item> [n], /enchant <enchantment> [level], /unenchant [enchantment|all], /enchantmax, /kit maxdiamond|maxnetherite, /lootdrop, /repair, /heal, /tp <x> <y> <z> [overworld|nether] (~ for relative), ${this.gen.earth ? '/tpll <latitude> <longitude>, ' : ''}/setspawn, ${p.op ? '/resetchunk [radius], /kill <targets>, selectors such as @a, @e[type=zombie,distance=..10], @p, @r and @s in /give, /tp, /heal, /kill and /gamemode, /worldborder set <width>|off, ' : ''}/summon <creature> [n], /kill, /pos1, /pos2, /fill <block> [hollow|outline], /replace <from> <to>, /seed, /locate <${Object.keys(LOCATE_NAMES).join('|')}>, /gamerule <rule> [value]${p.op ? ', /gamemode survival|creative, /troll <prank> <player>, /anticheat status|on|off|level|kick|log' : ''}${p.op && this.serverMode ? ', /countdown <time> [label], /resetworld <time> confirm (owner)' : ''}.`;
+        return `${base} Admin and creative: /time set day|noon|night|midnight|<n>, /time cycle on|off, /weather clear|rain|thunder, /give <item> [n], /enchant <enchantment> [level], /unenchant [enchantment|all], /enchantmax, /kit maxdiamond|maxnetherite, /lootdrop, /repair, /heal, /tp <x> <y> <z> [overworld|nether] (~ for relative), ${this.gen.earth ? '/tpll <latitude> <longitude>, ' : ''}/setspawn, ${p.op ? '/resetchunk [radius], /refresh preview|here|run|undo, /kill <targets>, selectors such as @a, @e[type=zombie,distance=..10], @p, @r and @s in /give, /tp, /heal, /kill and /gamemode, /worldborder set <width>|off, ' : ''}/summon <creature> [n], /kill, /pos1, /pos2, /fill <block> [hollow|outline], /replace <from> <to>, /seed, /locate <${Object.keys(LOCATE_NAMES).join('|')}>, /gamerule <rule> [value]${p.op ? ', /gamemode survival|creative, /troll <prank> <player>, /anticheat status|on|off|level|kick|log' : ''}${p.op && this.serverMode ? ', /countdown <time> [label], /resetworld <time> confirm (owner)' : ''}.`;
       }
       case 'seed': if (this.serverMode && !p.op) return 'Only operators can see the seed on a server.'; return `Seed: ${this.seed}`;
       case 'gamerule': {
@@ -12180,6 +12405,7 @@ export class WorldSim {
         }
         return 'Usage: /worldborder [get], /worldborder set <width>, /worldborder add <blocks>, /worldborder off';
       }
+      case 'refresh': return this.refreshCommand(p, parts.slice(1).map((a) => a.toLowerCase()));
       case 'resetchunk': case 'resetchunks': case 'chunkreset': {
         if (!p.op) return 'Only operators can reset chunks.';
         const args = parts.slice(1).map((a) => a.toLowerCase());
