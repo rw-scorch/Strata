@@ -2,8 +2,10 @@ import type { BlockArray } from '../chunk';
 import { RAIL_EXITS, RAIL_POWERED, isAscending } from '../rails';
 import { isGate, GATE_OPEN, GATE_POWERED, isBulbId, BULB_UNLIT, BULB_POWERED, isCopperChest , isStatue, statuePose } from '../blocks';
 import { DB, NOTE_POWERED, JUKEBOX_DISC, isDaylight, EB, ROD_POWERED, isShelf, SHELF_POWERED, FLOWER_POT } from '../blocks';
-import { B, BLOCKS, FACING_DIRS, blockId, blockMeta, makeBlock, DOOR_UPPER, DOOR_OPEN, isTrapdoor, isTrapdoorId, isDoorBlock, isDoorId, TD_OPEN, bid, ID_LIMIT, isBaseId, CB, SENSOR_ACTIVE, SENSOR_COOL } from '../blocks';
+import { B, BLOCKS, FACING_DIRS, blockId, blockMeta, makeBlock, getBlock, DOOR_UPPER, DOOR_OPEN, isTrapdoor, isTrapdoorId, isDoorBlock, isDoorId, TD_OPEN, bid, ID_LIMIT, isBaseId, CB, SENSOR_ACTIVE, SENSOR_COOL } from '../blocks';
+import { isShulker, isHive, honeyLevel, isCandleCake, FRAME_EYE, RB, WB } from '../blocks';
 import { getItem } from '../items';
+import { WORLD_HEIGHT } from '../constants';
 import type { ItemStack } from '../inventory';
 
 export const DIR6: [number, number, number][] = [[-1, 0, 0], [1, 0, 0], [0, -1, 0], [0, 1, 0], [0, 0, -1], [0, 0, 1]];
@@ -42,7 +44,10 @@ export interface RsHost {
   disc?(x: number, y: number, z: number): number;
   shelfPower?(x: number, y: number, z: number, on: boolean): void;
   shelfSignal?(x: number, y: number, z: number): number;
+  crafterSlots?(x: number, y: number, z: number): number;
 }
+
+const AT_START = 0, AT_SIDE = 1, AT_BACK = 2, AT_FRONT = 3;
 
 export interface MoveCell { x: number; y: number; z: number; sticky: boolean; slime?: boolean }
 
@@ -61,7 +66,11 @@ const conductorTable = new Uint8Array(ID_LIMIT);
 for (const b of BLOCKS) if (b && isBaseId(b.id) && b.solid && b.opaque && b.render === 'cube' && b.id !== B.REDSTONE_BLOCK && b.id !== B.GLOWSTONE) conductorTable[b.id] = 1;
 conductorTable[B.DROPPER] = conductorTable[B.DISPENSER] = conductorTable[B.SLIME_BLOCK] = conductorTable[EB.CRAFTER] = 1;
 conductorTable[EB.LIGHTNING_ROD] = 0;
-conductorTable[DB.TARGET] = 0;
+for (const b of BLOCKS) {
+  if (!b || !isBaseId(b.id)) continue;
+  if (b.key === 'tnt' || b.key === 'farmland' || b.key === 'sea_lantern') conductorTable[b.id] = 0;
+  if (b.key === 'mangrove_roots') conductorTable[b.id] = 1;
+}
 
 export function isConductor(v: number): boolean { return conductorTable[bid(v)] === 1; }
 
@@ -76,25 +85,43 @@ export function isSignalSource(id: number): boolean {
   return id === B.REDSTONE_WIRE || isTorch(id) || id === B.LEVER || isButton(id) || isPlate(id) || id === B.REDSTONE_BLOCK || isDiode(id) || id === B.OBSERVER || id === B.DETECTOR_RAIL || id === CB.SCULK_SENSOR || id === DB.TARGET || id === DB.TRAPPED_CHEST || isDaylight(id) || id === EB.LIGHTNING_ROD;
 }
 
+function sensorPower(m: number): number { return (m >> 4) & 15 || 15; }
+
 export function isPiston(id: number): boolean { return id === B.PISTON || id === B.STICKY_PISTON; }
 export function isRedstoneId(id: number): boolean { return isSignalSource(id) || isLamp(id) || isPiston(id) || id === B.HOPPER || id === B.DROPPER || id === B.DISPENSER || id === EB.CRAFTER || id === B.PISTON_HEAD || id === B.POWERED_RAIL || id === B.ACTIVATOR_RAIL || id === DB.NOTE_BLOCK; }
 export const PISTON_EXT = 8, OBS_ON = 8, HOPPER_OFF = 8, DISP_TRIG = 8;
 
-export type PushReaction = 'empty' | 'destroy' | 'block' | 'normal';
+export type PushReaction = 'empty' | 'destroy' | 'block' | 'normal' | 'push_only';
+
+const FIXED = /^(obsidian|crying_obsidian|respawn_anchor|reinforced_deepslate|lodestone|grindstone|enchanting_table|ender_chest|beacon|conduit|spawner|trial_spawner|vault|creaking_heart|jukebox|lectern|bee_nest|beehive|bee_nest_full|beehive_full|sculk_sensor|sculk_shrieker|sculk_catalyst|daylight_detector|daylight_detector_inverted|campfire|soul_campfire|chest|trapped_chest|barrel|furnace|furnace_lit|blast_furnace|smoker|hopper|dropper|dispenser|crafter|brewing_stand|banner|wall_banner|piston_head|moving_piston|end_portal_frame|end_portal|end_gateway|nether_portal|bedrock)$|anvil$|copper_chest$|_shelf$|_sign$/;
+const BREAKS = /^(melon|pumpkin|carved_pumpkin|jack_o_lantern|lantern|soul_lantern|bell|dragon_egg|scaffolding|moss_block|pale_moss_block|budding_amethyst|amethyst_cluster|turtle_egg|decorated_pot|flower_pot|chorus_plant|chorus_flower|bamboo|cobweb)$|_leaves$|_bed$|cake$|candle$|copper_lantern$|moss_carpet$|amethyst_bud$|^sea_pickle|shulker_box$|_head$|skull_block$|golem_statue$|^suspicious_(sand|gravel)/;
+const SOFT_RENDER = new Set(['cross', 'crop', 'torch', 'ladder', 'door', 'redstone', 'cave', 'leaves', 'fire', 'cactus']);
+const R_NORMAL = 0, R_DESTROY = 1, R_BLOCK = 2, R_PUSH_ONLY = 3;
+let reactions: Uint8Array | null = null;
+
+function buildReactions(): Uint8Array {
+  const t = new Uint8Array(BLOCKS.length);
+  for (const b of BLOCKS) {
+    if (!b) continue;
+    const k = b.key;
+    if (b.hardness < 0 || FIXED.test(k)) t[b.id] = R_BLOCK;
+    else if (BREAKS.test(k)) t[b.id] = R_DESTROY;
+    else if (k.endsWith('_glazed_terracotta')) t[b.id] = R_PUSH_ONLY;
+    else if (k.endsWith('trapdoor') || k === 'copper_lamp' || k.endsWith('copper_bulb')) t[b.id] = R_NORMAL;
+    else if (SOFT_RENDER.has(b.render)) t[b.id] = R_DESTROY;
+  }
+  return t;
+}
+
 export function pushReaction(v: number): PushReaction {
   const id = bid(v);
   if (id === 0) return 'empty';
-  const d = BLOCKS[id];
-  if (!d) return 'block';
-  if (d.fluid) return 'empty';
-  if (d.hardness < 0 || id === B.OBSIDIAN || id === B.SPAWNER || id === B.TRIAL_SPAWNER || id === B.VAULT || id === B.PISTON_HEAD || id === B.MOVING_PISTON) return 'block';
+  const base = BLOCKS[id];
+  if (!base) return 'block';
+  if (base.fluid) return 'empty';
   if (isPiston(id)) return (v >>> 8) & PISTON_EXT ? 'block' : 'normal';
-  if (id === B.CHEST || id === DB.TRAPPED_CHEST || isCopperChest(id) || id === DB.JUKEBOX || id === B.FURNACE || id === B.FURNACE_LIT || id === B.HOPPER || id === B.DROPPER || id === B.DISPENSER || id === EB.CRAFTER || id === B.BREWING_STAND) return 'block';
-  if (id === B.OBSERVER) return 'normal';
-  if (isShelf(id)) return 'block';
-  if (id === FLOWER_POT) return 'destroy';
-  if (d.render === 'cross' || d.render === 'crop' || d.render === 'torch' || d.render === 'ladder' || d.render === 'door' || d.render === 'redstone' || id === B.CACTUS || id === B.SUGAR_CANE) return 'destroy';
-  return 'normal';
+  const r = (reactions ??= buildReactions())[getBlock(v).id];
+  return r === R_DESTROY ? 'destroy' : r === R_BLOCK ? 'block' : r === R_PUSH_ONLY ? 'push_only' : 'normal';
 }
 
 export function riderSupport(v: number): [number, number, number] | null {
@@ -172,7 +199,9 @@ export function wireConnected(shape: number, side: number): boolean {
 }
 
 export function isAnalogSource(id: number): boolean {
-  return isStatue(id) || isShelf(id) || isBulbId(id) || id === B.CHEST || id === DB.TRAPPED_CHEST || isCopperChest(id) || id === DB.JUKEBOX || id === B.FURNACE || id === B.FURNACE_LIT || id === B.HOPPER || id === B.DROPPER || id === B.DISPENSER || id === EB.CRAFTER || id === B.CAULDRON || id === B.BREWING_STAND;
+  return isStatue(id) || isShelf(id) || isBulbId(id) || id === B.CHEST || id === DB.TRAPPED_CHEST || isCopperChest(id) || id === DB.JUKEBOX || id === B.FURNACE || id === B.FURNACE_LIT || id === B.HOPPER || id === B.DROPPER || id === B.DISPENSER || id === EB.CRAFTER || id === B.CAULDRON || id === B.BREWING_STAND
+    || id === B.BARREL || isShulker(id) || id === B.BLAST_FURNACE || id === B.SMOKER || id === RB.DECORATED_POT || id === B.CAKE || isCandleCake(id) || id === B.COMPOSTER
+    || id === CB.SCULK_SENSOR || id === CB.END_PORTAL_FRAME || id === CB.RESPAWN_ANCHOR || isHive(id) || id === WB.BEE_NEST_FULL || id === WB.BEEHIVE_FULL;
 }
 
 export function analogOf(items: (ItemStack | null)[]): number {
@@ -204,7 +233,7 @@ export class Redstone {
 
   get pending(): number { return this.sched.size; }
 
-  private g(x: number, y: number, z: number): number { return y < 0 || y >= 256 ? 0 : this.h.get(x, y, z); }
+  private g(x: number, y: number, z: number): number { return y < 0 || y >= WORLD_HEIGHT ? 0 : this.h.get(x, y, z); }
 
   hasScheduled(x: number, y: number, z: number): boolean { return this.sched.has(key(x, y, z)); }
 
@@ -259,7 +288,7 @@ export class Redstone {
   }
 
   neighborChanged(x: number, y: number, z: number): void {
-    if (y < 0 || y >= 256 || !this.h.loaded(x, z)) return;
+    if (y < 0 || y >= WORLD_HEIGHT || !this.h.loaded(x, z)) return;
     if (++this.updates > this.budget) { this.overBudget++; return; }
     const v = this.g(x, y, z);
     const id = blockId(v);
@@ -300,7 +329,7 @@ export class Redstone {
       return;
     }
     if (id === B.DROPPER || id === B.DISPENSER || id === EB.CRAFTER) {
-      const p = this.hasNeighborSignal(x, y, z) || this.hasNeighborSignal(x, y + 1, z), m = blockMeta(v);
+      const p = this.hasNeighborSignal(x, y, z) || (id !== EB.CRAFTER && this.hasNeighborSignal(x, y + 1, z)), m = blockMeta(v);
       if (p && !(m & DISP_TRIG)) { this.schedule(x, y, z, 4); this.h.setState(x, y, z, makeBlock(id, m | DISP_TRIG)); }
       else if (!p && m & DISP_TRIG) this.h.setState(x, y, z, makeBlock(id, m & ~DISP_TRIG));
       return;
@@ -311,7 +340,7 @@ export class Redstone {
     const oid = blockId(old), nid = blockId(v);
     if (nid !== oid) {
       if (nid === CB.SCULK_SENSOR || nid === CB.SCULK_SHRIEKER) this.sculk.set(key(x, y, z), [x, y, z, nid]);
-      else if (oid === CB.SCULK_SENSOR || oid === CB.SCULK_SHRIEKER) this.sculk.delete(key(x, y, z));
+      else if (oid === CB.SCULK_SENSOR || oid === CB.SCULK_SHRIEKER) { this.sculk.delete(key(x, y, z)); this.waves.delete(key(x, y, z)); this.sculkKind.delete(key(x, y, z)); }
       if (isDaylight(nid)) this.daylight.set(key(x, y, z), [x, y, z]);
       else if (isDaylight(oid)) this.daylight.delete(key(x, y, z));
     }
@@ -402,7 +431,7 @@ export class Redstone {
       case B.COMPARATOR: return d === opp(diodeOut(v)) ? this.compOut.get(key(x, y, z)) ?? 0 : 0;
       case B.OBSERVER: return m & OBS_ON && d === (m & 7) ? 15 : 0;
       case B.DETECTOR_RAIL: return m & RAIL_POWERED ? 15 : 0;
-      case CB.SCULK_SENSOR: return m & SENSOR_ACTIVE ? 15 : 0;
+      case CB.SCULK_SENSOR: return m & SENSOR_ACTIVE ? sensorPower(m) : 0;
       case DB.TARGET: return m & 15;
       case EB.LIGHTNING_ROD: return m & ROD_POWERED ? 15 : 0;
       case DB.DAYLIGHT_DETECTOR: case DB.DAYLIGHT_INVERTED: return m & 15;
@@ -419,7 +448,7 @@ export class Redstone {
       case B.DETECTOR_RAIL: return m & RAIL_POWERED && d === U ? 15 : 0;
       case B.LEVER: case B.STONE_BUTTON: case B.OAK_BUTTON: return m & LEVER_ON && attachOut(m & 7) === d ? 15 : 0;
       case B.STONE_PRESSURE_PLATE: case B.OAK_PRESSURE_PLATE: return m & PLATE_ON && d === U ? 15 : 0;
-      case CB.SCULK_SENSOR: return m & SENSOR_ACTIVE && d === U ? 15 : 0;
+      case CB.SCULK_SENSOR: return m & SENSOR_ACTIVE && d === U ? sensorPower(m) : 0;
       case DB.TRAPPED_CHEST: return d === U ? Math.min(15, this.h.viewers?.(x, y, z) ?? 0) : 0;
       default: return 0;
     }
@@ -432,7 +461,10 @@ export class Redstone {
   }
 
   signal(x: number, y: number, z: number, d: number): number {
-    return isConductor(this.g(x, y, z)) ? this.directSignalTo(x, y, z) : this.blockSignal(x, y, z, d);
+    const v = this.g(x, y, z);
+    if (!isConductor(v)) return this.blockSignal(x, y, z, d);
+    const direct = this.directSignalTo(x, y, z);
+    return blockId(v) === DB.TARGET ? Math.max(direct, blockMeta(v) & 15) : direct;
   }
 
   bestNeighborSignal(x: number, y: number, z: number): number {
@@ -523,8 +555,24 @@ export class Redstone {
     }
     if (id === DB.TARGET) { if (m & 15) { this.h.setState(x, y, z, makeBlock(id, m & ~15)); this.updateNeighbors(x, y, z); } return; }
     if (id === CB.SCULK_SENSOR) {
-      if (m & SENSOR_ACTIVE) { this.h.setState(x, y, z, makeBlock(id, (m & ~SENSOR_ACTIVE) | SENSOR_COOL)); this.updateNeighbors(x, y, z); this.updateNeighbors(x, y - 1, z); this.schedule(x, y, z, 10); }
-      else if (m & SENSOR_COOL) this.h.setState(x, y, z, makeBlock(id, m & ~SENSOR_COOL));
+      const k = key(x, y, z), wave = this.waves.get(k);
+      if (m & SENSOR_ACTIVE) {
+        this.h.setState(x, y, z, makeBlock(id, SENSOR_COOL));
+        this.sculkKind.delete(k);
+        this.updateNeighbors(x, y, z); this.updateNeighbors(x, y - 1, z);
+        this.containerChanged(x, y, z);
+        this.schedule(x, y, z, 10);
+      } else if (m & SENSOR_COOL) this.h.setState(x, y, z, makeBlock(id, 0));
+      else if (wave && wave.due > this.h.tick()) this.schedule(x, y, z, wave.due - this.h.tick());
+      else if (wave) {
+        this.waves.delete(k);
+        this.sculkKind.set(k, wave.kind);
+        this.h.setState(x, y, z, makeBlock(id, SENSOR_ACTIVE | (wave.power << 4)));
+        this.updateNeighbors(x, y, z); this.updateNeighbors(x, y - 1, z);
+        this.containerChanged(x, y, z);
+        this.schedule(x, y, z, 30);
+        this.h.sound('sculk.click', x, y, z);
+      }
       return;
     }
     if (isButton(id)) {
@@ -616,6 +664,7 @@ export class Redstone {
   private events: { x: number; y: number; z: number; type: number }[] = [];
   private eventKeys = new Set<string>();
   private moving: { x: number; y: number; z: number; v: number; due: number; pid: string }[] = [];
+  private retracting = new Map<string, number>();
 
   private pistonSignal(x: number, y: number, z: number, facing: number): boolean {
     for (let d = 0; d < 6; d++) {
@@ -633,9 +682,9 @@ export class Redstone {
 
   private pistonCheck(x: number, y: number, z: number, v: number): void {
     const m = blockMeta(v), f = m & 7, ext = !!(m & PISTON_EXT);
-    const should = this.pistonSignal(x, y, z, f);
     const k = key(x, y, z);
-    if (this.eventKeys.has(k)) return;
+    if (this.eventKeys.has(k) || this.retracting.has(k)) return;
+    const should = this.pistonSignal(x, y, z, f);
     if (should && !ext) { if (this.resolve(x, y, z, f, true)) { this.events.push({ x, y, z, type: 0 }); this.eventKeys.add(k); } }
     else if (!should && ext) { this.events.push({ x, y, z, type: 1 }); this.eventKeys.add(k); }
   }
@@ -649,20 +698,22 @@ export class Redstone {
     const destroy: [number, number, number][] = [];
     const pk = new Set<string>();
     const isBase = (a: number, b: number, c: number) => a === x && b === y && c === z;
-    const can = (a: number, b: number, c: number, allowDestroy: boolean): boolean => {
-      if (b < 0 || b >= 255 || !this.h.loaded(a, c)) return false;
+    const can = (a: number, b: number, c: number, allowDestroy: boolean, where: number): boolean => {
+      if (b < 0 || b >= WORLD_HEIGHT || b + pdy < 0 || b + pdy >= WORLD_HEIGHT || !this.h.loaded(a, c)) return false;
       if (this.h.guard && (!this.h.guard(x, z, a, c) || !this.h.guard(x, z, a + pdx, c + pdz))) return false;
+      if (this.retracting.has(key(a, b, c))) return false;
       const r = pushReaction(this.g(a, b, c));
       if (r === 'block') return false;
       if (r === 'destroy') return allowDestroy;
+      if (r === 'push_only') return where === AT_FRONT || (where === AT_START && extending);
       return true;
     };
     const empty = (a: number, b: number, c: number) => pushReaction(this.g(a, b, c)) === 'empty';
     const add = (a: number, b: number, c: number) => { push.push([a, b, c]); pk.add(key(a, b, c)); };
-    const line = (ox: number, oy: number, oz: number): boolean => {
+    const line = (ox: number, oy: number, oz: number, side = false): boolean => {
       let st = this.g(ox, oy, oz);
       if (empty(ox, oy, oz)) return true;
-      if (!can(ox, oy, oz, false)) return true;
+      if (!can(ox, oy, oz, false, side ? AT_SIDE : AT_START)) return true;
       if (isBase(ox, oy, oz) || pk.has(key(ox, oy, oz))) return true;
       let i = 1;
       if (i + push.length > 12) return false;
@@ -670,7 +721,7 @@ export class Redstone {
         const bx = ox - pdx * i, by = oy - pdy * i, bz = oz - pdz * i;
         const old = st;
         st = this.g(bx, by, bz);
-        if (empty(bx, by, bz) || !stickTogether(old, st) || !can(bx, by, bz, false) || isBase(bx, by, bz)) break;
+        if (empty(bx, by, bz) || !stickTogether(old, st) || !can(bx, by, bz, false, AT_BACK) || isBase(bx, by, bz)) break;
         i++;
         if (i + push.length > 12) return false;
       }
@@ -687,7 +738,7 @@ export class Redstone {
           return true;
         }
         if (empty(nx, ny, nz)) return true;
-        if (!can(nx, ny, nz, true) || isBase(nx, ny, nz)) return false;
+        if (!can(nx, ny, nz, true, AT_FRONT) || isBase(nx, ny, nz)) return false;
         if (pushReaction(this.g(nx, ny, nz)) === 'destroy') { destroy.push([nx, ny, nz]); return true; }
         if (push.length >= 12) return false;
         add(nx, ny, nz);
@@ -704,11 +755,12 @@ export class Redstone {
         const sup = riderSupport(nv);
         if (sup && nx + sup[0] === bx && ny + sup[1] === by && nz + sup[2] === bz && !pk.has(key(nx, ny, nz)) && !riders.some((q) => q[0] === nx && q[1] === ny && q[2] === nz)) { riders.push([nx, ny, nz]); continue; }
         if ((d >> 1) === (pd >> 1)) continue;
-        if (stickTogether(nv, st) && !line(nx, ny, nz)) return false;
+        if (stickTogether(nv, st) && !line(nx, ny, nz, true)) return false;
       }
       return true;
     };
-    if (!can(sx, sy, sz, false)) {
+    if (extending && (sy < 0 || sy >= WORLD_HEIGHT)) return null;
+    if (!can(sx, sy, sz, false, AT_START)) {
       if (extending && pushReaction(this.g(sx, sy, sz)) === 'destroy') { destroy.push([sx, sy, sz]); return { push, destroy }; }
       if (empty(sx, sy, sz)) return { push, destroy };
       return null;
@@ -756,6 +808,7 @@ export class Redstone {
     if (pending.length) { this.moving = this.moving.filter((mv) => mv.pid !== pid); for (const mv of pending) this.place(mv); }
     const hx = x + dx, hy = y + dy, hz = z + dz;
     this.h.setState(x, y, z, makeBlock(id, m & ~PISTON_EXT));
+    this.retracting.set(pid, this.h.tick() + 2);
     const hv = this.g(hx, hy, hz);
     if (blockId(hv) === B.PISTON_HEAD) this.h.setState(hx, hy, hz, 0);
     const anim: number[] = blockId(hv) === B.PISTON_HEAD ? [hx, hy, hz, x, y, z, hv] : [];
@@ -821,8 +874,9 @@ export class Redstone {
 
   private place(mv: { x: number; y: number; z: number; v: number }): void {
     if (blockId(this.g(mv.x, mv.y, mv.z)) !== B.MOVING_PISTON) return;
-    this.arrivals(mv.x, mv.y, mv.z, mv.v);
-    if (blockId(mv.v) === B.OBSERVER && !(blockMeta(mv.v) & OBS_ON)) this.schedule(mv.x, mv.y, mv.z, 2);
+    const lit = blockId(mv.v) === B.OBSERVER && !!(blockMeta(mv.v) & OBS_ON);
+    this.arrivals(mv.x, mv.y, mv.z, lit ? makeBlock(B.OBSERVER, blockMeta(mv.v) & ~OBS_ON) : mv.v);
+    if (blockId(mv.v) === B.OBSERVER && !lit) this.schedule(mv.x, mv.y, mv.z, 2);
   }
 
   arrivals: (x: number, y: number, z: number, v: number) => void = () => {};
@@ -831,8 +885,18 @@ export class Redstone {
   tickMoving(): void {
     for (const mo of this.motion) if (mo.step < 2) this.stepMotion(mo);
     this.motion = this.motion.filter((mo) => mo.step < 2);
-    if (!this.moving.length) return;
     const now = this.h.tick();
+    if (this.retracting.size) {
+      for (const [k, due] of [...this.retracting]) {
+        if (due > now) continue;
+        this.retracting.delete(k);
+        const [x, y, z] = k.split(',').map(Number);
+        this.observe(x, y, z);
+        this.updateNeighbors(x, y, z);
+        this.neighborChanged(x, y, z);
+      }
+    }
+    if (!this.moving.length) return;
     const keep: typeof this.moving = [];
     const done: typeof this.moving = [];
     for (const mv of this.moving) (mv.due <= now ? done : keep).push(mv);
@@ -865,6 +929,15 @@ export class Redstone {
     if (isStatue(id)) return statuePose(this.g(x, y, z)) + 1;
     if (id === DB.JUKEBOX) return this.h.disc?.(x, y, z) ?? 0;
     if (isShelf(id)) return this.h.shelfSignal?.(x, y, z) ?? 0;
+    if (id === CB.SCULK_SENSOR) return blockMeta(this.g(x, y, z)) & SENSOR_ACTIVE ? this.sculkKind.get(key(x, y, z)) ?? 0 : 0;
+    if (id === EB.CRAFTER) return this.h.crafterSlots?.(x, y, z) ?? 0;
+    if (id === B.CAKE) return (7 - (blockMeta(this.g(x, y, z)) & 7)) * 2;
+    if (isCandleCake(id)) return 14;
+    if (id === B.COMPOSTER) return Math.min(8, blockMeta(this.g(x, y, z)) & 15);
+    if (id === CB.END_PORTAL_FRAME) return blockMeta(this.g(x, y, z)) & FRAME_EYE ? 15 : 0;
+    if (id === CB.RESPAWN_ANCHOR) return Math.floor((Math.min(4, blockMeta(this.g(x, y, z)) & 7) / 4) * 15);
+    if (isHive(id)) return honeyLevel(this.g(x, y, z));
+    if (id === WB.BEE_NEST_FULL || id === WB.BEEHIVE_FULL) return 5;
     const items = this.h.container(x, y, z);
     return items ? analogOf(items) : 0;
   }
@@ -1096,17 +1169,24 @@ export class Redstone {
     return out;
   }
 
-  vibrate(x: number, y: number, z: number): [number, number, number][] {
+  private waves = new Map<string, { due: number; power: number; kind: number; d2: number; at: number }>();
+  private sculkKind = new Map<string, number>();
+
+  vibrate(x: number, y: number, z: number, kind = 1): [number, number, number][] {
     if (!this.sculk.size) return [];
     const hit: [number, number, number][] = [];
+    const now = this.h.tick();
     for (const [sx, sy, sz] of this.sculkNear(x, y, z, 8, CB.SCULK_SENSOR)) {
-      const v = this.g(sx, sy, sz), m = blockMeta(v);
+      const m = blockMeta(this.g(sx, sy, sz));
       if (m & (SENSOR_ACTIVE | SENSOR_COOL) || (sx === x && sy === y && sz === z)) continue;
-      this.h.setState(sx, sy, sz, makeBlock(CB.SCULK_SENSOR, m | SENSOR_ACTIVE));
-      this.updateNeighbors(sx, sy, sz); this.updateNeighbors(sx, sy - 1, sz);
-      this.schedule(sx, sy, sz, 30);
-      this.h.sound('sculk.click', sx, sy, sz);
-      hit.push([sx, sy, sz]);
+      const k = key(sx, sy, sz), d2 = (sx - x) ** 2 + (sy - y) ** 2 + (sz - z) ** 2;
+      const cur = this.waves.get(k), busy = !!cur && cur.due >= now;
+      if (busy && (cur.at !== now || cur.d2 < d2 || (cur.d2 === d2 && cur.kind >= kind))) continue;
+      const d = Math.sqrt(d2), delay = Math.max(1, Math.floor(d));
+      this.waves.set(k, { due: now + delay, power: Math.max(1, 15 - Math.floor((15 / 8) * d)), kind, d2, at: now });
+      this.sched.delete(k);
+      this.schedule(sx, sy, sz, delay);
+      if (!busy) hit.push([sx, sy, sz]);
     }
     return hit;
   }

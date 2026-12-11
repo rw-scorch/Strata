@@ -1,3 +1,4 @@
+import { warmer } from './warm';
 import type { EarthSpec } from '../core/earth/projection';
 import type { Era } from '../core/worldgen/era';
 import type { Charter } from '../core/charter';
@@ -206,3 +207,5 @@ export const WorldStorage = {
     return meta;
   },
 };
+
+export const worldWarm = warmer<WorldRecord | null>(WorldStorage);

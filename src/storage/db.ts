@@ -57,6 +57,20 @@ export async function dbAll<T>(store: StoreName, range?: IDBKeyRange): Promise<T
   return wrap(db.transaction(store, 'readonly').objectStore(store).getAll(range)) as Promise<T[]>;
 }
 
+export async function dbGetMany<T>(store: StoreName, keys: IDBValidKey[]): Promise<(T | undefined)[]> {
+  if (!keys.length) return [];
+  const db = await openDB();
+  return new Promise<(T | undefined)[]>((resolve, reject) => {
+    const tx = db.transaction(store, 'readonly');
+    const os = tx.objectStore(store);
+    const out = new Array<T | undefined>(keys.length);
+    keys.forEach((k, i) => { const r = os.get(k); r.onsuccess = () => { out[i] = r.result as T | undefined; }; });
+    tx.oncomplete = () => resolve(out);
+    tx.onerror = () => reject(tx.error);
+    tx.onabort = () => reject(tx.error ?? new Error('Storage transaction aborted.'));
+  });
+}
+
 export async function dbPutMany(store: StoreName, entries: [IDBValidKey, unknown][]): Promise<void> {
   if (!entries.length) return;
   const db = await openDB();

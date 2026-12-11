@@ -85,7 +85,7 @@ export function showResourcePacks(parent: HTMLElement, apply: (ids: string[]) =>
     grid.appendChild(h('div', { class: 'small muted' }, 'Building preview...'));
     try {
       const composed = await ResourcePackManager.compose([m.id]);
-      const atlas = new TextureAtlas(composed, 32);
+      const atlas = await TextureAtlas.create(composed, 32);
       clear(grid);
       for (let i = 0; i < 160; i++) {
         const c = atlas.tileCanvas(i);

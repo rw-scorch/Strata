@@ -95,7 +95,7 @@ export function illagerBits(e: Entity): number {
 import { TB_VARIANT, TB_BABY, TB_TAME, TB_SADDLE, TB_STATE, TB_PUFF_SHIFT, tropicalVariant, axolotlCoat, axolotlChild, frogCoat, pickWaterMob, PUFF_TICKS, puffLevel, puffDamage, LASER_TICKS, LASER_TICKS_ELDER, LASER_RANGE, LASER_REST, laserDamage, FATIGUE_TICKS, FATIGUE_EVERY, FATIGUE_RANGE, FATIGUE_SLOW, GRACE_TICKS, GRACE_RANGE, CONDUIT_FULL, CONDUIT_FRAME, conduitRange, spongeSoak, TADPOLE_GROW, TURTLE_GROW, AXOLOTL_DRY, DOLPHIN_DRY, FEIGN_TICKS, eggCrackChance, templesNear } from './tide';
 import { TB, EGG_CRACK_SHIFT, isSeaPickle, eggCount, eggCracks, isPrismarine, FROGLIGHTS } from '../blocks';
 import { MOB_BUCKETS } from '../items';
-import { SWELL_MAX, NB_CHARGED, NB_BARE, NB_DRINK, AWAKE_PHANTOMS, SLIME_CHUNK_Y, slimeChunk, instrumentFor, INSTRUMENTS, notePitch, daylightPower, nightVariant, pickBrew, effectTicks, type Brew, type Effect } from './night';
+import { SWELL_MAX, NB_CHARGED, NB_BARE, NB_DRINK, AWAKE_PHANTOMS, SLIME_CHUNK_Y, slimeChunk, instrumentFor, INSTRUMENTS, notePitch, daylightSignal, nightVariant, pickBrew, effectTicks, type Brew, type Effect } from './night';
 import { DISCS, DISC_COUNT } from '../discs';
 import { pickVariant, rollEquine, foalStats, foalType, HORSE_FOOD, equineFood, BIT_GEAR, WOLF_FOOD, WOLF_HEAL, PREY, DEFAULT_COLLAR, BIT_TAME, BIT_CHEST, BIT_SADDLE, BIT_BARE, COLLAR_SHIFT, isWarmBiome, type PastureTag } from './pasture';
 import type { BiomeId } from '../worldgen/biomes';
@@ -1024,7 +1024,8 @@ export class WorldSim {
         const v = this.get(x, y, z);
         if (!blockId(v)) return;
         this.setBlock(x, y, z, 0);
-        this.spawnDrops(x, y, z, v, null, true);
+        if (blockId(v) === RB.DECORATED_POT) this.breakDecor(x, y, z, v, null, null);
+        else this.spawnDrops(x, y, z, v, null, true);
         this.emit({ e: 'particles', k: 'break', x: x + 0.5, y: y + 0.5, z: z + 0.5, d: v });
       },
       moveEntities: (cells, dir, from, to) => this.moveEntities(cells, dir, from, to),
@@ -1036,6 +1037,13 @@ export class WorldSim {
       viewers: (x, y, z) => this.chestViewers(x, y, z),
       note: (x, y, z) => this.playNote(x, y, z),
       shelfPower: (x, y, z, on) => this.shelfPower(x, y, z, on),
+      crafterSlots: (x, y, z) => {
+        const be = this.getBlockEntity(x, y, z);
+        if (!be || be.type !== 'chest') return 0;
+        let n = 0;
+        for (let i = 0; i < 9; i++) if (be.items[i] || ((be.dis ?? 0) >> i) & 1) n++;
+        return n;
+      },
       shelfSignal: (x, y, z) => { const it = this.getBlockEntity(x, y, z)?.items ?? []; return (it[0] ? 1 : 0) | (it[1] ? 2 : 0) | (it[2] ? 4 : 0); },
       disc: (x, y, z) => { const it = this.getBlockEntity(x, y, z)?.items[0]; return !it ? 0 : DISCS[it.id - I.DISC_BASE]?.key === 'flurry' ? 7 : it.id - I.DISC_BASE + 1; },
     });
@@ -2925,9 +2933,9 @@ export class WorldSim {
 
   private sculkTimers: { x: number; y: number; z: number; t: number; k: 'shriek' | 'leaf'; pid?: string }[] = [];
 
-  vibrate(x: number, y: number, z: number, pid: string | null): void {
+  vibrate(x: number, y: number, z: number, pid: string | null, kind = 1): void {
     if (pid && this.wardens) this.hearVibration(x, y, z, pid);
-    const hit = this.rs.vibrate(x, y, z);
+    const hit = this.rs.vibrate(x, y, z, kind);
     if (!pid || !hit.length) return;
     const p = this.players.get(pid);
     if (!p) return;
@@ -3695,7 +3703,7 @@ export class WorldSim {
     if (id === B.ICE && p?.mode === 'survival' && isSolid(this.get(x, y - 1, z))) replacement = B.WATER;
     this.setBlock(x, y, z, replacement, p?.id);
     this.breaker = null;
-    if (this.authoritative && p) this.vibrate(x, y, z, p.id);
+    if (this.authoritative && p) this.vibrate(x, y, z, p.id, 12);
     if (be) this.removeBlockEntity(x, y, z, true);
     this.emit({ e: 'particles', k: 'break', x: x + 0.5, y: y + 0.5, z: z + 0.5, d: v, src: p?.id });
     this.emit({ e: 'sound', s: `break.${matDef(v).sound}`, x: x + 0.5, y: y + 0.5, z: z + 0.5, src: p?.id });
@@ -4834,7 +4842,7 @@ export class WorldSim {
       if (be) for (let i = 0; i < be.items.length; i++) be.items[i] = cloneStack(stack.box[i] ?? null);
     }
     if (isSignId(bid) && this.authoritative) { this.dropSign(tx, ty, tz); this.signEntity(tx, ty, tz); this.emit({ e: 'sign', x: tx, y: ty, z: tz, d: blankSign() }); this.openSignEditor(p, tx, ty, tz, false); }
-    if (this.authoritative) this.vibrate(tx, ty, tz, p.id);
+    if (this.authoritative) this.vibrate(tx, ty, tz, p.id, 13);
     if (this.haven && this.authoritative && !p.bot && (isChestId(bid) || bid === DB.JUKEBOX || bid === B.BARREL || isShulker(bid) || bid === B.FURNACE || bid === B.BLAST_FURNACE || bid === B.SMOKER || bid === B.HOPPER) && !this.claims.ownerAt(tx, tz)) this.autoClaim(p, tx, tz);
     this.emit({ e: 'sound', s: `place.${def.sound}`, x: tx + 0.5, y: ty + 0.5, z: tz + 0.5, src: p.id });
     if (p.mode === 'survival') { consumeHeld(p.inv); this.emit({ e: 'inv', p }); }
@@ -7148,6 +7156,7 @@ export class WorldSim {
 
   insertOne(x: number, y: number, z: number, s: ItemStack, from: number): boolean {
     const id = blockId(this.get(x, y, z));
+    if (id === B.COMPOSTER) return from === 2 && this.compost(x, y, z, s.id);
     const groups = this.containerSlots(x, y, z);
     if (!groups) return false;
     let slots: number[] | null = null;
@@ -7159,7 +7168,7 @@ export class WorldSim {
       else if (isPotionItem(s.id) || s.id === I.GLASS_BOTTLE) { const i = [0, 1, 2].find((j) => !items[j]); if (i === undefined) return false; items[i] = { ...s, count: 1 }; this.containerTouched(x, y, z); return true; }
       else return false;
     }
-    if (id === B.FURNACE || id === B.FURNACE_LIT) {
+    if (id === B.FURNACE || id === B.FURNACE_LIT || id === B.BLAST_FURNACE || id === B.SMOKER) {
       if (from === 2) slots = [0];
       else if (getItem(s.id)?.fuel) slots = [1];
       else return false;
@@ -7202,10 +7211,19 @@ export class WorldSim {
         if (this.insertOne(x + dx, y + dy, z + dz, s, f)) { s.count--; if (s.count <= 0) be.items[i] = null; moved = true; }
       }
       const above = this.containerSlots(x, y + 1, z);
-      if (above) {
-        const aid = blockId(this.get(x, y + 1, z));
+      const top = this.get(x, y + 1, z);
+      if (blockId(top) === B.COMPOSTER) {
+        const at = (blockMeta(top) & 15) < 8 ? -1 : be.items.findIndex((t) => !t || (t.id === I.BONE_MEAL && t.count < (getItem(t.id)?.maxStack ?? 64)));
+        if (at >= 0) {
+          if (be.items[at]) be.items[at]!.count++; else be.items[at] = { id: I.BONE_MEAL, count: 1 };
+          this.setBlock(x, y + 1, z, makeBlock(B.COMPOSTER, 0));
+          this.emit({ e: 'sound', s: 'composter.empty', x: x + 0.5, y: y + 1.5, z: z + 0.5 });
+          moved = true;
+        }
+      } else if (above) {
+        const aid = blockId(top);
         outer: for (const items of above) {
-          const order = aid === B.FURNACE || aid === B.FURNACE_LIT ? [2] : aid === B.BREWING_STAND ? [0, 1, 2] : items.map((_, i) => i);
+          const order = aid === B.FURNACE || aid === B.FURNACE_LIT || aid === B.BLAST_FURNACE || aid === B.SMOKER ? [2] : aid === B.BREWING_STAND ? [0, 1, 2] : items.map((_, i) => i);
           for (const i of order) {
             const s = items[i];
             if (!s) continue;
@@ -7259,7 +7277,7 @@ export class WorldSim {
       if (e) this.emit({ e: 'sound', s: 'click', x: x + 0.5, y: y + 0.5, z: z + 0.5 });
     };
     if (blockId(v) === B.DROPPER) {
-      if (this.containerSlots(tx, ty, tz)) { if (this.insertOne(tx, ty, tz, s, dir)) take(); return; }
+      if (this.containerSlots(tx, ty, tz) || blockId(this.get(tx, ty, tz)) === B.COMPOSTER) { if (this.insertOne(tx, ty, tz, s, dir)) take(); return; }
       eject();
       return;
     }
@@ -9043,6 +9061,15 @@ export class WorldSim {
     if (np !== e.prof) { e.prof = np; e.uses = []; e.emaps = undefined; e.tseed = undefined; }
     this.emit({ e: 'particles', k: 'xp', x: best[0] + 0.5, y: best[1] + 1.2, z: best[2] + 0.5 });
     this.emit({ e: 'sound', s: 'villager.yes', x: e.x, y: e.y + 1.5, z: e.z });
+  }
+
+  private compost(x: number, y: number, z: number, item: number): boolean {
+    const lv = blockMeta(this.get(x, y, z)) & 15, chance = COMPOST[item];
+    if (chance === undefined || lv >= 7) return false;
+    const up = lv === 0 || this.rng.next() < chance;
+    if (up) this.setBlock(x, y, z, makeBlock(B.COMPOSTER, lv + 1 === 7 ? 8 : lv + 1));
+    this.emit({ e: 'sound', s: up ? 'composter.fill_success' : 'composter.fill', x: x + 0.5, y: y + 0.5, z: z + 0.5 });
+    return true;
   }
 
   private useComposter(p: SimPlayer, x: number, y: number, z: number, v: number): boolean {
@@ -16400,7 +16427,7 @@ export class WorldSim {
   private tickDaylight(): void {
     this.rs.tickDaylight((x, y, z, inv) => {
       if (dimOf(x) !== 'overworld') return inv ? 15 : 0;
-      return daylightPower(this.dayFactor(), this.info.skyLight(x, y, z, 15), inv);
+      return daylightSignal(this.time, this.info.skyLight(x, y, z, 15), inv, this.weather);
     });
   }
 

@@ -371,6 +371,75 @@ WASD move · Space jump (double-tap to fly in Architect) · Shift crouch · Ctrl
   - Era-matched loot and trades: Prehistoric villagers trade flint, bone, packed mud and hay, with no metal tools, books, clocks or compasses; Ancient masons sell sandstone, mud brick and quartz pillars; Early modern librarians and cartographers sell compasses and clocks; Industrial toolsmiths sell rails, powered rails and minecarts; Modern masons sell concrete. Chests hold hut, temple, granary and factory loot to match.
   - Medieval villages and Modern towns are unchanged, and older parts of existing worlds generate exactly as before.
   - Protocol 52: players need v63 to join a v63 server.
+- **v109 Livewire (version 1.9.0):**
+  - **A pass over Java's redstone rules, one component at a time.** Each rule was read from the Minecraft Wiki, tried in Strata, and fixed where Strata differed. The full list, and the differences that were left alone, are in `docs/REDSTONE.md`.
+  - **Redstone works all the way up.** It used to stop at y 256 in a world that is 528 tall: dust carried nothing, lamps stayed dark and pistons did not move. Pistons also failed at y 255.
+  - **Pistons move, break or refuse the same blocks as Java.**
+    - They can no longer move a barrel, smoker or blast furnace. Before, the block moved and its contents stayed behind where nobody could reach them.
+    - A pushed shulker box now breaks into one box item that keeps its contents. Before, it dropped a full box and also arrived as a second, empty box.
+    - Melons, pumpkins, leaves, beds, cake, candles, lanterns, bells, decorated pots, heads and other soft blocks break and drop instead of sliding along, so piston melon and pumpkin farms work.
+    - Signs, banners, campfires, beacons, lecterns, bee nests, anvils, enchanting tables, lodestones, sculk blocks, daylight detectors and the like cannot be moved.
+    - Trapdoors of every kind move. Glazed terracotta can be pushed but not pulled and does not stick to slime or honey.
+  - **A piston waits 2 ticks after pulling back** before it can extend again or be pushed, as in Java.
+  - **An observer that is on when a piston moves it** arrives switched off. It used to stay on for ever.
+  - **Crafters no longer have quasi-connectivity.** Pistons, droppers and dispensers keep it.
+  - **Target blocks carry power**, so dust pointing into one switches on what is behind it. Mangrove roots carry power too. TNT, farmland and sea lanterns do not.
+  - **Comparators read more blocks:** barrels, shulker boxes, blast furnaces, smokers, decorated pots, cake, composters, end portal frames, respawn anchors, bee nests and sculk sensors. A crafter now reads how many slots are filled or switched off.
+  - **Sculk sensors** give a weaker signal the further away the vibration is, and the vibration takes one tick per block to arrive.
+  - **Daylight detectors** follow Java's curve through the day, checked against the wiki's table at every band. An inverted detector reads 0 by day and up to 11 at night.
+  - **Hoppers** treat smokers and blast furnaces like furnaces: a hopper underneath takes only finished items. Hoppers and droppers can fill a composter from above, and a hopper underneath collects the bone meal.
+  - Nothing changes for joining servers (protocol 91) or for how worlds are made.
+- **v108 Stillwater (version 1.8.0):**
+  - **The page no longer freezes while textures are built.** The texture atlas is built in short slices of about 10 ms, and the page is free to draw and respond between them. Nothing looks different: every texture, icon and mip level is still byte for byte the same.
+    - Starting the game (headless Chrome on the test machine): the longest single block of work fell from 0.41 s to about 0.05 s with the built-in textures, and from 0.71 s to nothing over 0.05 s in 11 of 14 starts with the 26.3 pack. Time to the menu did not change beyond the spread between runs.
+    - Importing and applying a pack: one block of 0.61 to 0.72 s became at most 0.05 s.
+    - Opening a pack's Details preview: 0.52 s became 0.08 s.
+    - Switching packs while in a world: the game used to stop for the whole build, 0.43 s on the test machine. It now keeps drawing frames and swaps textures when the new set is ready. That takes longer in total, 1.1 to 1.3 s on the test machine, which draws the world in software at about ten frames a second.
+  - **Slices stretch when the page is busy.** In a world each pause lasts a whole game frame, so slices grow to match it, up to 40 ms, to keep a switch from dragging on.
+  - **One rebuild at a time, newest request wins.** If packs are changed again while textures are still being built, the build in progress finishes, the newest request runs next, and requests in between are skipped.
+  - How it was checked: every atlas output was hashed for the straight-through build and for the sliced build, with the built-in textures and with the 26.3 pack, at both texture size limits. All 3,990 and 11,854 values match the v106 originals. The stepped mip builder is tested byte for byte against the one-pass version.
+  - What still runs as one block: reading the finished atlas back from its canvas (about 10 ms, about 40 ms for a 64 pixel pack atlas on desktop) and the browser drawing the finished icon sheet (20 to 35 ms). The first could only be split by reading in bands, which was tried and cost more in total; the second happens inside the browser.
+  - Not measured: real devices.
+  - No protocol, world generation or pack format change: v106, v107 and v108 players can play together, and stored packs are not rebuilt.
+- **v107 Slipstream (version 1.7.0):**
+  - **Starting the game is faster, most of all with a resource pack.** Nothing looks different: every texture, icon and mip level is byte for byte what it was.
+    - Measured in headless Chrome on the test machine, reload to the main menu, median of five: 1.51 s to 1.00 s with the built-in textures, and 4.05 s to 2.36 s with the 26.3 pack active.
+    - The longest freeze during that start went from 0.78 s to 0.38 s (built-in textures) and from 1.19 s to 0.71 s (pack).
+    - Applying a newly imported pack used to freeze the page for about 2 s. It is now about 0.8 s, and it happens about 2.5 s after you choose the file instead of about 5 s.
+  - **A stored pack loads in a few large reads.** Its files used to be read from storage one at a time and decoded one at a time, at every start. They are now read 128 at a time and each batch is decoded together: 2.8 to 4.2 s became 0.8 to 1.0 s for the 26.3 pack (2,379 files). Sound files are no longer read twice.
+  - **The texture atlas is built with far less work.** 0.82 to 0.97 s became 0.37 to 0.41 s with the built-in textures, and 1.30 to 1.50 s became 0.51 to 0.61 s with the pack.
+    - Inventory icons: each of the thousands of cube faces used to get its own canvas and its own pixel read-back. They now share one canvas, each texture is read back once, and shading uses a lookup table. Flat item icons share a canvas too.
+    - A build used to create 6,026 canvases (9,825 with the pack). It now creates 1,495 (3,204).
+    - Mip levels for animated textures (469 frames with the pack) are made the first time each frame is shown instead of all at start, so that work now happens during the first pass through each animation.
+    - The mip builder runs the same arithmetic in a tighter loop, about 30% faster.
+    - The icon sheet's image URL and the per-texture grey flags are made when first asked for.
+  - How it was checked: every output of the atlas was hashed before and after, with the built-in textures and with the 26.3 pack, at both texture size limits (32 for touch devices, 64 for desktop). 3,990 and 11,854 values matched exactly. The new mip builder is tested byte for byte against the old one.
+  - Not measured: real devices. These numbers come from one machine with software rendering, so an iPad will differ, though the work removed is the same.
+  - No protocol, world generation or pack format change: players on v106 and v107 can play together, and stored packs are not rebuilt.
+- **v106 Fathom (version 1.6.0):**
+  - **Ocean ruins.** Broken ruins stand on the sea floor in newly generated ocean: low walls with a doorway, a floor of bricks and gravel, a short pillar with a chiseled cap, and one chest.
+    - Oceans and deep oceans build in stone bricks, mossy stone bricks and cracked stone bricks, with some mossy cobblestone. Warm oceans build in sandstone, cut sandstone and smooth sandstone.
+    - The chest holds coal, rotten flesh and gold nuggets, and sometimes bread, emeralds, iron nuggets, lapis lazuli, prismarine shards or gold ingots.
+    - About two in three regions of 7 by 7 chunks have a ruin site; it is built where that chunk is ocean at least 5 deep and the floor is nearly level. Never in the same chunk as a shipwreck or a sunken temple, or in a chunk that already holds another structure.
+    - Every block has a footing down to the sea floor, and kelp and seagrass are cleared off the walls, so nothing hangs in the water.
+    - Generation level 42. Land you have already explored does not change by itself; `/refresh` brings ruins to sea nobody has built on.
+  - **The menu appears sooner.** The code that runs a world is now a separate file, fetched behind the menu while you read it, and the 3D library is a file of its own.
+    - Before the first menu, the browser used to need one 3,341 KB script (1,040 KB compressed). It now needs 2,728 KB (837 KB compressed); the other 618 KB (206 KB compressed) arrives behind the menu.
+    - Measured in headless Chrome on a slowed connection, median of three loads: 5.66 s to 4.71 s at 2 Mbit, and 2.58 s to 2.20 s at 8 Mbit.
+    - The 3D library only changes when it is upgraded, so most updates no longer download it again (552 KB, 135 KB compressed).
+    - If that second file cannot be fetched, opening a world says "The game could not be downloaded" and trying again retries the download.
+  - **Importing a resource pack no longer freezes the page while it is unpacked.** Unpacking and converting the zip runs in a background worker, with the old in-page import as a fallback if a worker cannot start. Rebuilding an out-of-date pack uses the same worker.
+    - With the 26.3 pack on the test machine, the two freezes during unpacking (about 0.5 s and 0.3 s) are gone.
+    - Still there: a freeze of about 2 s when the new textures are applied. That is the texture atlas being rebuilt, which also happens at every start with a pack, and it was not changed in this version.
+  - **A saved world starts being read when you select it** in the world list, before you press Play Selected World. On the test machine this saves almost nothing: about 0.04 s on a world with 4,096 saved chunks and nothing measurable on a small one. Opening a world there takes about 0.4 s to the first chunk and about 2.3 s until everything in view is drawn, and nearly all of that is drawing chunks, which this does not change. It may help more on devices with slow storage, which has not been measured.
+  - Protocol 91: players need v106 to join a v106 server.
+- **v105 Flotsam (version 1.5.0):**
+  - **Cloudpillar Forest is a biome of its own.** The pillar land used to exist only where its region overlapped a forest, so it read as part of the forest and stopped at the forest's edge. In newly generated land the whole region is Cloudpillar Forest: savanna, low mountain slopes and pale garden inside it get pillars too.
+    - Left out on purpose: sea, beaches, rivers, swamps, deserts, badlands, mushroom fields and frozen land.
+    - Jadespire Karst keeps its jungle, plains, meadow and island land as before.
+  - **Shipwrecks.** Wooden wrecks rest on the sea floor in newly generated ocean, with a mast, a raised stern and one chest (iron, paper, coal, bread, sometimes gold, emeralds, lapis, a compass or a nautilus shell). About one in two regions of 9 by 9 chunks has one, where the floor is fairly level and at least 7 deep.
+  - Generation level 41. Explored land does not change by itself; `/refresh` brings the pillar land and wrecks to land nobody has built on.
+  - Protocol 90: players need v105 to join a v105 server.
 - **v104 Undertow (version 1.4.0):**
   - **Coloured light stays on when you switch it on.** Coloured light and stained glass tinting already existed, but the game switched them off by itself whenever frames ran slow, which is all the time on a busy iPad. Switching Coloured Light on in Settings now pins it on. Choosing a graphics preset unpins it.
   - **A livelier sea** in newly generated land:

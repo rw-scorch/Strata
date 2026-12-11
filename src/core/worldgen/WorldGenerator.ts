@@ -10,7 +10,12 @@ import type { ItemStack } from '../inventory';
 import { ArenaKind, arenaLayout, generateArenaChunk } from '../labs/minigames/arena';
 import { VillagePlan, VILLAGE_REGION, TOWN_REACH, planVillage, stampVillage, isGridEra } from './village';
 import { boardwalkPlan } from './boardwalk';
-import { BOARDWALK_LEVEL, SEABED_LEVEL } from './genLevel';
+import { BOARDWALK_LEVEL, SEABED_LEVEL, KARST2_LEVEL } from './genLevel';
+import { karstOpen } from './karst';
+import { wreckChunk, placeWreck } from './wreck';
+import { ruinChunk, placeRuin } from './ruin';
+import { RUIN_LEVEL } from './genLevel';
+import { templeChunk } from '../sim/tide';
 import { TB } from '../blocks';
 import { CAMP_LEVEL, STATUE_LEVEL, FROST_LEVEL, PALE_LEVEL, ECHO_LEVEL, WILD_LEVEL, TIDE_LEVEL, GEN_LEVEL, DETAIL_LEVEL, CLIMATE_LEVEL, LANDFORM_LEVEL, RIVER_LEVEL, BIOME_LEVEL, BIOME2_LEVEL, CAVE_LEVEL, STRUCT_LEVEL, DEEP_LEVEL, DEEPSLATE_TOP, DEEPSLATE_SOLID, DAPPLED_LEVEL, SULFUR_LEVEL, TALL_LEVEL, STRUCT3_LEVEL, ORDER_LEVEL, ORE_LEVEL, WATERSHED_LEVEL, BRIDGE2_LEVEL, SPRING2_LEVEL, RELIEF_LEVEL, KARST_LEVEL, PLAN_LEVEL, FLORA_LEVEL, DUSK_LEVEL, GH, topFor } from './genLevel';
 import { placeDusk } from './dusk';
@@ -642,7 +647,8 @@ export class WorldGenerator {
   }
 
   private karstSite(kind: KarstKind, gx: number, gz: number, sc: number): { cell: KarstCell; k: number } | null {
-    const key = `${kind[0]}${gx},${gz}`;
+    const solo = this.lv >= KARST2_LEVEL;
+    const key = `${kind[0]}${gx},${gz}${solo ? '+' : ''}`;
     if (this.karstCells.has(key)) return this.karstCells.get(key)!;
     if (this.karstCells.size > 4096) this.karstCells.clear();
     let out: { cell: KarstCell; k: number } | null = null;
@@ -655,7 +661,7 @@ export class WorldGenerator {
         try {
           const cx = Math.floor(cell.x), cz = Math.floor(cell.z), c = this.columnRaw(cx, cz);
           const wet = (c.water !== undefined && c.water > c.height) || c.height <= SEA_LEVEL + 1 || c.river > 0.3;
-          const ok = !wet && karstHost(c.biome.id) === kind && c.height < SEA_LEVEL + (this.real ? 90 : 46) && c.mountain < 0.3 && this.siteDist(cx, cz) > cell.r * 1.3 + 20 && this.bridgesNear(cx - cell.r * 1.4 - 8, cz - cell.r * 1.4 - 8, cx + cell.r * 1.4 + 8, cz + cell.r * 1.4 + 8).length === 0;
+          const ok = !wet && (karstHost(c.biome.id) === kind || (solo && kind === 'pillar' && !karstHost(c.biome.id) && karstOpen(c.biome.id, c.biome.cold))) && c.height < SEA_LEVEL + (this.real ? 90 : 46) && c.mountain < 0.3 && this.siteDist(cx, cz) > cell.r * 1.3 + 20 && this.bridgesNear(cx - cell.r * 1.4 - 8, cz - cell.r * 1.4 - 8, cx + cell.r * 1.4 + 8, cz + cell.r * 1.4 + 8).length === 0;
           if (ok) out = { cell, k };
         } finally { this.raw = r; this.karstBusy = false; this.blend = bl; this.sites = st; this.lv = lv; }
       }
@@ -679,8 +685,9 @@ export class WorldGenerator {
         if (l > lift) { lift = l; kindHere = kind; }
       }
     }
-    const host = karstHost(c.biome.id);
-    const rename = host && smoothstep(KARST_LO, KARST_HI, m) > 0.5 ? host : lift >= 1 ? kindHere : null;
+    const host = karstHost(c.biome.id), strong = smoothstep(KARST_LO, KARST_HI, m) > 0.5;
+    const solo = !host && strong && this.lv >= KARST2_LEVEL && karstOpen(c.biome.id, c.biome.cold) && c.mountain < 0.3 && c.height > SEA_LEVEL + 1 && c.height < SEA_LEVEL + (this.real ? 90 : 46);
+    const rename = host && strong ? host : lift >= 1 ? kindHere : solo ? 'pillar' as const : null;
     if (lift < 1 && !rename) return c;
     const out: Column = { ...c, biome: rename ? biome(KARST_BIOME[rename]) : c.biome };
     if (lift >= 1 && c.height > SEA_LEVEL) {
@@ -1354,6 +1361,8 @@ export class WorldGenerator {
     if (this.lv >= FLORA_LEVEL) this.placeFlora(cx, cz, set, get, colAt);
     if (this.lv >= DUSK_LEVEL && !this.earth) placeDusk(this.seed, cx, cz, set, get, colAt, entities, structs.length > 0 || this.villagesNear(bx + 8, bz + 8, 28).length > 0 || this.landmarksNear(bx - 8, bz - 8, bx + S + 7, bz + S + 7, SURFACE_LANDMARKS).length > 0, (x, z) => this.biomeAt(x, z, this.lv).id, GH.top - 1);
     if (this.lv >= TIDE_LEVEL && !this.earth) placeTide(this.seed, cx, cz, set, get, entities, structs.length > 0, (x, z) => this.biomeAt(x, z, this.lv).id);
+    if (this.lv >= KARST2_LEVEL && !this.earth && !structs.length && wreckChunk(this.seed, cx, cz) && !templeChunk(this.seed, cx, cz)) placeWreck(this.seed, cx, cz, set, get, entities, (x, z) => this.biomeAt(x, z, this.lv).id);
+    if (this.lv >= RUIN_LEVEL && !this.earth && !structs.length && ruinChunk(this.seed, cx, cz) && !templeChunk(this.seed, cx, cz)) placeRuin(this.seed, cx, cz, set, get, entities, (x, z) => this.biomeAt(x, z, this.lv).id);
     if (this.lv >= WILD_LEVEL && !this.earth) placeWild(this.seed, cx, cz, set, get, entities, structs.length > 0 || this.villagesNear(bx + 8, bz + 8, 28).length > 0, (x, z) => this.biomeAt(x, z, this.lv).id, GH.top - 1);
     if (this.lv >= ECHO_LEVEL && !this.earth && !this.studio && !this.arena && !isNether(bx) && !isEnd(bx)) { placeGeodes(this.seed, cx, cz, set); placeCities(this.seed, cx, cz, set, get, entities); }
     if (this.lv >= CAMP_LEVEL && !isNether(bx) && !isEnd(bx)) for (const p of this.campsNear(bx, bz, bx + S - 1, bz + S - 1)) stampCamp(p, bx, bz, set, get, entities, GH.top, this.lv >= STATUE_LEVEL);

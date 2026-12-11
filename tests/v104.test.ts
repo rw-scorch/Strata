@@ -3,12 +3,14 @@ import { readFileSync } from 'node:fs';
 import { deriveGfx } from '../src/rendering/Graphics';
 import { PRESETS } from '../src/storage/Settings';
 import { boardwalkPlan, BOARDWALK_MAX, BOARDWALK_DEEP } from '../src/core/worldgen/boardwalk';
-import { GEN_LEVEL, BOARDWALK_LEVEL, SEABED_LEVEL } from '../src/core/worldgen/genLevel';
+import { GEN_LEVEL, BOARDWALK_LEVEL, SEABED_LEVEL, KARST2_LEVEL } from '../src/core/worldgen/genLevel';
 import { WorldGenerator } from '../src/core/worldgen/WorldGenerator';
 import { getBlock } from '../src/core/blocks';
 import { SEA_LEVEL, GAME_VERSION, PROTOCOL_VERSION, MIN_PROTOCOL_VERSION } from '../src/core/constants';
 import { worldLines, filterWorlds } from '../src/ui/worldList';
 import { VANILLA } from '../src/rendering/VanillaModels';
+import { wreckChunk, placeWreck, WRECK_REGION, WRECK_MIN_DEPTH } from '../src/core/worldgen/wreck';
+import { B } from '../src/core/blocks';
 import { IMPORTER_VERSION } from '../src/resources/ResourcePackImporter';
 
 const src = (p: string) => readFileSync(p, 'utf8');
@@ -141,10 +143,109 @@ describe('the endermite from a resource pack', () => {
 });
 
 describe('v104 release', () => {
-  it('is version 1.4.0 on protocol 89, because new land generates differently', () => {
-    expect(GAME_VERSION).toBe('1.4.0');
-    expect(PROTOCOL_VERSION).toBe(89);
-    expect(MIN_PROTOCOL_VERSION).toBe(89);
-    expect(GEN_LEVEL).toBe(40);
+  it('is version 1.4.0 or later on protocol 89 or later, because new land generates differently', () => {
+    expect(GAME_VERSION >= '1.4.0').toBe(true);
+    expect(PROTOCOL_VERSION).toBeGreaterThanOrEqual(89);
+    expect(MIN_PROTOCOL_VERSION).toBeGreaterThanOrEqual(89);
+    expect(GEN_LEVEL).toBeGreaterThanOrEqual(40);
+  });
+});
+
+describe('the pillar land as a biome of its own', () => {
+  type Col = { biome: { id: string }; height: number };
+  type Probe = { lv: number; column(x: number, z: number): Col; karstMask(x: number, z: number): number };
+  const probe = (seed: number, lv: number) => { const g = new WorldGenerator(seed, null) as unknown as Probe; g.lv = lv; return g; };
+  const KARST = new Set(['pillar_forest', 'tower_karst']);
+
+  function survey() {
+    const out = { taken: [] as string[], kept: 0, lost: 0, changedFar: 0 };
+    for (let seed = 1; seed <= 6; seed++) {
+      const a = probe(seed, 40), b = probe(seed, 41);
+      for (let x = -6000; x <= 6000; x += 80) for (let z = -6000; z <= 6000; z += 80) {
+        const m = a.karstMask(x, z);
+        if (m < 0.1) { if (out.changedFar < 1 && (x + z) % 800 === 0 && a.column(x, z).biome.id !== b.column(x, z).biome.id) out.changedFar++; continue; }
+        if (m < 0.5) continue;
+        const was = a.column(x, z).biome.id, now = b.column(x, z).biome.id;
+        if (KARST.has(was)) { if (now === was) out.kept++; else out.lost++; }
+        else if (now === 'pillar_forest') out.taken.push(was);
+      }
+    }
+    return out;
+  }
+
+  it('takes over land inside its region that is not forest, and leaves everything else alone', () => {
+    expect(KARST2_LEVEL).toBe(41);
+    const s = survey();
+    expect(s.taken.length).toBeGreaterThan(20);
+    expect(s.kept).toBeGreaterThan(40);
+    expect(s.lost).toBeLessThanOrEqual(s.kept / 40);
+    expect(s.changedFar).toBe(0);
+    for (const id of s.taken) expect(['ocean', 'deep_ocean', 'warm_ocean', 'beach', 'river', 'desert', 'badlands', 'swamp', 'mangrove_swamp', 'mushroom_fields', 'snowy_mountains', 'snowy_tundra', 'ice_spikes']).not.toContain(id);
+  }, 240000);
+});
+
+describe('shipwrecks', () => {
+  function sea(depth: number) {
+    const floor = SEA_LEVEL - depth, cells = new Map<string, number>();
+    const get = (x: number, y: number, z: number) => cells.get(`${x},${y},${z}`) ?? (y <= floor ? B.SAND : y <= SEA_LEVEL ? B.WATER : 0);
+    const set = (x: number, y: number, z: number, v: number) => { cells.set(`${x},${y},${z}`, v); };
+    const count = (ids: number[]) => [...cells.values()].filter((v) => ids.includes(v & 0xff) && v < 256).length;
+    return { get, set, cells, floor, count };
+  }
+  const WOOD = [B.OAK_PLANKS, B.SPRUCE_PLANKS], LOGS = [B.OAK_LOG, B.SPRUCE_LOG];
+
+  it('picks at most one chunk in each region, the same one every time', () => {
+    let regions = 0, withWreck = 0;
+    for (let rz = -4; rz < 4; rz++) for (let rx = -4; rx < 4; rx++) {
+      let n = 0;
+      for (let z = 0; z < WRECK_REGION; z++) for (let x = 0; x < WRECK_REGION; x++) if (wreckChunk(11, rx * WRECK_REGION + x, rz * WRECK_REGION + z)) n++;
+      expect(n).toBeLessThanOrEqual(1);
+      regions++; withWreck += n;
+    }
+    expect(withWreck).toBeGreaterThan(regions * 0.3);
+    expect(withWreck).toBeLessThan(regions);
+    expect(wreckChunk(11, 5, 7)).toBe(wreckChunk(11, 5, 7));
+  });
+
+  it('builds a wooden hull with a mast and one chest of loot on the sea floor', () => {
+    const w = sea(12), ents: { x: number; y: number; z: number; type: string; items: ({ id: number; count: number } | null)[] }[] = [];
+    expect(placeWreck(11, 3, 4, w.set, w.get, ents as never, () => 'ocean')).toBe(true);
+    expect(w.count(WOOD)).toBeGreaterThan(30);
+    expect(w.count(LOGS)).toBeGreaterThanOrEqual(4);
+    expect(ents.length).toBe(1);
+    expect(ents[0].type).toBe('chest');
+    expect(ents[0].items.filter(Boolean).length).toBeGreaterThanOrEqual(3);
+    expect(w.get(ents[0].x, ents[0].y, ents[0].z) & 0xff).toBe(B.CHEST);
+    for (const k of w.cells.keys()) { const [x, y, z] = k.split(',').map(Number); expect(x >= 0 && x < 16 && z >= 0 && z < 16).toBe(true); expect(y).toBeGreaterThan(w.floor - 1); expect(y).toBeLessThan(SEA_LEVEL); }
+  });
+
+  it('is not put off by kelp growing where it lands', () => {
+    const w = sea(12);
+    for (let y = w.floor + 1; y < w.floor + 8; y++) for (const [x, z] of [[7, 7], [2, 7], [12, 7], [7, 5], [7, 9]]) w.cells.set(`${x},${y},${z}`, B.KELP_PLANT);
+    const before = w.cells.size;
+    expect(placeWreck(11, 3, 4, w.set, w.get, [], () => 'ocean')).toBe(true);
+    expect(w.cells.size).toBeGreaterThan(before + 30);
+    expect(w.get(7, w.floor + 1, 7) & 0xff).not.toBe(B.KELP_PLANT);
+  });
+
+  it('stays out of shallow water and off dry land', () => {
+    const shallow = sea(WRECK_MIN_DEPTH - 1);
+    expect(placeWreck(11, 3, 4, shallow.set, shallow.get, [], () => 'ocean')).toBe(false);
+    const deep = sea(12);
+    expect(placeWreck(11, 3, 4, deep.set, deep.get, [], () => 'plains')).toBe(false);
+    expect(shallow.cells.size + deep.cells.size).toBe(0);
+  });
+
+  it('only appears in newly generated land', () => {
+    expect(src('src/core/worldgen/WorldGenerator.ts')).toMatch(/this\.lv >= KARST2_LEVEL[^\n]*wreckChunk\(/);
+  });
+});
+
+describe('v105 release', () => {
+  it('is version 1.5.0 or later on protocol 90 or later and generation level 41 or later', () => {
+    expect(GAME_VERSION >= '1.5.0').toBe(true);
+    expect(PROTOCOL_VERSION).toBeGreaterThanOrEqual(90);
+    expect(MIN_PROTOCOL_VERSION).toBeGreaterThanOrEqual(90);
+    expect(GEN_LEVEL).toBeGreaterThanOrEqual(41);
   });
 });

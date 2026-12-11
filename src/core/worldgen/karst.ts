@@ -15,6 +15,12 @@ export const KARST_BIOME: Record<KarstKind, BiomeId> = { tower: 'tower_karst', p
 const TOWER_HOSTS = new Set<BiomeId>(['jungle', 'plains', 'meadow', 'island']);
 const PILLAR_HOSTS = new Set<BiomeId>(['forest', 'dark_forest', 'birch_forest', 'dappled_forest', 'taiga', 'old_growth_taiga', 'cherry_grove']);
 
+const KARST_CLOSED = new Set<BiomeId>(['ocean', 'deep_ocean', 'warm_ocean', 'beach', 'river', 'desert', 'badlands', 'swamp', 'mangrove_swamp', 'mushroom_fields']);
+
+export function karstOpen(b: BiomeId, cold: boolean): boolean {
+  return !cold && !KARST_CLOSED.has(b) && b !== 'tower_karst' && b !== 'pillar_forest';
+}
+
 export function karstHost(b: BiomeId): KarstKind | null {
   return TOWER_HOSTS.has(b) ? 'tower' : PILLAR_HOSTS.has(b) ? 'pillar' : null;
 }

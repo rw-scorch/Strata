@@ -4,7 +4,9 @@ import './styles.css';
 import { installTouchGuard } from './ui/touchGuard';
 installTouchGuard();
 import { Menus } from './ui/Menus';
-import { Game } from './game/Game';
+import type { Game } from './game/Game';
+import { lazy } from './core/lazy';
+import { latestOnly } from './core/slices';
 import { TextureAtlas } from './resources/TextureAtlas';
 import { ResourcePackManager } from './resources/ResourcePackManager';
 import { installLeaveGuard, setInWorld, releaseKeys, allowLeave } from './controls/browserGuard';
@@ -17,8 +19,11 @@ import { applyMcTheme } from './ui/mc/Widgets';
 import { audio } from './audio/AudioEngine';
 import { isValidRoomCode, normalizeRoomCode } from './core/constants';
 import type { WorldMeta } from './storage/WorldStorage';
+import { worldWarm } from './storage/WorldStorage';
 import type { RemoteSession } from './multiplayer/RemoteSession';
 import { warmChunkWorkers } from './game/WorkerPool';
+
+const gameCode = lazy(() => import('./game/Game'));
 
 interface BeforeInstallPromptEvent extends Event { prompt(): Promise<void>; userChoice: Promise<{ outcome: string }>; }
 
@@ -37,6 +42,7 @@ class App {
     this.menus = new Menus({
       screens: this.screens,
       playLocal: (m) => void this.playLocal(m),
+      prewarmWorld: (m) => worldWarm.start(m?.id ?? null),
       playRemote: (c) => void this.playRemote(c),
       openSettings: (page?: string) => this.openSettings(() => { /* back to menu */ }, page),
       openPacks: (auto?: boolean) => this.openPacks(() => this.menus.title(), auto),
@@ -57,6 +63,7 @@ class App {
     try { await this.rebuildAtlas(getSettings().activePacks); }
     catch (e) { console.error(e); await this.rebuildAtlas([]); toast('A resource pack failed to load; using built-in textures.', 'error'); }
     warmChunkWorkers(this.atlas?.data ?? null);
+    gameCode.warm();
     this.registerSW();
     const sup = new URLSearchParams(location.search).get('supporter');
     if (sup) {
@@ -106,7 +113,13 @@ class App {
 
   private packRefresh: Promise<void> | null = null;
 
-  async rebuildAtlas(ids: string[]): Promise<TextureAtlas> {
+  private atlasJob = latestOnly((ids: string[]) => this.rebuildNow(ids));
+
+  rebuildAtlas(ids: string[]): Promise<TextureAtlas> {
+    return this.atlasJob(ids);
+  }
+
+  private async rebuildNow(ids: string[]): Promise<TextureAtlas> {
     const mode = ids.length ? await ResourcePackManager.upgradeMode(ids) : 'none';
     if (mode === 'background' && !this.packRefresh) {
       this.packRefresh = ResourcePackManager.upgrade(ids, (n) => toast(`Refreshing ${n} in the background. You can keep playing.`, 'info', 3000))
@@ -124,7 +137,7 @@ class App {
     usePackNames(getSettings().packNames !== false);
     const maxTile = isTouchDevice() ? 32 : 64;
     await loadTrimArt();
-    const next = new TextureAtlas(composed, maxTile);
+    const next = await TextureAtlas.create(composed, maxTile);
     if (composed?.sounds.size) void audio.setPackSounds(composed.sounds);
     else void audio.setPackSounds(new Map());
     void installPackFont(next.fontInfo);
@@ -183,14 +196,21 @@ class App {
     try { await (screen.orientation as ScreenOrientation & { lock?: (o: string) => Promise<void> }).lock?.('landscape'); } catch { /* not supported */ }
   }
 
+  private async loadGame(): Promise<typeof Game> {
+    try { return (await gameCode.get()).Game; }
+    catch { throw new Error('The game could not be downloaded. Check your connection and try again.'); }
+  }
+
   async playLocal(meta: WorldMeta): Promise<void> {
     this.menus.hide();
     void this.enterFullscreen();
     setInWorld(true);
     document.body.classList.add('in-game');
-    const g = new Game(this.gameHooks(), this.atlas!);
-    this.game = g;
-    try { await g.startLocal(meta); }
+    try {
+      const g = new (await this.loadGame())(this.gameHooks(), this.atlas!);
+      this.game = g;
+      await g.startLocal(meta);
+    }
     catch (e) {
       console.error(e);
       this.game = null;
@@ -210,9 +230,12 @@ class App {
     void this.enterFullscreen();
     setInWorld(true);
     document.body.classList.add('in-game');
-    const g = new Game(this.gameHooks(), this.atlas!);
-    this.game = g;
-    try { await g.startRemote(code, (t) => { stepEl.textContent = t; }); connecting.remove(); }
+    try {
+      const g = new (await this.loadGame())(this.gameHooks(), this.atlas!);
+      this.game = g;
+      await g.startRemote(code, (t) => { stepEl.textContent = t; });
+      connecting.remove();
+    }
     catch (e) {
       console.error(e);
       connecting.remove();
@@ -243,7 +266,7 @@ class App {
     navigator.serviceWorker.addEventListener('controllerchange', () => {
       if (reloading) return;
       reloading = true;
-      if (this.game) { toast('Update installed. It will apply next time you open Strata.', 'info', 5000); return; }
+      if (this.game || document.body.classList.contains('in-game')) { toast('Update installed. It will apply next time you open Strata.', 'info', 5000); return; }
       allowLeave();
       location.reload();
     });

@@ -4,7 +4,7 @@ import { GEN_LEVEL, DUSK_LEVEL, FLORA_LEVEL } from '../src/core/worldgen/genLeve
 import { hutChunk, denChunk } from '../src/core/worldgen/dusk';
 import { WorldSim, WorldStore, newPlayer, entExtra, nightBits, SimEvent, Entity } from '../src/core/sim/WorldSim';
 import { MOBS, MOB_BY_CODE, NIGHT_TYPES, HOSTILE_TYPES, MobType } from '../src/core/sim/mobs';
-import { slimeChunk, nightVariant, instrumentFor, daylightPower, SWELL_MAX, NB_CHARGED, NB_BARE, pickBrew } from '../src/core/sim/night';
+import { slimeChunk, nightVariant, instrumentFor, daylightSignal, SWELL_MAX, NB_CHARGED, NB_BARE, pickBrew } from '../src/core/sim/night';
 import { bedId, B, CB, DB, NB, BLOCKS, blockId, blockMeta, makeBlock, INFESTED, isInfested, NOTE_POWERED, JUKEBOX_DISC } from '../src/core/blocks';
 import { I, getItem } from '../src/core/items';
 import { DISCS, DISC_COUNT, arrange } from '../src/core/discs';
@@ -464,10 +464,10 @@ describe('v75 redstone blocks', { timeout: 60000 }, () => {
   });
 
   it('reads daylight and flips to a night sensor', () => {
-    expect(daylightPower(1, 15, false)).toBe(15);
-    expect(daylightPower(0.1, 15, false)).toBe(0);
-    expect(daylightPower(0.1, 15, true)).toBe(15);
-    expect(daylightPower(1, 0, false)).toBe(0);
+    expect(daylightSignal(6000, 15, false)).toBe(15);
+    expect(daylightSignal(18000, 15, false)).toBe(0);
+    expect(daylightSignal(18000, 15, true)).toBe(11);
+    expect(daylightSignal(6000, 0, false)).toBe(0);
     const { sim, add, set, get } = night();
     const p = add('a', 0.5, 0.5);
     set(2, 64, 2, makeBlock(DB.DAYLIGHT_DETECTOR));

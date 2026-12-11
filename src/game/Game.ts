@@ -57,7 +57,7 @@ import { Minimap } from '../ui/Minimap';
 import type { ArenaKind } from '../core/labs/minigames/arena';
 import type { ScreenType } from '../core/sim/WorldSim';
 import { getSettings, onSettings, updateSettings, Settings, isTouchDevice, getIdentity } from '../storage/Settings';
-import { WorldStorage, WorldMeta } from '../storage/WorldStorage';
+import { WorldStorage, WorldMeta, worldWarm } from '../storage/WorldStorage';
 import { GEN_KEEP_MAX, GEN_KEEP_TRIM, farthest } from '../storage/genKeep';
 import { encodeRLE } from '../core/chunk';
 import { audio } from '../audio/AudioEngine';
@@ -671,12 +671,13 @@ export class Game {
   }
 
   async startLocal(meta: WorldMeta): Promise<void> {
-    const rec = await WorldStorage.load(meta.id);
+    const warm = worldWarm.take(meta.id);
+    const rec = await (warm ? warm.rec.catch(() => WorldStorage.load(meta.id)) : WorldStorage.load(meta.id));
     if (!rec) throw new Error('World not found');
     this.worldMeta = rec.meta;
-    this.storedKeys = await WorldStorage.chunkKeys(meta.id);
+    this.storedKeys = await (warm ? warm.keys.catch(() => WorldStorage.chunkKeys(meta.id)) : WorldStorage.chunkKeys(meta.id));
     this.genQueue = [];
-    this.genKept = rec.meta.arena || rec.meta.earth ? new Map() : await WorldStorage.genKeys(meta.id).catch(() => new Map<string, number>());
+    this.genKept = rec.meta.arena || rec.meta.earth ? new Map() : await (warm?.gen ?? WorldStorage.genKeys(meta.id)).catch(() => new Map<string, number>());
     const earth = rec.meta.earth ? await Game.loadEarth(rec.meta.earth, rec.state?.player ?? null) : null;
     this.setupCommon(rec.meta.seed, false, rec.meta.arena ?? null, rec.meta.climate, !!rec.meta.studio, rec.meta.secret, !!rec.meta.realistic, earth, rec.meta.era, !!rec.meta.continuum, !!rec.meta.heritage);
     const s = getSettings();

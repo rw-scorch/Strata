@@ -33,6 +33,7 @@ const SPLASHES = ['Dig deep!', 'Build together!', 'Now with villagers!', 'Made i
 export interface MenuApp {
   screens: HTMLElement;
   playLocal(meta: WorldMeta): void;
+  prewarmWorld?(meta: WorldMeta | null): void;
   playRemote(code: string): void;
   openSettings(page?: string): void;
   openPacks(autoImport?: boolean): void;
@@ -292,14 +293,16 @@ export class Menus {
       if (!f) return;
       try { const m = await WorldStorage.importWorld(f); toast(`Imported "${m.name}"`, 'success'); void this.worlds(); } catch (e) { toast((e as Error).message, 'error'); }
     });
+    this.app.prewarmWorld?.(null);
     worldListScreen({
       atlas: this.app.atlas(),
       show: (el) => { el.appendChild(importInput); this.show(el); },
       back: () => this.title(),
       list: () => WorldStorage.list(),
       play: (w) => this.app.playLocal(w),
+      prewarm: (w) => this.app.prewarmWorld?.(w),
       create: (from) => this.createWorld(false, null, from),
-      edit: (w) => this.worldActions(w),
+      edit: (w) => { this.app.prewarmWorld?.(null); this.worldActions(w); },
       remove: async (w) => {
         if (!(await confirmDialog('Delete world', `'${w.name}' will be lost forever! (A long time!)`, 'Delete', true))) return false;
         await WorldStorage.remove(w.id);

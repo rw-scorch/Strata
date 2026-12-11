@@ -13,7 +13,11 @@ import { defaultBlockTexture, defaultItemTexture, defaultHeldTexture, cloudTextu
 import type { ComposedPack, ImageSource } from './ResourcePackManager';
 import type { AnimInfo } from './ResourcePackImporter';
 import { decodeTrim, trimRGB, trimDarker, armorMaterialIndex, TRIM_PATTERNS } from '../core/trims';
+import { buildMips, mipSteps } from './mips';
+import { runAll, sliced } from '../core/slices';
 import { itemTrimCell, wornTrimMask } from './trimArt';
+
+export { buildMips } from './mips';
 
 const SAME_TRIM: Record<string, number> = { iron: 1, gold: 5, aetherite: 7, cinderite: 2 };
 
@@ -77,12 +81,11 @@ function grayscaleLike(c: HTMLCanvasElement): boolean {
 const TIDE_SIZES = new Set(['cod:32x32', 'salmon:32x32', 'pufferfish:32x32', 'tropical_a:32x32', 'tropical_b:32x32', 'frog:48x48', 'tadpole:16x16', 'fox:48x32', 'fox_sleep:48x32', 'fox_snow:48x32', 'fox_snow_sleep:48x32', 'parrot_red_blue:32x32', 'parrot_blue:32x32', 'parrot_green:32x32', 'parrot_yellow_blue:32x32', 'parrot_grey:32x32', 'allay:32x32', 'sniffer:192x192', 'vex:32x32', 'vex_charging:32x32', 'pot_base:32x32', 'pot_side:16x16']);
 
 export class TextureAtlas {
-  readonly canvas: HTMLCanvasElement;
-  readonly texture: THREE.CanvasTexture;
-  readonly iconCanvas: HTMLCanvasElement;
-  readonly iconTexture: THREE.CanvasTexture;
-  iconURL = '';
-  readonly data: AtlasData;
+  canvas!: HTMLCanvasElement;
+  texture!: THREE.CanvasTexture;
+  iconCanvas!: HTMLCanvasElement;
+  iconTexture!: THREE.CanvasTexture;
+  data!: AtlasData;
   readonly anims: AnimatedTile[] = [];
   readonly hudURLs: Record<string, string> = {};
   fireFrames = 1;
@@ -99,12 +102,31 @@ export class TextureAtlas {
   private tileCanvases: HTMLCanvasElement[] = [];
   private pack: ComposedPack | null;
   private iconIndex = new Map<number, number>();
-  readonly tileGray = new Map<number, boolean>();
+  private grayCache: Map<number, boolean> | null = null;
+  private faceScratch: { c: HTMLCanvasElement; g: CanvasRenderingContext2D; d: ImageData } | null = null;
+  private faceBase = new Map<number, Uint8ClampedArray>();
+  private shadeLuts = new Map<number, Uint8ClampedArray>();
+  private itemScratch: ({ c: HTMLCanvasElement; g: CanvasRenderingContext2D } | null)[] = [null, null];
+  private iconURLCache: string | null = null;
 
-  constructor(pack: ComposedPack | null, maxTile = 32) {
+  private maxTile: number;
+
+  constructor(pack: ComposedPack | null, maxTile = 32, deferred = false) {
     this.pack = pack;
     this.packHash = pack?.hash ?? 'default';
     this.packNames = pack?.names ?? [];
+    this.maxTile = maxTile;
+    if (!deferred) runAll(this.steps());
+  }
+
+  static async create(pack: ComposedPack | null, maxTile = 32, budgetMs = 10, maxBudgetMs = 40): Promise<TextureAtlas> {
+    const atlas = new TextureAtlas(pack, maxTile, true);
+    await sliced(atlas.steps(), budgetMs, undefined, maxBudgetMs);
+    return atlas;
+  }
+
+  private *steps(): Generator<void, void, void> {
+    const pack = this.pack, maxTile = this.maxTile;
     const special: Record<string, number> = {};
     const blockTiles = new Int16Array(ID_LIMIT * FACE_SLOTS).fill(-1);
     const tintTable = new Uint8Array(ID_LIMIT * 2);
@@ -162,13 +184,17 @@ export class TextureAtlas {
       blockTiles[o + 7] = packFaces ? (fo.overlay ? get(fo.overlay) : -1) : b.overlay ? get(b.overlay) : -1;
       tintTable[b.id * 2] = b.tint ? TINT_CODE[b.tint] : 0;
       tintTable[b.id * 2 + 1] = b.tintFaces === 'top' ? 1 : 0;
+      if ((b.id & 3) === 3) yield;
     }
+    yield;
     for (let i = 0; i < 8; i++) special[`wheat${i}`] = get(`wheat_stage${i}`);
+    yield;
     [0, 1, 1, 2].forEach((st, i) => { special[`wart${i}`] = get(`nether_wart_stage${st}`); });
-    for (const c of ['carrots', 'potatoes', 'beetroots']) for (let i = 0; i < 4; i++) special[`${c}${i}`] = get(`${c}_stage${i}`);
+    for (const c of ['carrots', 'potatoes', 'beetroots']) { for (let i = 0; i < 4; i++) special[`${c}${i}`] = get(`${c}_stage${i}`); yield; }
     for (let i = 0; i < 10; i++) special[`destroy${i}`] = get(`destroy_stage_${i}`);
-    for (const k of ['observer_side', 'observer_top', 'observer_front', 'observer_back', 'observer_back_on', 'piston_top', 'piston_top_sticky', 'piston_side', 'piston_bottom', 'piston_inner', 'hopper_outside', 'hopper_top', 'hopper_inside', 'dropper_front', 'dropper_front_vertical', 'dispenser_front', 'dispenser_front_vertical', 'furnace_side', 'furnace_top', 'cauldron_inner', 'chorus_flower_dead', 'end_portal_frame_eye', 'end_portal', 'campfire_log_lit', 'campfire_fire', 'soul_campfire_log_lit', 'soul_campfire_fire', 'respawn_anchor_side1', 'respawn_anchor_side2', 'respawn_anchor_side3', 'respawn_anchor_side4', 'respawn_anchor_top', 'item_frame', 'glow_item_frame', 'glass_pane_top', ...COLORS.map((c) => `${c}_stained_glass_pane_top`), ...HEAD_TILE_KEYS]) special[k] = get(k);
-    for (const k of CAVE_TEX) special[k] = get(k);
+    yield;
+    for (const k of ['observer_side', 'observer_top', 'observer_front', 'observer_back', 'observer_back_on', 'piston_top', 'piston_top_sticky', 'piston_side', 'piston_bottom', 'piston_inner', 'hopper_outside', 'hopper_top', 'hopper_inside', 'dropper_front', 'dropper_front_vertical', 'dispenser_front', 'dispenser_front_vertical', 'furnace_side', 'furnace_top', 'cauldron_inner', 'chorus_flower_dead', 'end_portal_frame_eye', 'end_portal', 'campfire_log_lit', 'campfire_fire', 'soul_campfire_log_lit', 'soul_campfire_fire', 'respawn_anchor_side1', 'respawn_anchor_side2', 'respawn_anchor_side3', 'respawn_anchor_side4', 'respawn_anchor_top', 'item_frame', 'glow_item_frame', 'glass_pane_top', ...COLORS.map((c) => `${c}_stained_glass_pane_top`), ...HEAD_TILE_KEYS]) { special[k] = get(k); yield; }
+    for (const k of CAVE_TEX) { special[k] = get(k); yield; }
     special.doorTop = get('oak_door_top');
     special.doorBottom = get('oak_door_bottom');
     special.water = get('water_still');
@@ -176,8 +202,9 @@ export class TextureAtlas {
     special.waterFlow = get('water_flow');
     special.lavaFlow = get('lava_flow');
     special.waterSide = special.water;
-    if (pack) for (const [k, v] of pack.special) if (k.startsWith('ptc_')) this.particleTiles[k.slice(4)] = v.split('|').map((p) => get(p));
+    if (pack) for (const [k, v] of pack.special) if (k.startsWith('ptc_')) { this.particleTiles[k.slice(4)] = v.split('|').map((p) => get(p)); yield; }
     for (const k of DEFAULT_PARTICLES) if (!this.particleTiles[k]?.length) this.particleTiles[k] = defaultParticleSprites(k).map((c, i) => { sources.set(`strata_ptc_${k}_${i}`, { canvas: c, fromPack: false }); return get(`strata_ptc_${k}_${i}`); });
+    yield;
 
     if (pack) {
       const grassTop = this.tileCanvases[blockTiles[B.GRASS * FACE_SLOTS + 2]];
@@ -200,6 +227,7 @@ export class TextureAtlas {
         fringeOf.set(t, q);
       }
       for (let k = 0; k < 4; k++) special[`lf${b.id}_${k}`] = q[k];
+      yield;
     }
 
     let tileSize = 16;
@@ -219,8 +247,9 @@ export class TextureAtlas {
       const fw = c.width;
       const tx = (i % ATLAS_COLS) * tileSize, ty = Math.floor(i / ATLAS_COLS) * tileSize;
       g.drawImage(c, 0, 0, fw, fw, tx, ty, tileSize, tileSize);
-      this.tileGray.set(i, grayscaleLike(c));
+      if ((i & 127) === 127) yield;
     }
+    yield;
     for (const [k, idx] of this.tileIndex) {
       const src = sources.get(k);
       if (!src) continue;
@@ -235,22 +264,30 @@ export class TextureAtlas {
         fg.imageSmoothingEnabled = false;
         fg.drawImage(c, 0, f * c.width, c.width, c.width, 0, 0, tileSize, tileSize);
         fcs.push(fc);
+        if ((f & 7) === 7) yield;
       }
       const order = src.anim.frames?.length ? src.anim.frames.filter((x) => x < frames) : fcs.map((_, i) => i);
       const levels = mipLevels(tileSize);
-      const mipFrames = fcs.map((fc) => buildMips(fc.getContext('2d')!.getImageData(0, 0, tileSize, tileSize), tileSize, levels).slice(1).map(toCanvasData));
+      const mipFrames: HTMLCanvasElement[][] = new Array(fcs.length);
+      mipFrames[0] = frameMips(fcs[0], tileSize, levels);
       const scratch = new THREE.CanvasTexture(fcs[0]);
       scratch.magFilter = scratch.minFilter = THREE.NearestFilter;
       scratch.generateMipmaps = false;
       scratch.flipY = false;
       const scratchMips = mipFrames[0].map((c) => { const t = new THREE.CanvasTexture(c); t.magFilter = t.minFilter = THREE.NearestFilter; t.generateMipmaps = false; t.flipY = false; return t; });
       this.anims.push({ tile: idx, frames: fcs, order, frametime: Math.max(1, src.anim.frametime), current: -1, scratch, mipFrames, scratchMips });
+      yield;
     }
+    yield;
     this.texture = new THREE.CanvasTexture(this.canvas);
     this.texture.magFilter = THREE.NearestFilter;
     const levels = mipLevels(tileSize);
-    const mips = buildMips(g.getImageData(0, 0, this.canvas.width, this.canvas.height), tileSize, levels);
-    this.texture.mipmaps = [this.canvas, ...mips.slice(1).map(toCanvasData)];
+    const whole = g.getImageData(0, 0, this.canvas.width, this.canvas.height);
+    yield;
+    const mips = yield* mipSteps(whole, tileSize, levels);
+    const smaller: HTMLCanvasElement[] = [];
+    for (const m of mips.slice(1)) { smaller.push(toCanvasData(m)); yield; }
+    this.texture.mipmaps = [this.canvas, ...smaller];
     this.texture.minFilter = THREE.NearestMipmapLinearFilter;
     this.texture.generateMipmaps = false;
     this.texture.flipY = false;
@@ -258,17 +295,23 @@ export class TextureAtlas {
 
     this.data = { tileSize, cols: ATLAS_COLS, rows: Math.max(1, rows), blockTiles, tintTable, special, biomeColors: this.biomeColors() };
 
+    yield;
     this.iconCanvas = document.createElement('canvas');
     this.iconTexture = new THREE.CanvasTexture(this.iconCanvas);
-    this.buildIcons();
+    yield* this.iconSteps();
+    yield;
     this.buildHud();
+    yield;
     this.buildSky();
-    this.buildEntities();
+    yield;
+    yield* this.entitySteps();
   }
 
-  private buildEntities(): void {
+  private *entitySteps(): Generator<void, void, void> {
     if (!this.pack) { this.shulkerFallback(); return; }
+    let seen = 0;
     for (const [k, path] of this.pack.special) {
+      if ((++seen & 3) === 0) yield;
       if (!k.startsWith('ent_') || k.startsWith('ent_vprof_') || k.startsWith('ent_vtype_') || k.startsWith('ent_zvprof_') || k.startsWith('ent_zvtype_') || k === 'ent_villager_type') continue;
       const src = this.pack.files.get(path);
       if (!src) continue;
@@ -283,6 +326,7 @@ export class TextureAtlas {
       this.entityTextures.set(k.slice(4), t);
       this.entityCanvases.set(k.slice(4), c);
     }
+    yield;
     this.shulkerFallback();
     const sad = this.entityCanvases.get('strider_saddle');
     if (sad) for (const k of ['strider', 'strider_cold']) {
@@ -313,9 +357,11 @@ export class TextureAtlas {
     if (zbase && zbase.width === 64 && zbase.height === 64) {
       const layer = (key: string) => { const pth = this.pack!.special.get(key); const src = pth ? this.pack!.files.get(pth) : undefined; if (!src) return null; const c = toCanvas(src); return c.width === 64 && c.height === 64 ? c : null; };
       for (const vt of ['plains', 'desert', 'jungle', 'savanna', 'snow', 'swamp', 'taiga']) {
+        yield;
         const typeC = layer(`ent_zvtype_${vt}`);
         if (vt !== 'plains' && !typeC) continue;
         for (const pr of ['none', 'farmer', 'librarian', 'toolsmith', 'armorer', 'butcher', 'fletcher', 'cleric', 'mason', 'fisherman', 'cartographer', 'leatherworker', 'shepherd', 'weaponsmith']) {
+          yield;
           const pc = pr === 'none' ? null : layer(`ent_zvprof_${pr}`);
           if (!typeC && !pc) continue;
           const c = document.createElement('canvas');
@@ -334,9 +380,11 @@ export class TextureAtlas {
     if (base) {
       const layer = (key: string) => { const pth = this.pack!.special.get(key); const src = pth ? this.pack!.files.get(pth) : undefined; if (!src) return null; const c = toCanvas(src); return c.width === 64 && c.height === 64 ? c : null; };
       for (const vt of ['plains', 'desert', 'jungle', 'savanna', 'snow', 'swamp', 'taiga']) {
+        yield;
       const typeC = layer(vt === 'plains' ? 'ent_villager_type' : `ent_vtype_${vt}`);
       if (vt !== 'plains' && !typeC) continue;
       for (const pr of ['none', 'farmer', 'librarian', 'toolsmith', 'armorer', 'butcher', 'fletcher', 'cleric', 'mason', 'fisherman', 'cartographer', 'leatherworker', 'shepherd', 'weaponsmith']) {
+        yield;
         const c = document.createElement('canvas');
         c.width = 64; c.height = 64;
         const g = c.getContext('2d')!;
@@ -678,14 +726,71 @@ export class TextureAtlas {
 
   tileCanvas(tile: number): HTMLCanvasElement | undefined { return this.tileCanvases[tile]; }
 
-  private itemSource(it: ItemDef): HTMLCanvasElement | null {
+  private itemPixels(it: ItemDef): ImageSource | Px | null {
     const p = this.pack?.itemTextures.get(it.key);
-    if (p && this.pack!.files.has(p)) return toCanvas(this.pack!.files.get(p)!);
+    if (p && this.pack!.files.has(p)) return this.pack!.files.get(p)!;
     const d = defaultItemTexture(it.key);
-    if (d) return toCanvas(d);
+    if (d) return d;
     const base = it.texture !== it.key ? ITEM_BY_KEY.get(it.texture) : undefined;
-    const src = base ? this.itemSource(base) : null;
-    return src;
+    return base ? this.itemPixels(base) : null;
+  }
+
+  private itemSource(it: ItemDef): HTMLCanvasElement | null {
+    const src = this.itemPixels(it);
+    return src ? toCanvas(src) : null;
+  }
+
+  private iconItem(it: ItemDef): HTMLCanvasElement | null {
+    const src = this.itemPixels(it);
+    if (!src) return null;
+    const px = src instanceof Px;
+    const w = px ? src.w : (src as ImageBitmap).width, h = px ? src.h : (src as ImageBitmap).height;
+    let s = this.itemScratch[px ? 0 : 1];
+    if (!s) {
+      const c = document.createElement('canvas');
+      c.width = w; c.height = h;
+      s = this.itemScratch[px ? 0 : 1] = { c, g: px ? c.getContext('2d')! : c.getContext('2d', { willReadFrequently: true })! };
+    } else if (s.c.width !== w || s.c.height !== h) { s.c.width = w; s.c.height = h; }
+    else s.g.clearRect(0, 0, w, h);
+    if (px) s.g.putImageData(src.toImageData(), 0, 0);
+    else if (src instanceof ImageData) s.g.putImageData(src, 0, 0);
+    else s.g.drawImage(src as CanvasImageSource, 0, 0);
+    return s.c;
+  }
+
+  get iconURL(): string {
+    return this.iconURLCache ?? (this.iconURLCache = this.iconCanvas.toDataURL('image/png'));
+  }
+
+  private shadedFace(tile: number, shade: number): HTMLCanvasElement | null {
+    const c = this.tileCanvases[tile];
+    if (!c) return null;
+    const fw = this.data.tileSize;
+    let s = this.faceScratch;
+    if (!s || s.c.width !== fw) {
+      const sc = document.createElement('canvas');
+      sc.width = sc.height = fw;
+      const sg = sc.getContext('2d')!;
+      sg.imageSmoothingEnabled = false;
+      s = this.faceScratch = { c: sc, g: sg, d: new ImageData(fw, fw) };
+      this.faceBase.clear();
+    }
+    let base = this.faceBase.get(tile);
+    if (!base) {
+      s.g.clearRect(0, 0, fw, fw);
+      s.g.drawImage(c, 0, 0, c.width, c.width, 0, 0, fw, fw);
+      base = s.g.getImageData(0, 0, fw, fw).data;
+      this.faceBase.set(tile, base);
+    }
+    const d = s.d.data;
+    if (shade === 1) d.set(base);
+    else {
+      let lut = this.shadeLuts.get(shade);
+      if (!lut) { lut = new Uint8ClampedArray(256); for (let v = 0; v < 256; v++) lut[v] = v * shade; this.shadeLuts.set(shade, lut); }
+      for (let i = 0; i < base.length; i += 4) { d[i] = lut[base[i]]; d[i + 1] = lut[base[i + 1]]; d[i + 2] = lut[base[i + 2]]; d[i + 3] = base[i + 3]; }
+    }
+    s.g.putImageData(s.d, 0, 0);
+    return s.c;
   }
 
   private drawIsoBlock(g: CanvasRenderingContext2D, b: BlockDef, x0: number, y0: number, size: number): void {
@@ -696,11 +801,19 @@ export class TextureAtlas {
     const tint = this.data.tintTable[b.id * 2];
     const tintTop = this.data.tintTable[b.id * 2 + 1] === 1;
     const tintColor = tint === 0 ? null : tint === 1 ? [145, 189, 89] : tint === 3 ? [128, 167, 85] : tint === 4 ? [97, 153, 97] : [119, 171, 47];
+    const was = g.getTransform();
     const draw = (tile: number, shadeF: number, tinted: boolean, m: [number, number, number, number, number, number], overlay = -1) => {
       const c = this.tileCanvases[tile];
       if (!c) return;
-      const fc = document.createElement('canvas');
       const fw = this.data.tileSize;
+      if (!(tinted && tintColor) && !(overlay >= 0 && tintColor)) {
+        const plain = this.shadedFace(tile, shadeF)!;
+        g.setTransform(m[0], m[1], m[2], m[3], m[4], m[5]);
+        g.drawImage(plain, 0, 0, fw, fw, 0, 0, 1, 1);
+        g.setTransform(was);
+        return;
+      }
+      const fc = document.createElement('canvas');
       fc.width = fc.height = fw;
       const fg = fc.getContext('2d')!;
       fg.imageSmoothingEnabled = false;
@@ -807,23 +920,14 @@ export class TextureAtlas {
   private drawIsoBoxes(g: CanvasRenderingContext2D, boxes: IsoBox[], x0: number, y0: number, size: number): void {
     const s = size * 0.5, h = s * 0.5, cx = x0 + size / 2, cy = y0 + size * 0.5;
     const P = (X: number, Y: number, Z: number): [number, number] => [cx + s * (X - Z), cy - s + h * (X + Z) + 0.98 * s * (1 - Y)];
-    const fw = this.data.tileSize;
+    const fw = this.data.tileSize, was = g.getTransform();
     const face = (tile: number, shade: number, o: [number, number], u: [number, number], v: [number, number], crop: number[]) => {
-      const c = this.tileCanvases[tile];
-      if (!c) return;
-      const fc = document.createElement('canvas');
-      fc.width = fc.height = fw;
-      const fg = fc.getContext('2d')!;
-      fg.imageSmoothingEnabled = false;
-      fg.drawImage(c, 0, 0, c.width, c.width, 0, 0, fw, fw);
-      const d = fg.getImageData(0, 0, fw, fw);
-      for (let i = 0; i < d.data.length; i += 4) { d.data[i] *= shade; d.data[i + 1] *= shade; d.data[i + 2] *= shade; }
-      fg.putImageData(d, 0, 0);
+      const fc = this.shadedFace(tile, shade);
+      if (!fc) return;
       const sx = crop[0] * fw, sy = crop[1] * fw, sw = Math.max(1, (crop[2] - crop[0]) * fw), sh = Math.max(1, (crop[3] - crop[1]) * fw);
-      g.save();
       g.setTransform(u[0] - o[0], u[1] - o[1], v[0] - o[0], v[1] - o[1], o[0], o[1]);
       g.drawImage(fc, sx, sy, sw, sh, 0, 0, 1, 1);
-      g.restore();
+      g.setTransform(was);
     };
     g.imageSmoothingEnabled = false;
     const order = [...boxes].sort((a, b) => a.b[1] - b.b[1] || (a.b[0] + a.b[2]) - (b.b[0] + b.b[2]));
@@ -854,7 +958,7 @@ export class TextureAtlas {
     return c;
   }
 
-  private buildIcons(): void {
+  private *iconSteps(): Generator<void, void, void> {
     const list = ITEMS.filter(Boolean);
     const rows = Math.ceil(list.length / ICON_COLS) + 1;
     this.iconCanvas.width = ICON_COLS * ICON_SIZE;
@@ -863,12 +967,13 @@ export class TextureAtlas {
     g.imageSmoothingEnabled = false;
     let i = 0;
     for (const it of list) {
+      if (i) yield;
       const x = (i % ICON_COLS) * ICON_SIZE, y = Math.floor(i / ICON_COLS) * ICON_SIZE;
       const b = it.kind === 'block' && it.blockIcon ? BLOCKS[it.id] : null;
       if (isStatue(it.id)) { const sc = this.statueIcon(statueStage(it.id)); g.drawImage(sc, 0, 0, sc.width, sc.height, x, y, ICON_SIZE, ICON_SIZE); this.iconIndex.set(it.id, i); i++; continue; }
       if (it.id === STRAW_BED) { const sb = this.strawBedIcon(); if (sb) { g.drawImage(sb, 0, 0, sb.width, sb.height, x, y, ICON_SIZE, ICON_SIZE); this.iconIndex.set(it.id, i); i++; continue; } }
       const boxes = it.kind === 'block' ? this.iconBoxes(it.id) : null;
-      const sprite = it.kind === 'block' && !boxes && SPRITE_BLOCKS.includes(it.key) && (this.pack?.itemTextures.has(it.key) || defaultItemTexture(it.key)) ? this.itemSource(it) : it.id === B.HOPPER && !boxes ? this.itemSource(it) : null;
+      const sprite = it.kind === 'block' && !boxes && SPRITE_BLOCKS.includes(it.key) && (this.pack?.itemTextures.has(it.key) || defaultItemTexture(it.key)) ? this.iconItem(it) : it.id === B.HOPPER && !boxes ? this.iconItem(it) : null;
       if (boxes) this.drawIsoBoxes(g, boxes, x + 1, y + 1, ICON_SIZE - 2);
       else if (sprite) g.drawImage(sprite, 0, 0, sprite.width, sprite.width, x, y, ICON_SIZE, ICON_SIZE);
       else if (b) this.drawIsoBlock(g, b, x + 1, y + 1, ICON_SIZE - 2);
@@ -878,7 +983,7 @@ export class TextureAtlas {
           const bd = BLOCKS[it.id];
           const packItem = !!this.pack?.itemTextures.has(it.key) && this.pack.files.has(this.pack.itemTextures.get(it.key)!);
           const asItem = bd?.render === 'door' || ((bd?.render === 'redstone' || bd?.render === 'cave') && packItem) || (bd?.render === 'cave' && !packItem && !!defaultItemTexture(it.key));
-          if (asItem) src = this.itemSource(it);
+          if (asItem) src = this.iconItem(it);
           else {
             const tile = it.id === B.WHEAT ? this.data.special.wheat7 : this.data.blockTiles[it.id * FACE_SLOTS + (bd?.render === 'redstone' || bd?.render === 'rail' ? 2 : 4)];
             src = this.tileCanvases[tile] ?? null;
@@ -895,7 +1000,7 @@ export class TextureAtlas {
             cg.putImageData(d, 0, 0);
             src = c;
           }
-        } else src = this.itemSource(it);
+        } else src = this.iconItem(it);
         if (src) {
           if (it.tint && this.pack?.itemTextures.has(it.key)) {
             const c = document.createElement('canvas');
@@ -920,7 +1025,10 @@ export class TextureAtlas {
     this.iconTexture.flipY = false;
     this.iconTexture.colorSpace = THREE.NoColorSpace;
     this.iconTexture.needsUpdate = true;
-    this.iconURL = this.iconCanvas.toDataURL('image/png');
+    this.iconURLCache = null;
+    this.faceScratch = null;
+    this.faceBase.clear();
+    this.itemScratch = [null, null];
   }
 
   private guiCache = new Map<string, HTMLCanvasElement | null>();
@@ -1066,6 +1174,19 @@ export class TextureAtlas {
     this.endSkyTexture = mk('end_sky', () => defaultBlockTexture('end_sky'), true);
   }
 
+  get tileGray(): Map<number, boolean> {
+    if (!this.grayCache) {
+      const m = new Map<number, boolean>();
+      this.tileCanvases.forEach((c, i) => m.set(i, grayscaleLike(c)));
+      this.grayCache = m;
+    }
+    return this.grayCache;
+  }
+
+  animMips(a: AnimatedTile, f: number): HTMLCanvasElement[] {
+    return a.mipFrames[f] ?? (a.mipFrames[f] = frameMips(a.frames[f], this.data.tileSize, mipLevels(this.data.tileSize)));
+  }
+
   updateAnimations(renderer: THREE.WebGLRenderer, ticks: number): void {
     for (const a of this.anims) {
       const step = Math.floor(ticks / a.frametime) % a.order.length;
@@ -1080,7 +1201,7 @@ export class TextureAtlas {
         renderer.copyTextureToTexture(a.scratch, this.texture, null, pos);
         for (let l = 0; l < a.scratchMips.length; l++) {
           const t = a.scratchMips[l];
-          t.image = a.mipFrames[f][l];
+          t.image = this.animMips(a, f)[l];
           t.needsUpdate = true;
           renderer.copyTextureToTexture(t, this.texture, null, new THREE.Vector2(pos.x >> (l + 1), pos.y >> (l + 1)), 0, l + 1);
         }
@@ -1105,48 +1226,15 @@ function mipLevels(tileSize: number): number {
   return Math.max(1, Math.round(Math.log2(tileSize)) + 1);
 }
 
+function frameMips(fc: HTMLCanvasElement, tileSize: number, levels: number): HTMLCanvasElement[] {
+  return buildMips(fc.getContext('2d')!.getImageData(0, 0, tileSize, tileSize), tileSize, levels).slice(1).map(toCanvasData);
+}
+
 function toCanvasData(d: ImageData): HTMLCanvasElement {
   const c = document.createElement('canvas');
   c.width = d.width; c.height = d.height;
   c.getContext('2d')!.putImageData(d, 0, 0);
   return c;
-}
-
-export function buildMips(base: ImageData, tileSize: number, levels: number): ImageData[] {
-  const out = [base];
-  const tilesX = base.width / tileSize, tilesY = base.height / tileSize;
-  const binary = new Uint8Array(tilesX * tilesY);
-  for (let ty = 0; ty < tilesY; ty++) for (let tx = 0; tx < tilesX; tx++) {
-    let holes = false, partial = false;
-    for (let y = 0; y < tileSize && !partial; y++) for (let x = 0; x < tileSize; x++) {
-      const a = base.data[((ty * tileSize + y) * base.width + tx * tileSize + x) * 4 + 3];
-      if (a === 0) holes = true; else if (a < 250) { partial = true; break; }
-    }
-    binary[ty * tilesX + tx] = holes && !partial ? 1 : 0;
-  }
-  let prev = base, ts = tileSize;
-  for (let l = 1; l < levels; l++) {
-    const w = Math.max(1, prev.width >> 1), h = Math.max(1, prev.height >> 1);
-    const next = new ImageData(w, h);
-    const s = prev.data, d = next.data, pw = prev.width;
-    ts >>= 1;
-    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
-      let r = 0, g = 0, b = 0, a = 0, n = 0;
-      for (let k = 0; k < 4; k++) {
-        const i = (((y * 2 + (k >> 1)) * pw) + x * 2 + (k & 1)) * 4;
-        const al = s[i + 3];
-        if (al) { r += s[i] * al; g += s[i + 1] * al; b += s[i + 2] * al; n += al; }
-        a += al;
-      }
-      const o = (y * w + x) * 4;
-      if (n) { d[o] = r / n; d[o + 1] = g / n; d[o + 2] = b / n; }
-      const cut = binary[Math.floor(y / Math.max(1, ts)) * tilesX + Math.floor(x / Math.max(1, ts))];
-      d[o + 3] = cut ? (a / 4 >= 96 ? 255 : 0) : a / 4;
-    }
-    out.push(next);
-    prev = next;
-  }
-  return out;
 }
 
 function proceduralFire(): HTMLCanvasElement {

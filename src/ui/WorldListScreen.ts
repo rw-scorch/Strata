@@ -16,6 +16,7 @@ export interface WorldListHost {
   edit(w: WorldMeta): void;
   remove(w: WorldMeta): Promise<boolean>;
   importWorld(): void;
+  prewarm?(w: WorldMeta | null): void;
 }
 
 export function worldListScreen(host: WorldListHost): void {
@@ -43,7 +44,7 @@ export function worldListScreen(host: WorldListHost): void {
         const now = performance.now(), again = selected === w.id && now - lastTap < 450;
         lastTap = now;
         if (again) { host.play(w); return; }
-        selected = w.id; draw();
+        selected = w.id; host.prewarm?.(w); draw();
       });
       rows.appendChild(el);
     }

@@ -44,9 +44,31 @@ export function instrumentFor(below: number, nameOf: (id: number) => string): In
 
 export function notePitch(n: number): number { return Math.pow(2, (n - 12) / 12); }
 
-export function daylightPower(day: number, skyLight: number, inverted: boolean): number {
-  const lit = Math.round(Math.max(0, Math.min(15, skyLight)) * Math.max(0, Math.min(1, (day - 0.15) / 0.7)));
-  return inverted ? 15 - lit : lit;
+const f32 = Math.fround;
+const TAU32 = f32(Math.PI * 2);
+function cosTable(a: number): number {
+  const i = Math.trunc(f32(f32(f32(a) * f32(10430.378)) + 16384)) & 65535;
+  return f32(Math.sin((i * Math.PI * 2) / 65536));
+}
+
+function timeOfDay(time: number): number {
+  const t = time / 24000 - 0.25, d = t - Math.floor(t);
+  const e = 0.5 - Math.cos(d * Math.PI) / 2;
+  return f32(f32(d * 2 + e) / 3);
+}
+
+export function daylightSignal(time: number, skyLight: number, inverted: boolean, weather: 'clear' | 'rain' | 'thunder' = 'clear'): number {
+  const angle = f32(timeOfDay(time) * TAU32);
+  const rain = weather === 'clear' ? 1 : 1 - 5 / 16, thunder = weather === 'thunder' ? 1 - 5 / 16 : 1;
+  const sun = 0.5 + 2 * Math.max(-0.25, Math.min(0.25, cosTable(angle)));
+  const darken = Math.trunc((1 - sun * rain * thunder) * 11);
+  let i = Math.max(0, Math.min(15, Math.floor(skyLight))) - darken;
+  if (inverted) i = 15 - i;
+  else if (i > 0) {
+    const turn = angle < f32(Math.PI) ? 0 : TAU32;
+    i = Math.round(f32(i * cosTable(f32(angle + f32(f32(turn - angle) * f32(0.2))))));
+  }
+  return Math.max(0, Math.min(15, i));
 }
 
 export function nightVariant(type: MobType, biome: string, r: number, underground: 'none' | 'ice' | 'other' = 'none'): MobType {

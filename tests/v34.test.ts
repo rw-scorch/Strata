@@ -92,9 +92,11 @@ describe('v34 sculk', () => {
     w.sim.setBlock(5, 10, 4, B.REDSTONE_LAMP);
     w.sim.setBlock(4, 10, 8, makeBlock(CB.SCULK_SHRIEKER, SHRIEK_SUMMON));
     w.sim.vibrate(0, 10, 4, w.p.id);
+    expect(blockMeta(w.at(4, 10, 8)) & SHRIEK_ON).toBeTruthy();
+    expect(blockMeta(w.at(4, 10, 4)) & SENSOR_ACTIVE).toBeFalsy();
+    for (let i = 0; i < 4; i++) w.sim.tick();
     expect(blockMeta(w.at(4, 10, 4)) & SENSOR_ACTIVE).toBeTruthy();
     expect(blockId(w.at(5, 10, 4))).toBe(B.REDSTONE_LAMP_LIT);
-    expect(blockMeta(w.at(4, 10, 8)) & SHRIEK_ON).toBeTruthy();
     for (let i = 0; i < 100; i++) w.sim.tick();
     expect(blockMeta(w.at(4, 10, 4)) & SENSOR_ACTIVE).toBeFalsy();
     expect(blockMeta(w.at(4, 10, 8)) & SHRIEK_ON).toBeFalsy();

@@ -1,5 +1,9 @@
-import { dbAll, dbDelete, dbGet, dbPut, dbPutMany, dbKeys, prefixRange } from '../storage/db';
+import { dbAll, dbDelete, dbGet, dbGetMany, dbPut, dbPutMany, dbKeys, prefixRange } from '../storage/db';
+import { loadPackImages } from './packLoad';
 import { importPack, ImportedPack, PackManifest, FaceOverride, AnimInfo, packStale, upgradeMode } from './ResourcePackImporter';
+import { offThread } from './importOffThread';
+
+export const importOff = offThread(() => new Worker(new URL('../workers/PackWorker.ts', import.meta.url), { type: 'module' }), importPack);
 import { isRawImage, rawToImageData } from './tga';
 import { getSettings, updateSettings } from '../storage/Settings';
 
@@ -61,7 +65,7 @@ class Manager {
   async importFile(file: File): Promise<PackManifest> {
     if (file.size > MAX_PACK_BYTES) throw new Error(`That file is ${(file.size / 1048576).toFixed(0)} MB. The limit is 80 MB.`);
     const data = new Uint8Array(await file.arrayBuffer());
-    const res: ImportedPack = await importPack(file.name, data);
+    const res: ImportedPack = await importOff(file.name, data);
     void navigator.storage?.persist?.().catch(() => false);
     await this.store(res, data, file.name);
     return res.manifest;
@@ -97,7 +101,7 @@ class Manager {
       if (!zip) { missing.push(m.name); continue; }
       onStart?.(m.name);
       try {
-        const res = await importPack(fname, zip);
+        const res = await importOff(fname, zip);
         res.manifest.importedAt = m.importedAt;
         await this.store(res, zip, fname);
         upgraded.push(m.name);
@@ -154,14 +158,7 @@ class Manager {
       out.names.unshift(m.name);
       hashes.unshift(m.hash);
       const keys = (await dbKeys('packfiles', prefixRange(`${id}|`))) as string[];
-      for (const k of keys) {
-        const path = k.slice(id.length + 1);
-        if (path === '__icon' || path === '__zip' || path === '__name') continue;
-        const bytes = await dbGet<Uint8Array>('packfiles', k);
-        if (!bytes) continue;
-        if (path.startsWith('sounds/')) continue;
-        try { out.files.set(path, await decodeImage(bytes)); } catch { /* skip undecodable */ }
-      }
+      for (const [path, img] of await loadPackImages(id, keys, (ks) => dbGetMany<Uint8Array>('packfiles', ks), decodeImage)) out.files.set(path, img);
       for (const [k, v] of Object.entries(m.blockFaces)) out.blockFaces.set(k, { ...(out.blockFaces.get(k) ?? {}), ...v });
       for (const [k, v] of Object.entries(m.itemTextures)) out.itemTextures.set(k, v);
       for (const [k, v] of Object.entries(m.animations)) out.animations.set(k, v);

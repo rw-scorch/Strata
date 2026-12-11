@@ -30,7 +30,29 @@ This is the plan for adding Java Edition style redstone to Strata, so players ca
    - Thunder Keg (TNT): 4-second fuse, Java's explosion rays and blast resistance, chain reactions, no block damage in water, and dispensers can place lit kegs.
 5) **v33:** wooden and iron trapdoors open on a rising edge and close on a falling edge, and iron trapdoors only respond to redstone. A trapdoor tapped open by hand stays open until its power changes. Whether a trapdoor was last powered is kept in memory only, so after a restart the first update with power present opens it.
 6) **v34:** sculk sensors. A sensor hears footsteps (not sneaking), mining and block placing within 8 blocks. It then gives power 15 on every side for 30 ticks, strongly powers the block it sits on, and rests for a 10-tick cooldown. A sensor set off by a player also wakes sculk shriekers within 8 blocks. Big dripleaf stays level while powered.
-7) **Not yet:** daylight detector, target block, items carried by water at Java speeds, shape (PP) updates as a separate pass, and phases 3 and 4.
+7) **v75 and later:** daylight detector, target block, trapped chest, note block, jukebox reading, lightning rod, copper bulb, crafter and shelves.
+8) **v109 (a pass over the Java rules, component by component).** Each rule below was read from the Minecraft Wiki, tried in Strata, and fixed where Strata differed.
+   - **Height.** Redstone now works up to the top of the world (y 527). It used to stop at y 256, and pistons at y 255. A piston never pushes a block or its own head out of the top.
+   - **What a piston can move.** Decided per block from one table, by Java's rule: a few named blocks and everything with saved contents cannot be moved; soft blocks break; glazed terracotta can be pushed but never pulled and does not stick to slime or honey; everything else moves.
+     - Cannot be moved: barrel, smoker, blast furnace, signs, hanging signs, banners, campfires, beacon, lectern, bee nest and beehive, anvil, enchanting table, grindstone, lodestone, crying obsidian, respawn anchor, ender chest, conduit, sculk sensor, shrieker and catalyst, daylight detectors, creaking heart, as well as the chests, furnaces, hoppers, droppers, dispensers, crafters, jukeboxes, brewing stands, shelves, spawners and vaults that were already fixed.
+     - Break and drop: melons, pumpkins, carved pumpkins, jack o'lanterns, leaves, beds, cake, candles, lanterns, bell, dragon egg, scaffolding, moss blocks and moss carpet, budding amethyst and amethyst buds, sea pickles, turtle eggs, pointed dripstone, heads, copper golem statues, decorated pots (the pot, its sherds and its contents drop), shulker boxes (one box item that keeps its contents), suspicious sand and gravel (nothing drops), coral fans, vines and other plants, and fire.
+     - Trapdoors of every kind move. The older ones used to break.
+   - **Waiting after pulling back.** A piston that pulls back is busy for 2 ticks, like Java's moving piston base. It ignores power changes for that time, cannot be pushed by another piston, checks its power once at the end, and so extends again 3 ticks after it started back at the earliest.
+   - **Observers.** An observer that is on when a piston moves it arrives switched off and gives no new pulse. It used to stay on for ever.
+   - **Quasi-connectivity** applies to pistons, droppers and dispensers only. Crafters no longer have it.
+   - **Which blocks carry power.** Target blocks carry power (and are still a power source), and so do mangrove roots. TNT, farmland and sea lanterns do not.
+   - **Comparators** also read: barrel, shulker box, blast furnace, smoker and decorated pot (by how full); cake (2 per slice left, 14 for a candle cake); composter (its level, 8 when ready); crafter (slots that are filled or switched off, 0 to 9); end portal frame (15 with an eye); respawn anchor (0, 3, 7, 11, 15); bee nest and beehive (honey level 0 to 5); and a sculk sensor that is on (1 for a step, 12 for a broken block, 13 for a placed block).
+   - **Sculk sensors.** Strength is `max(1, 15 - floor(15 / 8 x distance))` with the distance in a straight line. The vibration takes one tick per block to arrive. A sensor with a vibration on its way hears nothing else, and of two vibrations in the same tick the nearer one wins.
+   - **Daylight detectors** follow Java's curve exactly, checked against the wiki's table at both ends of all 31 time bands: 15 from 4295 to 7705, falling to 0 from 13670 to 22330. Inverted detectors read 0 by day and 11 at clear midnight. Rain and thunder lower the reading.
+   - **Hoppers.** Smokers and blast furnaces follow the furnace slot rules (top to the ingredient slot, sides to fuel only, bottom takes only finished items). A hopper or dropper pointing down into a composter feeds it, and a hopper underneath takes the bone meal when it is ready.
+9) **Known differences left alone:**
+   - A chest under a solid block still opens and still reads normally. In Java it cannot open and reads 0.
+   - A composter goes from level 7 straight to ready. Java waits 20 ticks.
+   - A jukebox does not give power while it plays.
+   - When a piston that is not sticky pulls back early, the blocks it pushed arrive at once instead of finishing their 2 ticks.
+   - Wool does not block vibrations, and only steps, breaking and placing make them.
+   - Not in the game yet: tripwire and tripwire hooks, weighted pressure plates, buttons and plates of other woods and stone types, the calibrated sculk sensor, and books on lecterns.
+10) **Not yet:** items carried by water at Java speeds, shape (PP) updates as a separate pass, and phases 3 and 4.
 
 ## Goals
 
@@ -197,3 +219,4 @@ Java players use three kinds of wireless:
 6) Minecraft Wiki mirror (wiki.ronlab.site, November 2025): Redstone torch, Redstone circuits, Quasi-connectivity, Redstone Experiments, Redstone components, Piston, Dispenser, Tutorial:Crop farming, Lava, Water
 7) Alternate Current (SpaceWalkerRS), an efficient non-locational dust algorithm: https://modrinth.com/mod/alternate-current
 8) r/redstone discussion of Java item-order wireless redstone
+9) Minecraft Wiki mirror (wiki.ronlab.site, November 2025), read for v109: Piston, Redstone Comparator, Observer, Redstone Repeater, Quasi-connectivity, Crafter, Sculk Sensor, Hopper, Dispenser, Redstone Torch, Pressure Plate, Target, Daylight Detector, Jukebox, Composter, Sea Lantern, and the conductivity lists

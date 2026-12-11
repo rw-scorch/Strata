@@ -43,7 +43,7 @@ function adsTxt(): Plugin {
 export default defineConfig({
   plugins: [adsTxt(), serviceWorker()],
   worker: { format: 'es' },
-  build: { target: 'es2022', sourcemap: false, chunkSizeWarningLimit: 1200, assetsInlineLimit: 0 },
+  build: { target: 'es2022', sourcemap: false, chunkSizeWarningLimit: 1200, assetsInlineLimit: 0, rollupOptions: { output: { manualChunks: (id: string) => (id.includes('node_modules/three') ? 'three' : undefined) } } },
   server: {
     host: true,
     proxy: {
