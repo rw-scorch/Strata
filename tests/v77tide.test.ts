@@ -514,7 +514,7 @@ const fnv = (a: ArrayLike<number>, h: number) => {
 
 describe('v77 version', () => {
   it('bumps the game, protocol and generation level for the sea', () => {
-    expect(GAME_VERSION >= '0.77.0').toBe(true);
+    expect(GAME_VERSION.localeCompare('0.77.0', undefined, { numeric: true }) >= 0).toBe(true);
     expect(PROTOCOL_VERSION).toBeGreaterThanOrEqual(63);
     expect(MIN_PROTOCOL_VERSION).toBeGreaterThanOrEqual(63);
     expect(TIDE_LEVEL).toBe(DUSK_LEVEL + 1);

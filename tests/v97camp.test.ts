@@ -216,7 +216,7 @@ describe('camp-era explorer maps', () => {
 
 describe('v97 release', () => {
   it('bumps the version', () => {
-    expect(GAME_VERSION >= '0.97.0').toBe(true);
+    expect(GAME_VERSION.localeCompare('0.97.0', undefined, { numeric: true }) >= 0).toBe(true);
     expect(PROTOCOL_VERSION).toBeGreaterThanOrEqual(83);
     expect(MIN_PROTOCOL_VERSION).toBeGreaterThanOrEqual(83);
     expect(IMPORTER_VERSION).toBeGreaterThanOrEqual(49);

@@ -334,7 +334,7 @@ describe('using potions', () => {
 describe('v83 release', () => {
   it('bumps the version and protocol', async () => {
     const c = await import('../src/core/constants');
-    expect(c.GAME_VERSION >= '0.83.0').toBe(true);
+    expect(c.GAME_VERSION.localeCompare('0.83.0', undefined, { numeric: true }) >= 0).toBe(true);
     expect(c.PROTOCOL_VERSION).toBeGreaterThanOrEqual(69);
   });
 });

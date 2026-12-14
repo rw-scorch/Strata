@@ -64,7 +64,8 @@ import { audio } from '../audio/AudioEngine';
 import { decodeRaid, raidTitle } from '../core/sim/raid';
 import { B, CB, getBlock, blockId, LIGHT_EMIT, isWaterLike, tix, bid, WIDE_BASE, ID_LIMIT, isReplaceable, isSignId, signKind, signWood, isShulker, BLOCKS } from '../core/blocks';
 import { openSignEditor } from '../ui/SignEditor';
-import { heldStack, equipmentOf } from '../core/inventory';
+import { openBook, type BookHandle } from '../ui/BookScreen';
+import { heldStack, equipmentOf, isBookItem, type ItemStack } from '../core/inventory';
 import { attackCharge, attackStats, lanceStage } from '../core/sim/combat';
 import { MODE_TITLES, TICKS_PER_DAY, WORLD_HEIGHT, timeRate } from '../core/constants';
 import { biomeNameAt, WorldGenerator } from '../core/worldgen/WorldGenerator';
@@ -73,6 +74,7 @@ import { validCharter, CHARTER_INFO, type Charter } from '../core/charter';
 import type { BreachClient } from '../breach/BreachClient';
 import type { Weather } from '../core/sim/WorldSim';
 import { getItem, I, maxDurability, spearIndex, isMapItem } from '../core/items';
+import { RedstoneLens } from '../ui/RedstoneLens';
 
 export interface AppHooks {
   exitToTitle(reason?: string): void;
@@ -142,6 +144,7 @@ export class Game {
   zoomLevel = 4;
   private dynLights: [number, number, number, number][] = [];
   private darkT = 0;
+  private lens: RedstoneLens | null = null;
   private sleeping: { x: number; y: number; z: number; f: number; t: number } | null = null;
   private sleepVeil: HTMLDivElement | null = null;
   private loadSkip = false;
@@ -430,6 +433,7 @@ export class Game {
     this.chunks = new ChunkManager(seed, arena, this.atlas.data, { climate, studio, secret, realistic, earth: earth?.spec ?? null, era, continuum, heritage }, {
       loadStored: (cx, cz) => this.storedKeys?.has(`${cx},${cz}`) && this.worldMeta ? WorldStorage.loadChunk(this.worldMeta.id, cx, cz) : null,
       requestRemote: (cx, cz) => this.session?.requestChunk?.(cx, cz),
+      pinned: () => (this.session instanceof LocalSession ? this.session.sim.ticketChunks() : null),
       netDelay: () => this.session?.stats().rtt ?? 0,
       onGenerated: (cx, cz, ents) => { if (this.session instanceof LocalSession) this.session.onGenerated(cx, cz, ents); },
       onMesh: (key, cx, cz, r) => this.renderer.setChunkMesh(key, cx, cz, r),
@@ -566,6 +570,7 @@ export class Game {
     this.interaction.onSwing = () => { this.renderer.handSwing = 1; };
     this.interaction.onDigSound = (g, x, y, z) => audio.play(`dig.${g}`, x, y, z);
     this.interaction.onDigParticles = (x, y, z, v) => this.breakParticles(x, y, z, v, false);
+    this.interaction.onOpenBook = (slot) => this.openHeldBook(slot);
     this.interaction.onEatTick = () => { this.renderer.handEat += 1 / 60; if (Math.random() < 0.08) audio.play('player.eat', this.player.x, this.player.eyeY, this.player.z); };
     this.interaction.riding = () => !!this.riding;
     this.interaction.pvpCheck = () => this.session?.info.kind === 'remote' && ((this.cru?.ph === 'fight' && this.cru.f.includes(this.session.me.id)) || (this.charter !== 'haven' && (this.charter === 'breach' || ((this.session as unknown as { sim?: { settings: { pvp: boolean } } }).sim?.settings.pvp ?? !!this.room?.settings.pvp))));
@@ -623,6 +628,7 @@ export class Game {
     mobName: (id, name) => this.renderer?.entities.setMobName(id, name),
     sign: (x, y, z) => { this.renderer?.signs.refresh(x, y, z); this.renderer?.decor.refresh(x, y, z); },
     signEdit: (x, y, z, b) => this.openSign(x, y, z, b),
+    lectern: (x, y, z, book, page) => this.onLectern(x, y, z, book, page),
     chestLid: (x, y, z, n) => { this.renderer?.chests.setOpen(x, y, z, n); audio.play(n > 0 ? 'chest.open' : 'chest.close', x + 0.5, y + 0.5, z + 0.5); },
     hurt: (a, c, fx, fz, kb) => this.onHurt(a, c, fx, fz, kb),
     playerHurt: (id) => { const v = this.renderer?.entities.views.get(`p:${id}`); if (v) { v.hurtT = 0.4; v.swing = 0; } },
@@ -638,6 +644,7 @@ export class Game {
     enchantOffers: (o) => { this.inv?.setOffers(o); },
     equipment: (id, eq) => { this.renderer?.entities.setEquipment(`p:${id}`, eq); },
     dark: (t) => { this.darkT = t <= 0 ? 0 : Math.max(this.darkT, t / 20); },
+    redstoneLens: (t, order, power, off) => { if (off) { this.lens?.dispose(); this.lens = null; return; } (this.lens ??= new RedstoneLens()).update(t, order, power); },
     sleep: (on, x, y, z, f) => {
       this.sleeping = on ? { x, y, z, f, t: 0 } : null;
       if (on) this.hud.message('Sleeping... jump or sneak to leave the bed', 4);
@@ -773,6 +780,7 @@ export class Game {
     const vd = (e: KeyboardEvent) => voiceKey(e, true), vu = (e: KeyboardEvent) => voiceKey(e, false);
     window.addEventListener('keydown', vd); window.addEventListener('keyup', vu);
     this.disposers.push(() => { window.removeEventListener('keydown', vd); window.removeEventListener('keyup', vu); this.voice?.disable(); this.voice = null; this.voiceEl?.remove(); this.voiceEl = null; });
+    this.disposers.push(() => { this.lens?.dispose(); this.lens = null; });
     audio.occlusion = (x, y, z) => {
       const c = this.renderer.camera.position;
       const dx = x - c.x, dy = y - c.y, dz = z - c.z;
@@ -862,6 +870,44 @@ export class Game {
   }
 
   private signUI: { close: () => void } | null = null;
+  private bookUI: { h: BookHandle; at: string | null } | null = null;
+
+  private openHeldBook(slot: number): void {
+    const inv = this.session.me.inv, st = slot === 40 ? inv.off?.[0] : inv.slots[slot];
+    if (!st || !isBookItem(st.id) || this.state !== 'playing') return;
+    this.bookUI?.h.close();
+    const edit = st.id === I.WRITABLE_BOOK;
+    this.desktop.unlock();
+    this.setState('inventory');
+    const h = openBook({
+      atlas: this.atlas, mode: edit ? 'edit' : 'read', pages: st.bk?.p ?? [], author: this.session.me.name,
+      onSave: (pages) => this.session.editBook?.(slot, pages),
+      onSign: (title, pages) => this.session.editBook?.(slot, pages, title),
+      onClose: () => { if (this.bookUI?.h === h) this.bookUI = null; if (this.state === 'inventory') this.setState('playing'); },
+    });
+    this.bookUI = { h, at: null };
+  }
+
+  private onLectern(x: number, y: number, z: number, book: ItemStack | null, page: number): void {
+    const at = `${x},${y},${z}`;
+    if (!book) { if (this.bookUI?.at === at) this.bookUI.h.close(); return; }
+    if (this.bookUI?.at === at) { this.bookUI.h.setBook(book.bk?.p ?? [], page); return; }
+    this.bookUI?.h.close();
+    if (this.inv?.isOpen) this.inv.close(true);
+    this.desktop.unlock();
+    this.setState('inventory');
+    const h = openBook({
+      atlas: this.atlas, mode: 'lectern', pages: book.bk?.p ?? [], page, author: this.session.me.name,
+      canTake: !!this.session.me.op || this.session.sim.settings.guestsBuild !== false,
+      onPage: (n) => this.session.lecternPage?.(x, y, z, n),
+      onTake: () => this.session.lecternTake?.(x, y, z),
+      onClose: () => {
+        if (this.bookUI?.h === h) { this.bookUI = null; this.session.invOp({ t: 'close' }); }
+        if (this.state === 'inventory') this.setState('playing');
+      },
+    });
+    this.bookUI = { h, at };
+  }
 
   private openSign(x: number, y: number, z: number, back: boolean): void {
     const v = this.chunks.getBlock(x, y, z), id = bid(v);
@@ -1374,6 +1420,7 @@ export class Game {
     const om = k.match(/^bad_omen(\d*)$/);
     if (om) { if (t > 0) toast(`You feel a Bad Omen${om[1] && om[1] !== '1' ? ` (level ${om[1]})` : ''}. Walk into a village to start a raid.`, 'info'); return true; }
     if (k === 'raid_omen') { if (t > 0) { toast('A raid is gathering.', 'info'); audio.play('omen.drink'); } return true; }
+    if (k === 'trial_omen') { if (t > 0) toast('Your Bad Omen became a Trial Omen. Trial Cages near you turn ominous.', 'info'); return true; }
     const hero = k.match(/^hero(\d*)$/);
     if (hero) { this.heroLvl = t > 0 ? Number(hero[1]) || 1 : 0; if (this.inv) this.inv.heroLevel = this.heroLvl; return true; }
     return false;
@@ -1391,6 +1438,8 @@ export class Game {
       this.arena.openShop(this.session.me.inv, (k) => this.session.buy?.(k));
       return;
     }
+    if (type === 'lectern') return;
+    if (!type && this.bookUI?.at) { const b = this.bookUI; this.bookUI = null; b.h.close(); return; }
     if (type === 'trade') {
       this.desktop.unlock();
       this.setState('inventory');
@@ -1782,6 +1831,7 @@ export class Game {
     { const vw = this.renderer.entities.viewer; vw.x = this.player.x; vw.y = this.player.y + 1.62; vw.z = this.player.z; vw.on = !this.session.me.dead; }
     this.renderer.entities.update(dt, performance.now());
     this.breach?.frame();
+    this.lens?.draw(this.renderer.camera);
     if (!this.contrails) this.contrails = new Contrails(this.renderer.scene);
     {
       const gl: Glider[] = this.renderer.entities.gliders();

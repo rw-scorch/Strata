@@ -92,7 +92,7 @@ describe('straw beds, as on the wiki', () => {
 
 describe('v103.2 release', () => {
   it('is version 1.3.2 on protocol 88', () => {
-    expect(GAME_VERSION >= '1.3.2').toBe(true);
+    expect(GAME_VERSION.localeCompare('1.3.2', undefined, { numeric: true }) >= 0).toBe(true);
     expect(PROTOCOL_VERSION).toBeGreaterThanOrEqual(88);
   });
 });

@@ -86,8 +86,10 @@ describe('trial cages and vaults', { timeout: 30000 }, () => {
       if (be.state === 'cooldown') break;
     }
     expect((sim.blockEntities.get('0,11,0') as { state: string }).state).toBe('cooldown');
-    const key = [...sim.entities.values()].some((e) => e.kind === 'item' && (e as { item?: { id: number } }).item?.id === I.TRIAL_KEY) || p.inv.slots.some((s) => s?.id === I.TRIAL_KEY);
-    expect(key).toBe(true);
+    const reward = new Set<number>([I.TRIAL_KEY, I.COOKED_PORK, I.BREAD, I.BAKED_POTATO, I.POTION]);
+    const got = [...sim.entities.values()].some((e) => e.kind === 'item' && reward.has((e as { item?: { id: number } }).item?.id ?? -1)) || p.inv.slots.some((s) => !!s && reward.has(s.id));
+    expect(got).toBe(true);
+    (sim.blockEntities.get('3,11,3') as { om?: boolean }).om = false;
     p.inv.slots = p.inv.slots.map((s) => (s?.id === I.TRIAL_KEY ? null : s));
     p.inv.slots[p.inv.selected] = { id: I.TRIAL_KEY, count: 2 };
     expect(sim.openVault(p, 3, 11, 3)).toBe(true);

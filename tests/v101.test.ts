@@ -232,7 +232,8 @@ describe('villager breeding', () => {
     const v = w.villager(0.5, 0.5);
     feed(w, 0.5, 0.5, 3);
     w.ticks(60);
-    expect(v.food).toBe(12);
+    expect(w.sim.villFood(v)).toBe(12);
+    expect(v.vinv?.find((s) => s)?.id).toBe(I.BREAD);
     expect([...w.sim.entities.values()].some((e) => e.kind === 'item')).toBe(false);
   });
 
@@ -313,7 +314,7 @@ describe('villagers that last', () => {
 
 describe('v101 release', () => {
   it('is version 1.1.0 on protocol 87', () => {
-    expect(GAME_VERSION >= '1.1.0').toBe(true);
+    expect(GAME_VERSION.localeCompare('1.1.0', undefined, { numeric: true }) >= 0).toBe(true);
     expect(PROTOCOL_VERSION).toBeGreaterThanOrEqual(87);
     expect(MIN_PROTOCOL_VERSION).toBeGreaterThanOrEqual(87);
   });

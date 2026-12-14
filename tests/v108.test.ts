@@ -132,10 +132,10 @@ describe('the texture atlas is built in slices where the page is live', () => {
 
 describe('v108 release', () => {
   it('is version 1.8.0 or later with nothing that makes players update together or packs rebuild', () => {
-    expect(GAME_VERSION >= '1.8.0').toBe(true);
-    expect(PROTOCOL_VERSION).toBe(91);
-    expect(MIN_PROTOCOL_VERSION).toBe(91);
-    expect(GEN_LEVEL).toBe(42);
-    expect(IMPORTER_VERSION).toBe(53);
+    expect(GAME_VERSION.localeCompare('1.8.0', undefined, { numeric: true }) >= 0).toBe(true);
+    expect(PROTOCOL_VERSION).toBeGreaterThanOrEqual(91);
+    expect(MIN_PROTOCOL_VERSION).toBeGreaterThanOrEqual(91);
+    expect(GEN_LEVEL).toBeGreaterThanOrEqual(42);
+    expect(IMPORTER_VERSION).toBeGreaterThanOrEqual(53);
   });
 });

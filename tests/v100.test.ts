@@ -373,13 +373,15 @@ describe('admin chunk reset', () => {
     expect(ev.map((e) => `${e.cx},${e.cz}`)).toEqual(['0,0']);
   });
 
-  it('takes a radius, capped so one command cannot wipe a region', () => {
+  it('takes a radius, capped at 16 (33 x 33 chunks) since v114', () => {
     const w = world();
     const a = w.add('ann', 8.5, 8.5); a.op = true;
     expect(w.sim.command(a, '/resetchunk 1 confirm')).toMatch(/9 chunks/);
     expect(w.resets.length).toBe(9);
-    expect(w.sim.command(a, '/resetchunk 9 confirm')).toMatch(/0 to 4/);
+    expect(w.sim.command(a, '/resetchunk 17 confirm')).toMatch(/0 to 16/);
     expect(w.resets.length).toBe(9);
+    expect(w.sim.command(a, '/resetchunk 16 confirm')).toMatch(/1089 chunks/);
+    expect(w.resets.length).toBe(9 + 1089);
   });
 
   it('clears creatures, drops and containers inside the chunk but not next door', () => {
@@ -513,7 +515,7 @@ describe('resource pack refresh after an update', () => {
 
 describe('v100 release', () => {
   it('is version 1.0.0 on protocol 86', () => {
-    expect(GAME_VERSION >= '1.0.0').toBe(true);
+    expect(GAME_VERSION.localeCompare('1.0.0', undefined, { numeric: true }) >= 0).toBe(true);
     expect(PROTOCOL_VERSION).toBeGreaterThanOrEqual(86);
     expect(MIN_PROTOCOL_VERSION).toBeGreaterThanOrEqual(86);
   });

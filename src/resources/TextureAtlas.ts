@@ -3,7 +3,7 @@ import { defaultParticleSprites, DEFAULT_PARTICLES } from './defaultParticles';
 import { COLORS } from '../core/blocks';
 import { DRAGON_HEAD_PARTS, DRAGON_HEAD_UV, HEAD_TILE_KEYS, headBox, headLocalFace, headTileKey } from '../core/dragonHead';
 import * as THREE from 'three';
-import { isSlabId, isStairsId, shapeOffset, gateVisual, isShelf, isStatue, statueStage } from '../core/blocks';
+import { isSlabId, isStairsId, shapeOffset, gateVisual, isShelf, isStatue, statueStage, isPlateBlock, isButtonBlock } from '../core/blocks';
 import { golemTexture } from '../core/sim/echo';
 import { CB, EB, BLOCKS, BlockDef, B, SHAPE_MATS, customBoxes, CUSTOM_BOX, ID_LIMIT, isBaseId, CAVE_TEX, makeBlock, SPRITE_BLOCKS, STRAW_BED } from '../core/blocks';
 import { ITEMS, ItemDef, ITEM_BY_KEY, I } from '../core/items';
@@ -729,7 +729,7 @@ export class TextureAtlas {
   private itemPixels(it: ItemDef): ImageSource | Px | null {
     const p = this.pack?.itemTextures.get(it.key);
     if (p && this.pack!.files.has(p)) return this.pack!.files.get(p)!;
-    const d = defaultItemTexture(it.key);
+    const d = defaultItemTexture(it.key) ?? (it.texture !== it.key ? defaultItemTexture(it.texture) : null);
     if (d) return d;
     const base = it.texture !== it.key ? ITEM_BY_KEY.get(it.texture) : undefined;
     return base ? this.itemPixels(base) : null;
@@ -901,8 +901,8 @@ export class TextureAtlas {
       ];
     }
     if (isBaseId(id) && CUSTOM_BOX[id]) return customBoxes(makeBlock(id, 0)).map((b) => ({ b: [...b], top: t[o + 2], left: t[o + 4], right: t[o + 4] }));
-    if (id === B.STONE_PRESSURE_PLATE || id === B.OAK_PRESSURE_PLATE) return [{ b: px([1, 7, 1, 15, 8, 15]), top: t[o + 2], left: t[o + 2], right: t[o + 2] }];
-    if (id === B.STONE_BUTTON || id === B.OAK_BUTTON) return [{ b: px([5, 6, 6, 11, 10, 10]), top: t[o + 2], left: t[o + 2], right: t[o + 2] }];
+    if (isPlateBlock(id)) return [{ b: px([1, 7, 1, 15, 8, 15]), top: t[o + 2], left: t[o + 2], right: t[o + 2] }];
+    if (isButtonBlock(id)) return [{ b: px([5, 6, 6, 11, 10, 10]), top: t[o + 2], left: t[o + 2], right: t[o + 2] }];
     if (id === B.PISTON || id === B.STICKY_PISTON) return [{ b: [0, 0, 0, 1, 1, 1], top: id === B.PISTON ? sp.piston_top : sp.piston_top_sticky, left: sp.piston_side, right: sp.piston_side }];
     if (id === B.HOPPER) {
       const p = this.pack?.itemTextures.get('hopper');
@@ -1066,22 +1066,28 @@ export class TextureAtlas {
 
   lodColors(): Uint8Array {
     if (this.lodTable) return this.lodTable;
-    const out = new Uint8Array(ID_LIMIT * 4);
+    const out = new Uint8Array(ID_LIMIT * 8);
     const c = document.createElement('canvas');
     c.width = c.height = 4;
     const g = c.getContext('2d', { willReadFrequently: true })!;
-    for (let id = 0; id < ID_LIMIT; id++) {
-      if (id >= 256 && !BLOCKS[id]) continue;
-      const tile = this.blockTileCanvas(id, 2) ?? this.blockTileCanvas(id, 0);
-      if (!tile) continue;
+    const avg = (tile: HTMLCanvasElement, at: number) => {
       g.clearRect(0, 0, 4, 4);
       g.imageSmoothingEnabled = true;
       g.drawImage(tile, 0, 0, Math.min(tile.width, 16), Math.min(tile.height, 16), 0, 0, 4, 4);
       const d = g.getImageData(0, 0, 4, 4).data;
       let r = 0, gg = 0, b = 0, a = 0;
       for (let i = 0; i < 64; i += 4) { const w = d[i + 3] / 255; r += d[i] * w; gg += d[i + 1] * w; b += d[i + 2] * w; a += w; }
-      if (a > 0) { out[id * 4] = r / a; out[id * 4 + 1] = gg / a; out[id * 4 + 2] = b / a; }
+      if (a > 0) { out[at] = r / a; out[at + 1] = gg / a; out[at + 2] = b / a; }
+    };
+    for (let id = 0; id < ID_LIMIT; id++) {
+      if (id >= 256 && !BLOCKS[id]) continue;
+      const top = this.blockTileCanvas(id, 2) ?? this.blockTileCanvas(id, 0);
+      if (!top) continue;
+      avg(top, id * 4);
       out[id * 4 + 3] = this.data.tintTable[id * 2];
+      const side = this.blockTileCanvas(id, 0);
+      if (side && side !== top) avg(side, (ID_LIMIT + id) * 4); else out.copyWithin((ID_LIMIT + id) * 4, id * 4, id * 4 + 3);
+      out[(ID_LIMIT + id) * 4 + 3] = out[id * 4 + 3];
     }
     this.lodTable = out;
     return out;

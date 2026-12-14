@@ -15,7 +15,7 @@ const fnv = (a: ArrayLike<number>, h: number) => {
 
 describe('v73 version', () => {
   it('bumps the game, protocol and generation level for the karst', () => {
-    expect(GAME_VERSION >= '0.73.0').toBe(true);
+    expect(GAME_VERSION.localeCompare('0.73.0', undefined, { numeric: true }) >= 0).toBe(true);
     expect(PROTOCOL_VERSION).toBeGreaterThanOrEqual(60);
     expect(MIN_PROTOCOL_VERSION).toBeGreaterThanOrEqual(60);
     expect(KARST_LEVEL).toBe(29);

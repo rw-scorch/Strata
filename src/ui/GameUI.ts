@@ -362,12 +362,21 @@ export function showDeath(root: HTMLElement, msg: string, onRespawn: () => void,
 
 export interface SovereignHeld { id: number; name: string; en?: Record<string, number>; dmg?: number }
 
-export function showSovereign(run: (cmd: string) => void, held: () => SovereignHeld | null, rules: () => { tpDelay?: number; combatTime?: number; lootdrop?: unknown; anticheat?: unknown; crucible?: unknown; kits?: unknown }, atlas?: TextureAtlas): void {
+export function showSovereign(run: (cmd: string) => void, held: () => SovereignHeld | null, rules: () => { tpDelay?: number; combatTime?: number; lootdrop?: unknown; anticheat?: unknown; crucible?: unknown; kits?: unknown; starfall?: boolean }, atlas?: TextureAtlas): void {
   const tabs = h('div', { class: 'tabs sov-tabs' });
   const pane = h('div', { class: 'stack sov-pane' });
   let tab = 'item';
   const later = (f: () => void) => setTimeout(f, 250);
   const act = (label: string, cmd: string, kind = '', after?: () => void) => h('button', { class: `btn ${kind}`, onclick: () => { run(cmd); if (after) later(after); } }, label);
+  const sure = (label: string, cmd: string) => {
+    const b = h('button', { class: 'btn danger' }, label) as HTMLButtonElement;
+    let armed = 0;
+    b.onclick = () => {
+      if (!armed) { b.textContent = 'Click again to confirm'; armed = window.setTimeout(() => { armed = 0; b.textContent = label; }, 4000); return; }
+      clearTimeout(armed); armed = 0; b.textContent = label; run(cmd);
+    };
+    return b;
+  };
   const pickRow = (title: string, rule: string, cur: number, opts: [number, string][]) => {
     const seg = h('div', { class: 'segmented' });
     let val = cur;
@@ -571,12 +580,16 @@ export function showSovereign(run: (cmd: string) => void, held: () => SovereignH
     h('div', { class: 'row wrap' }, act('Heal and feed', '/heal'), act('Survival', '/gamemode survival'), act('Creative', '/gamemode creative')),
     h('div', { class: 'section-title' }, 'World'),
     h('div', { class: 'row wrap' }, act('Day', '/time set day'), act('Night', '/time set night'), act('Clear skies', '/weather clear'), act('Rain', '/weather rain'), act('Thunder', '/weather thunder')),
+    h('div', { class: 'section-title' }, 'Chunks'),
+    h('div', { class: 'small muted' }, 'Puts the land around you back to freshly generated terrain. Everything built there, every chest and every creature in it is lost, and players standing there are lifted to the surface. The same as /resetchunk <radius> confirm.'),
+    h('div', { class: 'row wrap' }, sure('Reset this chunk', '/resetchunk 0 confirm'), sure('3 x 3', '/resetchunk 1 confirm'), sure('5 x 5', '/resetchunk 2 confirm'), sure('9 x 9', '/resetchunk 4 confirm'), sure('17 x 17', '/resetchunk 8 confirm'), sure('33 x 33', '/resetchunk 16 confirm'))
   );
   const rulesTab = (): HTMLElement => {
     const r = rules();
     return h('div', { class: 'stack' },
       pickRow('Teleport warm-up', 'teleportdelay', r.tpDelay ?? 3, [[0, 'Instant'], [3, '3s'], [5, '5s'], [10, '10s']]),
       pickRow('Combat timer (blocks teleports, logging out kills)', 'combattimer', r.combatTime ?? 15, [[0, 'Off'], [10, '10s'], [15, '15s'], [30, '30s']]),
+      toggle('Starfall', r.starfall ?? false, (v) => run(`/starfall ${v ? 'on' : 'off'}`), 'A star falls near a player every 35 to 60 minutes and leaves Starfall Ore. Same as /starfall on and /starfall off.'),
       wardBox());
   };
   const wardBox = (): HTMLElement => {

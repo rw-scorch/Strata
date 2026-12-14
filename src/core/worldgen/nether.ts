@@ -8,7 +8,8 @@ import type { GenBlockEntity } from './WorldGenerator';
 import { fortressesNear, bastionsNear, stampFortress } from './fortress';
 import { stampBastion } from './bastion';
 import { hugeFungus } from './fungus';
-import { NETHER_DEPTH_LEVEL } from './genLevel';
+import { NETHER_DEPTH_LEVEL, FORTRESS2_LEVEL } from './genLevel';
+import { javaFortressesNear, stampJavaFortress } from './fortressJava';
 import { FALLING } from '../sim/fluids';
 
 const S = CHUNK_SIZE;
@@ -302,10 +303,13 @@ export class NetherGen {
     }
 
     const bio = (x: number, z: number) => this.biome(x, z);
-    const forts = level >= 6 ? fortressesNear(this.seed, bx - 8, bz - 8, bx + S + 8, bz + S + 8, level >= 7 ? bio : undefined).filter((f) => level >= f.minLevel) : [];
+    const java = level >= FORTRESS2_LEVEL;
+    const forts = level >= 6 && !java ? fortressesNear(this.seed, bx - 8, bz - 8, bx + S + 8, bz + S + 8, level >= 7 ? bio : undefined).filter((f) => level >= f.minLevel) : [];
+    const jforts = java ? javaFortressesNear(this.seed, bx - 8, bz - 8, bx + S + 8, bz + S + 8, bio) : [];
     const basts = level >= 7 ? bastionsNear(this.seed, bx - 8, bz - 8, bx + S + 8, bz + S + 8, bio) : [];
-    if (center !== 'basalt_deltas' && !forts.length && !basts.length) this.ruinedPortal(cx, cz, get, set, entities);
+    if (center !== 'basalt_deltas' && !forts.length && !jforts.length && !basts.length) this.ruinedPortal(cx, cz, get, set, entities);
     for (const f of forts) stampFortress(f, bx, bz, S, set, get, entities);
+    for (const f of jforts) stampJavaFortress(f, bx, bz, S, set, get, entities);
     for (const b of basts) stampBastion(b, bx, bz, S, set, get, entities);
     return { blocks, entities };
   }

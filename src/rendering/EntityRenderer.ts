@@ -8,8 +8,9 @@ import { echoParts } from './echoParts';
 import { veilParts } from './veilParts';
 import { VEIL_TYPES } from '../core/sim/mobs';
 import { ASLEEP_FLAG } from '../core/sim/village';
-import { WT_CHARGING, WT_ARMORED } from '../core/sim/veil';
-import { golemTexture, CG_HELD_SHIFT, WD_EMERGE, WD_DIG, CG_STATUE, CG_POPPY } from '../core/sim/echo';
+import { WT_CHARGING, WT_ARMORED, CK_FROZEN, CK_TWITCH } from '../core/sim/veil';
+import { creakJerk } from './VanillaModels';
+import { golemTexture, CG_HELD_SHIFT, CG_HELD_MASK, CG_REACH, WD_EMERGE, WD_DIG, CG_STATUE, CG_POPPY } from '../core/sim/echo';
 import { IB_CAPTAIN, IB_CHARGED, IB_RIDDEN, IB_SPELL, IB_CELEBRATE, illagerTexture, OMINOUS_LAYERS } from '../core/sim/raid';
 import { bannerCanvas } from './bannerArt';
 import * as THREE from 'three';
@@ -47,7 +48,7 @@ import type { TextureAtlas } from '../resources/TextureAtlas';
 import { opaqueBaseLayer } from '../resources/skins';
 import { FACE_SLOTS } from '../resources/TextureAtlas';
 import type { WorldUniforms } from './ChunkMaterial';
-import { VANILLA, buildVanilla, animateVanilla, cubesGeometry, PLAYER_ARM_CUBES, PLAYER_ARM_CUBES_SLIM, playerSpec, VanillaSpec, RigPart, MAGMA_OLD, SHIELD_CUBES, trimSpec, type HeldKind, type VCube, harnessSpec, armorSpec } from './VanillaModels';
+import { WIND_CHARGE_SPEC, THROWN_ITEM, VANILLA, buildVanilla, animateVanilla, cubesGeometry, PLAYER_ARM_CUBES, PLAYER_ARM_CUBES_SLIM, playerSpec, VanillaSpec, RigPart, MAGMA_OLD, SHIELD_CUBES, trimSpec, type HeldKind, type VCube, harnessSpec, armorSpec } from './VanillaModels';
 
 const armorGeoCache = new Map<string, THREE.BufferGeometry>();
 function armorGeo(key: string, cubes: VCube[]): THREE.BufferGeometry {
@@ -598,6 +599,50 @@ export class EntityRenderer {
     return t;
   }
 
+  private windTex: { src: THREE.Texture | null; t: THREE.Texture } | null = null;
+
+  private windChargeTexture(): THREE.Texture {
+    const pack = this.atlas.entityTextures.get('wind_charge') ?? null;
+    if (this.windTex && this.windTex.src === pack) return this.windTex.t;
+    let t: THREE.Texture;
+    if (pack) t = pack.clone();
+    else {
+      const cv = document.createElement('canvas');
+      cv.width = 64; cv.height = 32;
+      const g = cv.getContext('2d')!;
+      let seed = 4242;
+      const rnd = () => { seed = (seed * 1103515245 + 12345) & 0x7fffffff; return seed / 0x7fffffff; };
+      const area = (x0: number, y0: number, w: number, hh: number, core: boolean) => {
+        for (let y = y0; y < y0 + hh; y++) for (let x = x0; x < x0 + w; x++) {
+          if (!core && rnd() < 0.4) continue;
+          const k = rnd();
+          g.fillStyle = core ? `rgba(${200 + Math.round(k * 50)},${215 + Math.round(k * 40)},255,${0.75 + k * 0.25})` : `rgba(${210 + Math.round(k * 45)},${222 + Math.round(k * 33)},255,${0.3 + k * 0.4})`;
+          g.fillRect(x, y, 1 + Math.floor(rnd() * 2), 1);
+        }
+      };
+      area(0, 0, 16, 8, true);
+      area(0, 9, 24, 10, false);
+      area(15, 20, 32, 10, false);
+      t = new THREE.CanvasTexture(cv);
+      t.magFilter = THREE.NearestFilter; t.minFilter = THREE.NearestFilter; t.generateMipmaps = false; t.flipY = false; t.colorSpace = THREE.NoColorSpace;
+    }
+    t.wrapS = THREE.RepeatWrapping;
+    t.needsUpdate = true;
+    this.windTex = { src: pack, t };
+    return t;
+  }
+
+  private windCharge(): Built {
+    const m = this.material(this.windChargeTexture());
+    m.uniforms.uBlend.value = 1; m.transparent = true; m.depthWrite = false; m.side = THREE.DoubleSide;
+    const built = buildVanilla(WIND_CHARGE_SPEC, m, null, null);
+    const root = built.obj.children[0];
+    root.scale.setScalar(1 / 16);
+    root.position.set(0, 0, 0);
+    built.obj.traverse((o) => { o.renderOrder = 2; });
+    return { obj: built.obj, parts: built.parts, mats: [m] };
+  }
+
   private breeze(): Built {
     const obj = new THREE.Group();
     const mats: THREE.ShaderMaterial[] = [];
@@ -664,10 +709,10 @@ export class EntityRenderer {
     const m = new THREE.ShaderMaterial({
       uniforms: {
         uFogColor: this.u.uFogColor, uFogNear: this.u.uFogNear, uFogFar: this.u.uFogFar, uLight: { value: 1 }, uHurt: { value: 0 }, uWhite: { value: 0 },
-        uMap: { value: map }, uUseMap: { value: map ? 1 : 0 }, uEmissive: { value: emissive ? 1 : 0 }, uOpacity: { value: 1 }, uGlint: { value: 0 }, uTime: this.u.uTime, uBlend: { value: 0 },
+        uMap: { value: map }, uUseMap: { value: map ? 1 : 0 }, uEmissive: { value: emissive ? 1 : 0 }, uOpacity: { value: 1 }, uGlint: { value: 0 }, uTime: this.u.uTime, uBlend: { value: 0 }, uUvOff: { value: new THREE.Vector2() },
       },
-      vertexShader: `attribute vec3 color; varying vec3 vColor; varying vec2 vUv; varying float vFog; varying float vShade;
-        void main(){ vColor = color; vUv = uv; vec3 n = normalize(mat3(modelMatrix) * normal);
+      vertexShader: `attribute vec3 color; uniform vec2 uUvOff; varying vec3 vColor; varying vec2 vUv; varying float vFog; varying float vShade;
+        void main(){ vColor = color; vUv = uv + uUvOff; vec3 n = normalize(mat3(modelMatrix) * normal);
         vShade = 0.6 + 0.4 * max(n.y, 0.0) + 0.15 * abs(n.z) - 0.12 * max(-n.y, 0.0);
         vec4 mv = modelViewMatrix * vec4(position, 1.0); vFog = length(mv.xyz); gl_Position = projectionMatrix * mv; }`,
       fragmentShader: `uniform vec3 uFogColor; uniform float uFogNear; uniform float uFogFar; uniform float uLight; uniform float uHurt; uniform float uWhite;
@@ -1140,9 +1185,39 @@ export class EntityRenderer {
       const sw = Math.sin(v.walk) * 0.8 * Math.min(1, speed / 3), p = v.parts;
       const l = p.get('legL'), r = p.get('legR'), al = p.get('armL'), ar = p.get('armR');
       if (l) l.rotation.x = sw; if (r) r.rotation.x = -sw;
-      const carry = (bits >> CG_HELD_SHIFT) !== 0;
-      if (al) al.rotation.x = carry ? 1.1 : -sw; if (ar) ar.rotation.x = carry ? 1.1 : sw;
+      const carry = ((bits >> CG_HELD_SHIFT) & CG_HELD_MASK) !== 0, k = this.reachOf(v, bits);
+      const reach = 1.55 + Math.sin(v.age * 0.35) * 0.12;
+      if (al) al.rotation.x = (carry ? 1.1 : -sw) * (1 - k) + reach * k; if (ar) ar.rotation.x = (carry ? 1.1 : sw) * (1 - k) + reach * k;
     }
+  }
+
+  private reachOf(v: EntityView, bits: number): number {
+    const ud = v.obj.userData as { reach?: number; reachAt?: number };
+    const now = v.age, dt = Math.min(1, Math.max(0, now - (ud.reachAt ?? now)) / 20);
+    ud.reachAt = now;
+    const want = bits & CG_REACH ? 1 : 0, cur = ud.reach ?? 0;
+    ud.reach = cur + (want - cur) * Math.min(1, dt * 8);
+    return ud.reach;
+  }
+
+  private twitchOf(v: EntityView, bits: number): number {
+    const ud = v.obj.userData as { twitch?: number; twitchAt?: number };
+    const now = v.age, dt = Math.max(0, now - (ud.twitchAt ?? now));
+    ud.twitchAt = now;
+    ud.twitch = bits & CK_TWITCH ? (ud.twitch ?? 0) + dt : 0;
+    return ud.twitch;
+  }
+
+  private animateCreak(v: EntityView): void {
+    const bits = v.extra >> 9;
+    if (bits & CK_FROZEN) return;
+    const t = this.twitchOf(v, bits);
+    if (!t) return;
+    const p = v.parts, j = creakJerk(t);
+    const head = p.get('head'), body = p.get('body'), al = p.get('armL'), ar = p.get('armR');
+    if (head) head.rotation.z = j.head[0];
+    if (body) body.rotation.z = j.body[0];
+    if (al) al.rotation.z = j.arms[0]; if (ar) ar.rotation.z = -j.arms[1];
   }
 
   private captainTex: THREE.Texture | null = null;
@@ -1749,7 +1824,7 @@ export class EntityRenderer {
       this.removeNow(id);
       v = undefined;
     }
-    if (v && kind === 'mob' && MOB_BY_CODE[type]?.type === 'cogling' && (v.extra >> 8) !== (extra >> 8)) {
+    if (v && kind === 'mob' && MOB_BY_CODE[type]?.type === 'cogling' && ((v.extra >> 8) & ~CG_REACH) !== ((extra >> 8) & ~CG_REACH)) {
       this.removeNow(id);
       v = undefined;
     }
@@ -2066,10 +2141,16 @@ export class EntityRenderer {
         g.add(core, shell);
         built = { obj: g, parts: new Map(), mats: [m, shell.material as THREE.ShaderMaterial] };
         hw = 0.15; h = 0.3;
+      } else if (kind === 'arrow' && type === I.WIND_CHARGE) {
+        built = this.windCharge();
+        hw = 0.15625; h = 0.3125;
       } else if (kind === 'arrow' && type > 0) {
         const m = this.itemModel(type, (extra >> 8) - 1);
-        m.obj.scale.multiplyScalar(0.6);
-        built = { obj: m.obj, parts: new Map(), mats: m.mats };
+        m.obj.scale.multiplyScalar(THROWN_ITEM.size / 0.42);
+        m.obj.position.y = THROWN_ITEM.lift;
+        const face = new THREE.Group();
+        face.add(m.obj);
+        built = { obj: face, parts: new Map(), mats: m.mats };
         hw = 0.12; h = 0.24;
       } else if (kind === 'arrow' && this.atlas.entityTextures.get('arrow')) {
         const m = this.material(this.atlas.entityTextures.get('arrow')!);
@@ -2322,10 +2403,13 @@ export class EntityRenderer {
         v.obj.rotation.order = 'YXZ';
         v.obj.rotation.set((Math.floor(v.extra / 4) % 256) / 255 * Math.PI - Math.PI / 2, v.yaw, 0);
       } else if (v.kind === 'arrow' && v.type === I.WIND_CHARGE) {
-        v.obj.rotation.set(v.age * 0.4, v.age * 0.7, 0);
-        if (this.particles && Math.random() < dt * 30) this.particles.puff(v.x, v.y, v.z, 0.88, 0.92, 1, 1, 0.4, 0, 0.1, 0.3);
+        v.obj.rotation.set(0, 0, 0);
+        const spin = v.age * 16 * Math.PI / 180, w = v.parts.get('wind'), c = v.parts.get('core');
+        if (w) w.rotation.y = spin;
+        if (c) c.rotation.y = -spin;
+        for (const m of v.mats) if (m.uniforms.uUvOff) m.uniforms.uUvOff.value.x = (v.age * 0.03) % 1;
       } else if (v.kind === 'arrow' && v.type > 0) {
-        v.obj.rotation.set(0, v.age * 0.25, 0);
+        if (this.cam) v.obj.quaternion.copy(this.cam.quaternion);
       } else if (v.kind === 'arrow') {
         const a = v as EntityView & { py?: number; px?: number; pz?: number; ay?: number; ap?: number };
         if (a.px !== undefined) {
@@ -2401,7 +2485,7 @@ export class EntityRenderer {
         }
         if (mtype === 'fernhen') { const f = (v.flap ??= newFlap()); stepFlap(f, (v.vy ?? 0) < -0.6, dt * 20); wing = wingAngle(f); }
         if (v.spec && v.rig) {
-          animateVanilla(v.spec, v.rig, { headYaw: look?.yaw, headPitch: look?.pitch, wing, sit: (v.flags & 32) !== 0 && (mtype === 'greyfang' || mtype === 'hearthpaw'), ls: limbPhase(v.walk, baby), amt: gliding ? 0 : Math.min(1, speed / 5), age: v.age, pitch: gliding ? Math.PI / 4 : v.kind === 'player' ? v.pitch : 0, aggressive, attack: v.swing > 0 ? 1 - v.swing : 0, crouch: v.kind === 'player' && (v.flags & 2) !== 0 && !v.swimT, type: mtype, swim: v.swimT ?? 0, crawl: (v.flags & 16384) !== 0 && (v.flags & 16) === 0, squish: v.squish, cold: (v.flags & 32) !== 0 && mtype === 'lavastrider', riding: v.kind === 'player' && !!(v.flags & 8192), ...this.holdState(v), ...(mtype === 'piglin' && (v.flags & 32) && aggressive ? { xbow: true } : {}), ...(mtype === 'shellward' ? { peek: this.shulkerPeek(v, dt) } : {}), ...(ILLAGERS.has(mtype as MobType) ? { ib: v.extra >> 8, riding: ((v.extra >> 8) & IB_RIDDEN) !== 0 } : {}), ...(VEIL_TYPES.has(mtype as MobType) ? { eb: v.extra >> 9 } : {}), ...(mtype === 'echomaw' || mtype === 'cogling' ? { eb: v.extra >> 8 } : {}) });
+          animateVanilla(v.spec, v.rig, { headYaw: look?.yaw, headPitch: look?.pitch, wing, sit: (v.flags & 32) !== 0 && (mtype === 'greyfang' || mtype === 'hearthpaw'), ls: limbPhase(v.walk, baby), amt: gliding ? 0 : Math.min(1, speed / 5), age: v.age, pitch: gliding ? Math.PI / 4 : v.kind === 'player' ? v.pitch : 0, aggressive, attack: v.swing > 0 ? 1 - v.swing : 0, crouch: v.kind === 'player' && (v.flags & 2) !== 0 && !v.swimT, type: mtype, swim: v.swimT ?? 0, crawl: (v.flags & 16384) !== 0 && (v.flags & 16) === 0, squish: v.squish, cold: (v.flags & 32) !== 0 && mtype === 'lavastrider', riding: v.kind === 'player' && !!(v.flags & 8192), ...this.holdState(v), ...(mtype === 'piglin' && (v.flags & 32) && aggressive ? { xbow: true } : {}), ...(mtype === 'shellward' ? { peek: this.shulkerPeek(v, dt) } : {}), ...(ILLAGERS.has(mtype as MobType) ? { ib: v.extra >> 8, riding: ((v.extra >> 8) & IB_RIDDEN) !== 0 } : {}), ...(VEIL_TYPES.has(mtype as MobType) ? { eb: v.extra >> 9 } : {}), ...(mtype === 'echomaw' || mtype === 'cogling' ? { eb: v.extra >> 8 } : {}), ...(mtype === 'cogling' ? { reach: this.reachOf(v, v.extra >> 8) } : {}), ...(mtype === 'gnarlwatch' ? { twitch: this.twitchOf(v, v.extra >> 9) } : {}) });
           if (mtype === 'shellward') this.attachShulker(v);
         } else {
           this.animateSimple(v, Math.min(1, speed / 5), aggressive, mtype, baby, look);
@@ -2410,6 +2494,7 @@ export class EntityRenderer {
         if (v.kind === 'mob' && WILD_TYPES.has(mtype as MobType)) this.animateWild(v, mtype as MobType, speed, dt);
         if (v.kind === 'mob' && !v.rig && ILLAGERS.has(mtype as MobType)) this.animateRaid(v, mtype as MobType, speed);
         if (v.kind === 'mob' && (mtype === 'echomaw' || mtype === 'cogling')) this.animateEcho(v, mtype as MobType, speed);
+        if (v.kind === 'mob' && !v.rig && mtype === 'gnarlwatch') this.animateCreak(v);
         if (v.kind === 'player') {
           const swimming = (v.flags & 16384) !== 0 || ((v.flags & 16) !== 0 && (v.flags & 4) !== 0);
           v.swimT = Math.max(0, Math.min(1, (v.swimT ?? 0) + (swimming ? dt : -dt) * 5));

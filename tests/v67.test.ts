@@ -217,7 +217,7 @@ describe('v67 water lips', () => {
 
 describe('v67 release', () => {
   it('bumps the version and asks every older client to update', () => {
-    expect(GAME_VERSION >= '0.67.0').toBe(true);
+    expect(GAME_VERSION.localeCompare('0.67.0', undefined, { numeric: true }) >= 0).toBe(true);
     expect(PROTOCOL_VERSION).toBeGreaterThanOrEqual(54);
     expect(MIN_PROTOCOL_VERSION).toBeGreaterThanOrEqual(54);
     expect(Math.max(MIN_PROTOCOL_VERSION, CONTINUUM_PROTOCOL)).toBeGreaterThanOrEqual(54);

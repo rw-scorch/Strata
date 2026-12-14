@@ -353,7 +353,7 @@ describe('Paleveil world generation and versions', () => {
   });
 
   it('bumps the game, protocol and generation level for Paleveil', () => {
-    expect(GAME_VERSION >= '0.81.0').toBe(true);
+    expect(GAME_VERSION.localeCompare('0.81.0', undefined, { numeric: true }) >= 0).toBe(true);
     expect(PROTOCOL_VERSION).toBeGreaterThanOrEqual(67);
     expect(MIN_PROTOCOL_VERSION).toBeGreaterThanOrEqual(67);
     expect(GEN_LEVEL).toBeGreaterThanOrEqual(PALE_LEVEL);

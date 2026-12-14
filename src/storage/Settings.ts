@@ -273,6 +273,16 @@ export function supporterCache(): SupporterStatus | null {
   } catch { return null; }
 }
 
+export async function staffRole(): Promise<'owner' | 'admin' | 'mod' | null> {
+  const acc = getAccount();
+  if (!acc) return null;
+  try {
+    const base = ((import.meta.env.VITE_SERVER_URL as string | undefined) ?? '').replace(/\/$/, '');
+    const r = (await (await fetch(`${base}/api/staff/me`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ id: acc.id, secret: acc.secret }) })).json()) as { role?: string | null };
+    return r.role === 'owner' || r.role === 'admin' || r.role === 'mod' ? r.role : null;
+  } catch { return null; }
+}
+
 export function localSupporterColor(): string | undefined {
   const v = supporterCache();
   return v?.active && v.until > Date.now() - 3 * 86400_000 ? v.color ?? '#ffcc33' : undefined;

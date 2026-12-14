@@ -326,9 +326,10 @@ describe('copper golem like Java', () => {
     w.add('ann', 4.5, 4.5);
     const g = w.mob('cogling', 0.5, 0.5);
     g.oxid = 3; g.held = { id: I.STICK, count: 5 }; g.yaw = 0;
-    w.ticks(3000);
+    let at: [number, number] = [0, 0];
+    w.ticks(3000, () => { if (w.sim.entities.has(g.id)) at = [Math.floor(g.x), Math.floor(g.z)]; });
     expect(w.sim.entities.has(g.id)).toBe(false);
-    const v = w.get(0, G + 1, 0);
+    const v = w.get(at[0], G + 1, at[1]);
     expect(blockId(v)).toBe(statueId(3));
     const sticks = [...w.sim.entities.values()].filter((e) => e.kind === 'item' && e.item?.id === I.STICK).reduce((n, e) => n + e.item!.count, 0);
     expect(sticks).toBe(5);
@@ -426,6 +427,7 @@ describe('copper golem sorting like Java', () => {
     w.set(14, G + 1, 0, makeBlock(B.CHEST));
     w.priv.ensureBlockEntity(14, G + 1, 0);
     const g = w.mob('cogling', 1.5, 0.5);
+    g.sortCd = 0;
     w.ticks(40);
     expect(g.held).toBeUndefined();
     w.ticks(60);
@@ -537,7 +539,7 @@ import { IMPORTER_VERSION } from '../src/resources/ResourcePackImporter';
 
 describe('v98 release', () => {
   it('bumps the version', () => {
-    expect(GAME_VERSION >= '0.98.0').toBe(true);
+    expect(GAME_VERSION.localeCompare('0.98.0', undefined, { numeric: true }) >= 0).toBe(true);
     expect(PROTOCOL_VERSION).toBeGreaterThanOrEqual(84);
     expect(MIN_PROTOCOL_VERSION).toBeGreaterThanOrEqual(84);
     expect(IMPORTER_VERSION).toBeGreaterThanOrEqual(50);

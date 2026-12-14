@@ -1,10 +1,11 @@
 import { DRAGON_HEAD_PARTS, headBox, headLocalFace, headTileKey } from '../core/dragonHead';
 import type { BlockArray } from '../core/chunk';
 import { WORLD_HEIGHT } from '../core/constants';
+import { LECTERN_BOOK } from '../core/blocks';
 import { EB, orientBox, VB, skullBox, GHAST_BOX, ghastHydration, heartState, SKULL_WALL, OB, isStem, isAttachedStem, isFlowerbed, COCOA_AGE, isCoralFan, FAN_WALL, isBulbId, BULB_UNLIT, BULB_POWERED, COPPER_INFO, isCopperChest, copperChestStage } from '../core/blocks';
-import { IB, TB, BLOCKS, B, OPAQUE, LIGHT_FILTER, LIGHT_EMIT, DOOR_OPEN, DOOR_UPPER, doorFacing, edgeBox, FACING_DIRS, isWaterPlant, SHAPE_MATS, shapeBoxes, customBoxes, fenceBoxes, shapeMatIndex, connMask, connVisual, wallPost, gateVisual, isWall, isStainedPane, STAINED_PANE_BASE, COLORS, CROPS, tix, trapdoorBox, isTrapdoor, bid, isBaseId, ID_LIMIT, CB, DL_TILT_SHIFT, SMALL_UPPER, DRIP_DOWN, DRIP_THICK, SENSOR_ACTIVE, FRAME_EYE, CHORUS_DEAD, emitOf, CAMPFIRE_LIT, LANTERN_HANGING, isLogLike, makeBlock, PB, SHELF_GROWN, FB, isBed, bedColor, woolId, BED_HEAD, isDoublePlant, DOUBLE_TEX, DOUBLE_UPPER, FLOWER_POT, isShelf, SHELF_POWERED, SHELF_CHAIN_SHIFT, WB } from '../core/blocks';
+import { KB, isButtonBlock, isPlateBlock, plateLevel, IB, TB, BLOCKS, B, OPAQUE, LIGHT_FILTER, LIGHT_EMIT, DOOR_OPEN, DOOR_UPPER, doorFacing, edgeBox, FACING_DIRS, isWaterPlant, SHAPE_MATS, shapeBoxes, customBoxes, fenceBoxes, shapeMatIndex, connMask, connVisual, wallPost, gateVisual, isWall, isStainedPane, STAINED_PANE_BASE, COLORS, CROPS, tix, trapdoorBox, isTrapdoor, bid, isBaseId, ID_LIMIT, CB, DL_TILT_SHIFT, SMALL_UPPER, DRIP_DOWN, DRIP_THICK, SENSOR_ACTIVE, FRAME_EYE, CHORUS_DEAD, emitOf, CAMPFIRE_LIT, LANTERN_HANGING, isLogLike, makeBlock, PB, SHELF_GROWN, FB, isBed, bedColor, woolId, BED_HEAD, isDoublePlant, DOUBLE_TEX, DOUBLE_UPPER, FLOWER_POT, isShelf, SHELF_POWERED, SHELF_CHAIN_SHIFT, WB } from '../core/blocks';
 import { pottedPlant } from '../core/pot';
-import { wireShape } from '../core/sim/redstone';
+import { wireShape, DIR6, attachOut, TW_ATTACHED, HOOK_ATTACHED } from '../core/sim/redstone';
 import { fluidHeight } from '../core/sim/fluids';
 import { bake, MODELS, facingRot, type BakedFace, type ModelElement, type Dir } from './blockModel';
 
@@ -696,7 +697,7 @@ export function meshChunk(ctx: MesherContext, cx: number, cz: number, chunks: (B
     if (code < 5) continue;
     if (code === 12) { if (listed) chests.push(x, y, z, ((v >>> 8) & 3) | (id === 1328 ? 4 : isCopperChest(id) ? (2 + copperChestStage(id)) << 2 : 0)); continue; }
     if (code === 24) { if (listed) signs.push(x, y, z, v); continue; }
-    if (listed && isShelf(id)) signs.push(x, y, z, v);
+    if (listed && (isShelf(id) || (id === B.LECTERN && (v >>> 8) & LECTERN_BOOK))) signs.push(x, y, z, v);
     special(ctx, code, id, v, x, y, z, rx, rz, smooth);
   }
   const f0 = part ? part[0] : 0, f1 = part ? part[1] : SECTIONS - 1;
@@ -1301,6 +1302,10 @@ function special(ctx: MesherContext, code: number, id: number, v: number, x: num
         modelMesh(`turtle_egg${n}`, () => MODELS.turtleEgg(n), { x: 0, y: 0 }, { t: tex }, x, y, z, sk, bl, 0, 0);
         break;
       }
+      if (id === B.LECTERN) {
+        modelMesh('lectern', () => MODELS.lectern, { x: 0, y: (meta & 3) * 90 }, { sides: tl[id * FS], top: tl[id * FS + 2], base: tl[id * FS + 3], front: tl[id * FS + 5], bottom: tl[B.OAK_PLANKS * FS] }, x, y, z, sk, bl, meta & 3, TE);
+        break;
+      }
       if (id === B.BREWING_STAND) {
         const m = meta & 7;
         modelMesh(`brewing_stand${m}`, () => MODELS.brewingStand(m), { x: 0, y: 0 }, { stand: tl[id * FS], base: tl[id * FS + 2] }, x, y, z, sk, bl, 0, TE);
@@ -1523,12 +1528,17 @@ function special(ctx: MesherContext, code: number, id: number, v: number, x: num
       }
       const cb = customBoxes(v);
       const anvil = id === B.ANVIL, ew = anvil && (meta & 1) === 1;
+      const inputFace = id === KB.CALIBRATED_SCULK_SENSOR ? [5, 0, 4, 1][(meta >> 2) & 3] : -1;
       cb.forEach((b, i) => {
         const top = !anvil || i === cb.length - 1;
-        boxFaces(builders[0], x + b[0], y + b[1], z + b[2], x + b[3], y + b[4], z + b[5], (d) => tl[id * FS + (d === 2 && !top ? 0 : d)], sk, bl, 255, 255, 255, undefined,
+        boxFaces(builders[0], x + b[0], y + b[1], z + b[2], x + b[3], y + b[4], z + b[5], (d) => (d === inputFace ? tl[id * FS + 6] : tl[id * FS + (d === 2 && !top ? 0 : d)]), sk, bl, 255, 255, 255, undefined,
           ew ? (d) => (d === 2 && top ? [[b[5], b[0]], [b[5], b[3]], [b[2], b[3]], [b[2], b[0]]] : null) : undefined, TE);
       });
-      if (id === CB.SCULK_SENSOR) {
+      if (id === KB.CALIBRATED_SCULK_SENSOR) {
+        const am = tl[EB.AMETHYST_CLUSTER * FS + 4], uvq = [[0, 1], [1, 1], [1, 0], [0, 0]], h = 5 / 16;
+        if (am >= 0) for (const [ax, az, bx, bz] of [[-h, -h, h, h], [-h, h, h, -h]]) quadRaw(builders[1], [[x + 0.5 + ax, y + 0.5, z + 0.5 + az], [x + 0.5 + bx, y + 0.5, z + 0.5 + bz], [x + 0.5 + bx, y + 1, z + 0.5 + bz], [x + 0.5 + ax, y + 1, z + 0.5 + az]], uvq, am, sk, bl, 230, 255, 255, 255, 0, true);
+      }
+      if (id === CB.SCULK_SENSOR || id === KB.CALIBRATED_SCULK_SENSOR) {
         const t = meta & SENSOR_ACTIVE ? ctx.atlas.special.sculk_sensor_tendril_active : ctx.atlas.special.sculk_sensor_tendril_inactive, uvq = [[0, 1], [1, 1], [1, 0], [0, 0]];
         for (const [ax, az] of [[3, 3], [12, 3], [3, 12], [12, 12]]) {
           const cx2 = x + ax / 16, cz2 = z + az / 16, h = 4 / 16;
@@ -1816,9 +1826,38 @@ function redstoneMesh(ctx: MesherContext, id: number, v: number, x: number, y: n
     }
     return;
   }
-  if (id === B.LEVER || id === B.STONE_BUTTON || id === B.OAK_BUTTON || id === B.STONE_PRESSURE_PLATE || id === B.OAK_PRESSURE_PLATE) {
+  if (id === KB.TRIPWIRE) {
+    const get = (a: number, b: number, c: number) => (b < 0 || b >= H ? 0 : region[ridx(a - x + rx, b, c - z + rz)]);
+    const links = (dx: number, dz: number) => {
+      const n = get(x + dx, y, z + dz), nid = (n & 0xff) | ((n >>> 8) & 0xf00);
+      if (nid === KB.TRIPWIRE) return true;
+      if (nid !== KB.TRIPWIRE_HOOK) return false;
+      const [ox, , oz] = DIR6[attachOut((n >>> 8) & 7)];
+      return ox === -dx && oz === -dz;
+    };
+    const e = links(1, 0), w = links(-1, 0), n = links(0, -1), s = links(0, 1);
+    const alongX = e || w || !(n || s), alongZ = n || s || !(e || w);
+    const h = y + ((meta & TW_ATTACHED) ? 1.5 / 16 : 0.5 / 16), tile = tiles[id * FS];
+    if (alongX) quadRaw(cut, [[x, h, z + 8.5 / 16], [x + 1, h, z + 8.5 / 16], [x + 1, h, z + 7.5 / 16], [x, h, z + 7.5 / 16]], [[0, 8 / 16], [1, 8 / 16], [1, 6 / 16], [0, 6 / 16]], tile, sk, bl, 255, 255, 255, 255, 0, true);
+    if (alongZ) quadRaw(cut, [[x + 7.5 / 16, h, z + 1], [x + 8.5 / 16, h, z + 1], [x + 8.5 / 16, h, z], [x + 7.5 / 16, h, z]], [[1, 6 / 16], [1, 8 / 16], [0, 8 / 16], [0, 6 / 16]], tile, sk, bl, 255, 255, 255, 255, 0, true);
+    return;
+  }
+  if (id === KB.TRIPWIRE_HOOK) {
+    const face = meta & 7, attached = !!(meta & HOOK_ATTACHED);
+    const wood = () => tiles[id * FS], hook = () => tiles[id * FS + 2], line = tiles[id * FS + 4];
+    box(placeBox(face, [6 / 16, 0, 1 / 16, 10 / 16, 2 / 16, 9 / 16]), wood);
+    box(placeBox(face, attached ? [7.5 / 16, 2 / 16, 1 / 16, 8.5 / 16, 10 / 16, 2.5 / 16] : [7.5 / 16, 2 / 16, 4 / 16, 8.5 / 16, 6 / 16, 5.5 / 16]), hook);
+    if (attached) {
+      const b = placeBox(face, [7.75 / 16, 10 / 16, 1.5 / 16, 8.25 / 16, 1, 1.5 / 16]);
+      const h = y + 1.5 / 16;
+      if (b[0] === b[3] || b[3] - b[0] < 0.1) quadRaw(cut, [[x + 7.5 / 16, h, z + b[5]], [x + 8.5 / 16, h, z + b[5]], [x + 8.5 / 16, h, z + b[2]], [x + 7.5 / 16, h, z + b[2]]], [[1, 6 / 16], [1, 8 / 16], [0, 8 / 16], [0, 6 / 16]], line, sk, bl, 255, 255, 255, 255, 0, true);
+      else quadRaw(cut, [[x + b[0], h, z + 8.5 / 16], [x + b[3], h, z + 8.5 / 16], [x + b[3], h, z + 7.5 / 16], [x + b[0], h, z + 7.5 / 16]], [[0, 8 / 16], [1, 8 / 16], [1, 6 / 16], [0, 6 / 16]], line, sk, bl, 255, 255, 255, 255, 0, true);
+    }
+    return;
+  }
+  if (id === B.LEVER || isButtonBlock(id) || isPlateBlock(id)) {
     const t = (d: number) => tiles[id * FS + d];
-    if (id === B.STONE_PRESSURE_PLATE || id === B.OAK_PRESSURE_PLATE) { box([1 / 16, 0, 1 / 16, 15 / 16, meta & 1 ? 0.5 / 16 : 1 / 16, 15 / 16], t); return; }
+    if (isPlateBlock(id)) { box([1 / 16, 0, 1 / 16, 15 / 16, plateLevel(id, meta & 255) ? 0.5 / 16 : 1 / 16, 15 / 16], t); return; }
     const face = meta & 7, on = !!(meta & 8);
     if (id !== B.LEVER) {
       const hgt = on ? 1 / 16 : 2 / 16;

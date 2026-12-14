@@ -2,7 +2,7 @@ import type { MapMark } from '../core/maps';
 import type { ClientMap } from './Session';
 import type { EarthData } from '../core/earth/EarthData';
 import type { Blueprint } from '../core/blueprint';
-import { localSupporterColor } from '../storage/Settings';
+import { localSupporterColor, staffRole } from '../storage/Settings';
 import { GenRegistry, GEN_LEVEL, LEGACY_LEVEL } from '../core/worldgen/genLevel';
 import { ruleSnapshot } from '../core/sim/WorldSim';
 import { fitBorder } from '../core/dimension';
@@ -45,6 +45,7 @@ export class LocalSession implements GameSession {
       seed: meta.seed, store: chunks, gen, difficulty: meta.difficulty, emit: (e) => this.onEvent(e),
       validateMoves: false, authoritative: true, spawn: state?.spawn ?? undefined,
     });
+    gen.levelAt = (cx, cz) => this.levels.level(cx, cz, false);
     this.sim.settings.cheats = state?.cheats ?? meta.mode === 'creative';
     if (meta.arena) this.sim.game = new Minigame(this.sim, meta.arena);
     this.sim.settings.dayCycle = state?.dayCycle ?? true;
@@ -84,9 +85,11 @@ export class LocalSession implements GameSession {
       this.flying = s.flying;
       if (s.homes) p.homes = s.homes;
       if (s.back) p.back = s.back;
+      if (Array.isArray(s.pearls)) p.pearls = s.pearls.filter((q) => q && [q.x, q.y, q.z, q.vx, q.vy, q.vz].every(Number.isFinite)).slice(0, 64);
     }
     p.supporter = localSupporterColor();
     this.me = p;
+    if (!meta.arena) void staffRole().then((r) => { if (r && this.me === p) p.staff = r; });
     this.pendingMobs = state?.mobs ?? [];
     this.sim.villagersLoad(state?.villagers);
     if (state?.fixtures) this.sim.loadFixtures(state.fixtures);
@@ -161,7 +164,7 @@ export class LocalSession implements GameSession {
     const k = chunkKey(cx, cz);
     if (this.beChunks.has(k)) return;
     this.beChunks.add(k);
-    for (const e of ents) this.sim.addGeneratedChest(cx * 16 + e.x, e.y, cz * 16 + e.z, e.items, e.type, e.mob, e.face, e.yaw);
+    for (const e of ents) this.sim.addGeneratedChest(cx * 16 + e.x, e.y, cz * 16 + e.z, e.items, e.type, e.mob, e.face, e.yaw, e.sh);
   }
 
   private emitVitals(): void {
@@ -198,6 +201,7 @@ export class LocalSession implements GameSession {
       case 'decor': ev.sign?.(e.x, e.y, e.z); return;
       case 'map': this.mapVer.set(e.id, (this.mapVer.get(e.id) ?? 0) + 1); return;
       case 'signEdit': if (e.p === this.me) ev.signEdit?.(e.x, e.y, e.z, e.b); return;
+      case 'lectern': if (e.to === this.me.id) ev.lectern?.(e.x, e.y, e.z, e.book, e.page); return;
       case 'screen': {
         const sc = e.p.screen;
         ev.screen(sc.type, sc.x, sc.y, sc.z, e.p.screenTitle);
@@ -218,6 +222,7 @@ export class LocalSession implements GameSession {
       case 'knock': if (e.p === this.me) ev.knock?.(e.x, e.y, e.z, !!e.set, e.spin ?? 0); return;
       case 'effect': if (e.p === this.me) ev.effect?.(e.k, e.t); return;
       case 'dark': if (e.p === this.me) ev.dark?.(e.t); return;
+      case 'rsdebug': if (e.p === this.me) ev.redstoneLens?.(e.t, e.order, e.power, !!e.off); return;
       case 'sleep': if (e.p === this.me) ev.sleep?.(e.on, e.x, e.y, e.z, e.f); return;
       case 'travel': if (e.p === this.me) ev.travel?.(e.phase, e.nether, e.end); return;
       case 'boom': ev.boom?.(e.x, e.y, e.z, e.r); return;
@@ -230,7 +235,7 @@ export class LocalSession implements GameSession {
       case 'title': if (!e.to || e.to === this.me.id) ev.title(e.text, e.sub); return;
       case 'crucible': ev.crucible?.(e.v); return;
       case 'mobname': ev.mobName?.(String(e.id), e.name); return;
-      case 'trade': if (e.p === this.me) ev.trade?.({ id: String(e.v.id), prof: e.v.prof ?? 0, xp: e.v.vxp ?? 0, uses: [...(e.v.uses ?? [])], seed: e.v.tseed ?? 0, vt: e.v.vt ?? 0, cut: this.sim.tradeCut(e.p, e.v) }); return;
+      case 'trade': if (e.p === this.me) ev.trade?.({ id: String(e.v.id), prof: e.v.prof ?? 0, xp: e.v.vxp ?? 0, uses: [...(e.v.uses ?? [])], seed: e.v.tseed ?? 0, vt: e.v.vt ?? 0, cut: this.sim.tradeCut(e.p, e.v), ...(e.v.dem?.length ? { dem: [...e.v.dem] } : {}) }); return;
       case 'reject': return;
     }
   }
@@ -279,6 +284,9 @@ export class LocalSession implements GameSession {
   enchant(i: number): void { this.sim.enchant(this.me, i); }
   anvil(n: string | null): void { this.sim.anvil(this.me, n); }
   editSign(x: number, y: number, z: number, lines: string[]): void { this.sim.editSign(this.me, x, y, z, lines); }
+  editBook(slot: number, pages: string[], title?: string): void { this.sim.editBook(this.me, slot, pages, title); }
+  lecternPage(x: number, y: number, z: number, page: number): void { this.sim.lecternPage(this.me, x, y, z, page); }
+  lecternTake(x: number, y: number, z: number): void { this.sim.lecternTake(this.me, x, y, z); }
   attack(id: string): void { this.sim.setNow(performance.now()); this.sim.attack(this.me, Number(id)); }
   attackPlayer(): void { /* single player */ }
   invOp(op: InvOp): void { this.sim.invOp(this.me, op); this.ev.inventory(this.me.inv); }
@@ -332,7 +340,7 @@ export class LocalSession implements GameSession {
     this.meta.mode = this.me.mode;
     if (this.sim.charter !== 'frontier') this.meta.charter = this.sim.charter; else delete this.meta.charter;
     await WorldStorage.saveState(this.meta, {
-      player: { x: p.x, y: p.y, z: p.z, yaw: p.yaw, pitch: p.pitch, mode: p.mode, flying: this.flying, inv: p.inv, health: p.health, food: p.food, sat: p.sat, air: p.air, xp: p.xp, dead: p.dead, spawn: p.spawn, anchor: p.anchor, bedAt: p.bedAt, awake: p.awake ?? 0, homes: p.homes, back: p.back },
+      player: { x: p.x, y: p.y, z: p.z, yaw: p.yaw, pitch: p.pitch, mode: p.mode, flying: this.flying, inv: p.inv, health: p.health, food: p.food, sat: p.sat, air: p.air, xp: p.xp, dead: p.dead, spawn: p.spawn, anchor: p.anchor, bedAt: p.bedAt, awake: p.awake ?? 0, homes: p.homes, back: p.back, pearls: this.sim.pearlsOf(p.id) },
       time: this.sim.time, weather: this.sim.weather, weatherTimer: this.sim.weatherTimer, spawn: this.sim.spawn, end: this.sim.endState,
       blockEntities: [...this.sim.blockEntities.entries()].filter(([k]) => !k.includes(',-64,')), beChunks: [...this.beChunks], mobs, fixtures: this.sim.fixtures(), claims: this.sim.claims.size ? this.sim.claims.save() : undefined,
       dayCycle: this.sim.settings.dayCycle, cheats: this.sim.settings.cheats,

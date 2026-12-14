@@ -1,9 +1,11 @@
 import { addTemplates, templateId } from '../trims';
-import { B, CB, NB, CHAIN, FRAME_EYE, makeBlock, FACING_DIRS, SHAPE_MATS, shapeBlock, SLAB_TOP, STAIRS_UP, sp, SPECIES, FENCE_BASE } from '../blocks';
-import { I, toolId, armorId } from '../items';
+import { B, CB, NB, DB, CHAIN, FRAME_EYE, HEAVY_CORE, makeBlock, FACING_DIRS, SHAPE_MATS, shapeBlock, SLAB_TOP, STAIRS_UP, sp, SPECIES, FENCE_BASE } from '../blocks';
+import { I, toolId, armorId, SHERD_NAMES, ITEM_BY_KEY } from '../items';
 import { Rng, hash2, mix32 } from '../rng';
 import type { ItemStack } from '../inventory';
+import { PT } from '../brewing';
 import type { GenBlockEntity } from './WorldGenerator';
+import { JavaRandom, selectEnchants } from '../enchants';
 
 export interface Box { x0: number; y0: number; z0: number; x1: number; y1: number; z1: number }
 type Side = 0 | 1 | 2 | 3;
@@ -20,9 +22,10 @@ export interface Piece {
   ents?: GenBlockEntity[];
   doorY?: number[];
   fy?: [number, number];
+  jo?: [number, number, number, number];
 }
 
-export interface StructurePlan { type: 'stronghold' | 'trial'; id: string; bounds: Box; pieces: Piece[]; x: number; y: number; z: number; v2?: boolean; v3?: boolean }
+export interface StructurePlan { type: 'stronghold' | 'trial'; id: string; bounds: Box; pieces: Piece[]; x: number; y: number; z: number; v2?: boolean; v3?: boolean; v4?: boolean; java?: boolean }
 
 type Setter = (x: number, y: number, z: number, v: number) => void;
 
@@ -81,7 +84,20 @@ function layout(rng: Rng, start: Piece, st: Style, finalKind: string | null): Pi
   return pieces;
 }
 
-interface Style3 extends Style { stairs: number; rise: [number, number]; minY: number; maxY: number }
+interface JavaRoom { w: number; h: number[]; d: number; door: number; max: number }
+interface Style3 extends Style { stairs: number; rise: [number, number]; minY: number; maxY: number; java?: Record<string, JavaRoom> }
+
+export function orientBox(ex: number, ez: number, dx: number, dz: number, y0: number, w: number, h: number, d: number, door: number): { box: Box; jo: [number, number, number, number] } {
+  const rx = -dz, rz = dx, ox = ex - door * rx, oz = ez - door * rz;
+  const xs = [ox, ox + (d - 1) * dx + (w - 1) * rx], zs = [oz, oz + (d - 1) * dz + (w - 1) * rz];
+  return { box: { x0: Math.min(...xs), x1: Math.max(...xs), y0, y1: y0 + h - 1, z0: Math.min(...zs), z1: Math.max(...zs) }, jo: [ox, oz, dx, dz] };
+}
+
+export function toLocal(p: Piece, x: number, z: number): [number, number] {
+  const [ox, oz, dx, dz] = p.jo!;
+  const ax = x - ox, az = z - oz;
+  return [ax * -dz + az * dx + 0, ax * dx + az * dz + 0];
+}
 
 const LEVELS: Record<string, [number, Side[] | null][]> = {
   balcony: [[0, null], [5, null]],
@@ -97,8 +113,26 @@ function doorLevels(kind: string, side: Side): number[] {
   return l.filter(([, sides]) => !sides || sides.includes(side)).map(([o]) => o);
 }
 
+function javaFinal(pieces: Piece[], start: Piece, depthOf: Map<Piece, number>, J: JavaRoom, kind: string, st: Style3): boolean {
+  const cands = pieces.filter((r) => r !== start && r.room && !r.jo && r.doors.length === 1 && r.doorY?.[0] === r.box.y0);
+  cands.sort((a, b) => (depthOf.get(b) ?? 0) - (depthOf.get(a) ?? 0));
+  for (const r of cands) {
+    const b = r.box, s0 = r.doors[0], [ddx, ddz] = DIRS[s0];
+    const cx = (b.x0 + b.x1) >> 1, cz = (b.z0 + b.z1) >> 1;
+    const ex = ddx > 0 ? b.x1 : ddx < 0 ? b.x0 : cx, ez = ddz > 0 ? b.z1 : ddz < 0 ? b.z0 : cz;
+    for (const h of J.h) {
+      const o = orientBox(ex, ez, -ddx, -ddz, b.y0, J.w, h, J.d, J.door);
+      if (o.box.y0 < st.minY || pieces.some((p) => p !== r && overlaps(p.box, o.box))) continue;
+      r.box = o.box; r.jo = o.jo; r.kind = kind;
+      return true;
+    }
+  }
+  return false;
+}
+
 function layout3(rng: Rng, start: Piece, st: Style3, finalKind: string | null): Piece[] {
   start.doorY = [];
+  const depthOf = new Map<Piece, number>();
   const pieces: Piece[] = [start];
   const open: { room: Piece; depth: number }[] = [{ room: start, depth: 0 }];
   let deepest: { room: Piece; depth: number } = open[0];
@@ -129,22 +163,42 @@ function layout3(rng: Rng, start: Piece, st: Style3, finalKind: string | null): 
       let pick = rng.next() * total, kind = st.rooms[0][0];
       for (const [k, w] of st.rooms) { if ((pick -= w) < 0) { kind = k; break; } }
       const back = ((side + 2) % 4) as Side;
-      const [w, h, d] = st.size(kind, rng);
-      const inLv = doorLevels(kind, back);
-      const y0 = f1 - inLv[rng.int(inLv.length)];
-      const ncx = dx ? fx + dx * (Math.floor(w / 2) + 1) : cx, ncz = dz ? fz + dz * (Math.floor(d / 2) + 1) : cz;
-      const room: Piece = { kind, room: true, doors: [back], doorY: [f1], seed: rng.nextU32(), box: roomBox(ncx, y0, ncz, w, h, d) };
-      if (room.box.y0 < st.minY || room.box.y1 > st.maxY || lo < st.minY) continue;
-      if (pieces.some((p) => overlaps(p.box, cor.box) || overlaps(p.box, room.box))) continue;
+      const J = st.java?.[kind];
+      let room: Piece;
+      if (J) {
+        if (pieces.filter((q) => q.kind === kind).length >= J.max || lo < st.minY) continue;
+        const seed = rng.nextU32();
+        const ex = dx ? fx + dx : cx, ez = dz ? fz + dz : cz;
+        let found: Piece | null = null;
+        for (const h of J.h) {
+          const o = orientBox(ex, ez, dx, dz, f1, J.w, h, J.d, J.door);
+          if (o.box.y1 > st.maxY || pieces.some((p) => overlaps(p.box, cor.box) || overlaps(p.box, o.box))) continue;
+          found = { kind, room: true, doors: [back], doorY: [f1], seed, box: o.box, jo: o.jo };
+          break;
+        }
+        if (!found) continue;
+        room = found;
+      } else {
+        const [w, h, d] = st.size(kind, rng);
+        const inLv = doorLevels(kind, back);
+        const y0 = f1 - inLv[rng.int(inLv.length)];
+        const ncx = dx ? fx + dx * (Math.floor(w / 2) + 1) : cx, ncz = dz ? fz + dz * (Math.floor(d / 2) + 1) : cz;
+        room = { kind, room: true, doors: [back], doorY: [f1], seed: rng.nextU32(), box: roomBox(ncx, y0, ncz, w, h, d) };
+        if (room.box.y0 < st.minY || room.box.y1 > st.maxY || lo < st.minY) continue;
+        if (pieces.some((p) => overlaps(p.box, cor.box) || overlaps(p.box, room.box))) continue;
+      }
       cur.room.doors.push(side);
       cur.room.doorY!.push(f0);
       pieces.push(cor, room);
       const next = { room, depth: cur.depth + 1 };
+      depthOf.set(room, next.depth);
+      if (room.jo) { if (pieces.length >= st.maxPieces) break; continue; }
       open.push(next);
-      if (f1 === y0 && (next.depth > deepest.depth || (next.depth === deepest.depth && rng.chance(0.3)))) deepest = next;
+      if (f1 === room.box.y0 && (next.depth > deepest.depth || (next.depth === deepest.depth && rng.chance(0.3)))) deepest = next;
       if (pieces.length >= st.maxPieces) break;
     }
   }
+  if (finalKind && st.java?.[finalKind] && javaFinal(pieces, start, depthOf, st.java[finalKind], finalKind, st)) return pieces;
   if (finalKind && deepest.room !== start) {
     const r = deepest.room;
     const ok = r.doors.length === 1 && r.doorY![0] === r.box.y0;
@@ -192,6 +246,37 @@ export function trialLoot(r: Rng): ItemStack[] {
   return out;
 }
 
+type W = [() => ItemStack, number];
+function pickW(r: Rng, list: W[]): ItemStack {
+  let n = r.next() * list.reduce((t, e) => t + e[1], 0);
+  for (const [f, w] of list) if ((n -= w) < 0) return f();
+  return list[list.length - 1][0]();
+}
+const nOf = (r: Rng, id: number, a: number, b: number, extra: Partial<ItemStack> = {}) => () => ({ id, count: a + r.int(b - a + 1), ...extra });
+const potion = (key: string): ItemStack => ({ id: I.POTION, count: 1, pt: PT[key] });
+
+export function trialTable(r: Rng, ominous: boolean): 'key' | 'cons' {
+  return ominous ? (r.next() * 10 < 3 ? 'key' : 'cons') : (r.chance(0.5) ? 'key' : 'cons');
+}
+
+export function trialReward(r: Rng, table: 'key' | 'cons', ominous: boolean): ItemStack {
+  if (table === 'key') return { id: ominous ? I.OMINOUS_TRIAL_KEY : I.TRIAL_KEY, count: 1 };
+  return ominous
+    ? pickW(r, [[nOf(r, I.STEAK, 2, 4), 3], [nOf(r, I.BAKED_POTATO, 2, 4), 3], [nOf(r, I.GOLDEN_CARROT, 1, 2), 2], [() => potion('regeneration'), 1], [() => potion('strength'), 1]])
+    : pickW(r, [[nOf(r, I.COOKED_PORK, 1, 3), 3], [nOf(r, I.BREAD, 1, 3), 3], [nOf(r, I.BAKED_POTATO, 1, 3), 2], [() => potion('regeneration'), 1], [() => potion('swiftness'), 1]]);
+}
+
+export function ominousVaultLoot(r: Rng): ItemStack[] {
+  const common = (): ItemStack => pickW(r, [[nOf(r, I.EMERALD, 4, 10), 5], [nOf(r, I.WIND_CHARGE, 8, 12), 4], [nOf(r, I.ARROW, 4, 12), 3], [nOf(r, I.AETHERITE, 2, 3), 2], [() => ({ id: I.OMINOUS_BOTTLE, count: 1, tv: 1 + r.int(5) }), 1]]);
+  const book = (k: string, l: number) => () => ({ id: I.ENCHANTED_BOOK, count: 1, en: { [k]: l } });
+  const rare = (): ItemStack => pickW(r, [[nOf(r, B.EMERALD_BLOCK, 1, 1), 5], [nOf(r, B.IRON_BLOCK, 1, 1), 4], [nOf(r, I.CROSSBOW, 1, 1), 4], [nOf(r, I.GOLDEN_APPLE, 1, 1), 3],
+    [nOf(r, toolId(4, 1), 1, 1), 3], [nOf(r, armorId(3, 1), 1, 1), 3], [book('breach', 3 + r.int(2)), 2], [book('density', 3 + r.int(3)), 2], [book('wind_burst', 1), 2], [nOf(r, B.AETHERITE_BLOCK, 1, 1), 1]]);
+  const out: ItemStack[] = [r.next() * 10 < 8 ? rare() : common()];
+  for (let i = 0, n = 1 + r.int(3); i < n; i++) out.push(common());
+  out.push(pickW(r, [[nOf(r, I.GOLDEN_APPLE, 2, 2), 3], [() => ({ id: templateId('flow'), count: 1 }), 3], [nOf(r, I.WIND_CHARGE, 16, 16), 2], [nOf(r, I.DISC_BASE, 1, 1), 1], [nOf(r, HEAVY_CORE, 1, 1), 1]]));
+  return out;
+}
+
 export function vaultLoot(r: Rng): ItemStack[] {
   const out: ItemStack[] = [];
   const t: [number, number, number, number][] = [[I.EMERALD, 2, 4, 3], [I.AETHERITE, 1, 2, 2], [B.IRON_BLOCK, 1, 1, 1], [I.GOLDEN_APPLE, 1, 1, 1], [I.ARROW, 8, 16, 2], [B.COPPER_BLOCK, 1, 2, 2], [toolId(4, 0), 1, 1, 0.3], [toolId(4, 3), 1, 1, 0.3], [I.BOW, 1, 1, 1], [I.WIND_CHARGE, 4, 8, 2]];
@@ -217,8 +302,9 @@ function sbrick(seed: number, x: number, y: number, z: number): number {
   return h < 3 ? B.MOSSY_STONE_BRICKS : h < 5 ? B.CRACKED_STONE_BRICKS : B.STONE_BRICKS;
 }
 
-function decorate(plan: StructurePlan, p: Piece, secret: number): void {
+export function decorate(plan: StructurePlan, p: Piece, secret: number): void {
   if (p.decor) return;
+  if (p.jo && javaRoom(plan, p, secret)) return;
   if (plan.v2 && decorate2(plan, p, secret)) return;
   const d: [number, number, number, number][] = [];
   const ents: GenBlockEntity[] = [];
@@ -300,6 +386,17 @@ function decorate(plan: StructurePlan, p: Piece, secret: number): void {
   p.ents = ents;
 }
 
+export const TRIAL_MOBS4 = ['hollowed', 'rattlebone', 'duskweaver', 'breeze', 'mossbone'];
+const RB_POT = 1400;
+const TRIAL_SHERDS = ['flow', 'guster', 'scrape'].map((k) => SHERD_NAMES.findIndex(([n]) => n === k) + 1);
+export function trialPotSides(r: Rng): number[] { return [0, 1, 2, 3].map(() => (r.chance(0.5) ? 0 : TRIAL_SHERDS[r.int(3)])); }
+export const TRIAL_POT_LOOT: [string, number][] = [['emerald', 125], ['arrow', 100], ['iron_ingot', 100], ['trial_key', 10], ['diamond', 5], ['emerald_block', 5], ['diamond_block', 1]];
+export function trialPotLoot(r: Rng): ItemStack {
+  let x = r.next() * TRIAL_POT_LOOT.reduce((a, [, w]) => a + w, 0);
+  for (const [k, w] of TRIAL_POT_LOOT) { x -= w; if (x < 0) return { id: ITEM_BY_KEY.get(k)!.id, count: 1 }; }
+  return { id: I.EMERALD, count: 1 };
+}
+
 const shapeI = (itemId: number) => Math.max(0, SHAPE_MATS.findIndex((m) => m.id === itemId));
 const stair = (mat: number, f: number, up = false) => shapeBlock(shapeI(mat), true, ((f & 3) << 5) | (up ? STAIRS_UP : 0));
 const slabOf = (mat: number, top = false) => shapeBlock(shapeI(mat), false, top ? SLAB_TOP : 0);
@@ -314,8 +411,9 @@ function decorate2(plan: StructurePlan, p: Piece, secret: number): boolean {
   const st = plan.type === 'stronghold';
   const chest = (x: number, y: number, z: number, table: [number, number, number, number][], f = 0) => { d.push([x, y, z, makeBlock(B.CHEST, f)]); ents.push({ x, y, z, type: 'chest', items: st ? addTemplates(lootFrom(r, table), [['eye', 0.1]]) : lootFrom(r, table) }); };
   const barrel = (x: number, y: number, z: number, table: [number, number, number, number][]) => { d.push([x, y, z, B.BARREL]); ents.push({ x, y, z, type: 'chest', items: lootFrom(r, table) }); };
-  const trial = (x: number, y: number, z: number, mob?: string) => { d.push([x, y, z, B.TRIAL_SPAWNER]); ents.push({ x, y, z, type: 'trial', items: [], mob: mob ?? (plan.v3 ? ['hollowed', 'rattlebone', 'duskweaver', 'breeze'][r.int(4)] : ['hollowed', 'rattlebone', 'duskweaver'][r.int(3)]) }); };
+  const trial = (x: number, y: number, z: number, mob?: string) => { d.push([x, y, z, B.TRIAL_SPAWNER]); ents.push({ x, y, z, type: 'trial', items: [], mob: mob ?? (plan.v4 ? TRIAL_MOBS4[r.int(TRIAL_MOBS4.length)] : plan.v3 ? ['hollowed', 'rattlebone', 'duskweaver', 'breeze'][r.int(4)] : ['hollowed', 'rattlebone', 'duskweaver'][r.int(3)]) }); };
   const lane = (x: number, z: number) => Math.abs(x - cx) <= 1 || Math.abs(z - cz) <= 1;
+  const pot = (x: number, y: number, z: number) => { if (!plan.v4) return; d.push([x, y, z, makeBlock(RB_POT, 0)]); ents.push({ x, y, z, type: 'pot', items: [trialPotLoot(r)], sh: trialPotSides(r) }); };
   const webs = (n: number) => { for (let i = 0; i < n; i++) { const x = b.x0 + 1 + r.int(b.x1 - b.x0 - 1), z = b.z0 + 1 + r.int(b.z1 - b.z0 - 1); if (!lane(x, z)) d.push([x, b.y1 - 1, z, WEB]); } };
   const SB2 = B.STONE_BRICKS, CH = B.CHISELED_STONE_BRICKS;
   const T = B.TUFF_BRICKS, PT = B.POLISHED_TUFF, CT = B.CHISELED_TUFF;
@@ -332,6 +430,7 @@ function decorate2(plan: StructurePlan, p: Piece, secret: number): boolean {
       } else {
         for (let i = 1; i < len; i += 4) { const [x, z] = at(i, 0); d.push([x, b.y1, z, B.COPPER_LAMP]); for (const s2 of [-2, 2]) { const [wx, wz] = at(i, s2); for (let y = fy; y < b.y1; y++) d.push([wx, y, wz, CT]); } }
         for (let i = 0; i < len; i++) { const [x, z] = at(i, 0); d.push([x, b.y0, z, i % 2 ? B.CUT_COPPER : PT]); }
+        for (let i = 3; i < len - 1; i += 4) if (r.chance(0.4)) { const [x, z] = at(i, r.chance(0.5) ? -2 : 2); pot(x, fy, z); }
       }
       break;
     }
@@ -511,12 +610,14 @@ function decorate2(plan: StructurePlan, p: Piece, secret: number): boolean {
       for (const [x, z] of [[cx - 2, cz - 2], [cx + 2, cz - 2], [cx - 2, cz + 2], [cx + 2, cz + 2]]) for (let y = fy; y < b.y1; y++) d.push([x, y, z, y === fy + 2 ? B.COPPER_LAMP : CT]);
       if (r.chance(0.5)) barrel(b.x0 + 1, fy, b.z0 + 1, SUPPLY);
       d.push([b.x1 - 1, fy, b.z1 - 1, B.HAY_BLOCK]);
+      if (r.chance(0.5)) pot(b.x0 + 1, fy, b.z1 - 1);
       break;
     }
     case 'supply': {
       chest(b.x0 + 1, fy, b.z0 + 1, SUPPLY, 2);
       barrel(b.x1 - 1, fy, b.z1 - 1, SUPPLY); barrel(b.x1 - 1, fy, b.z0 + 1, SUPPLY);
       for (let z = b.z0 + 2; z <= b.z1 - 2; z++) if (!lane(b.x0 + 1, z)) { d.push([b.x0 + 1, fy, z, z & 1 ? B.HAY_BLOCK : B.BARREL]); }
+      pot(b.x0 + 1, fy, b.z1 - 1); pot(b.x1 - 2, fy, b.z1 - 1);
       d.push([cx, b.y1, cz, B.COPPER_LAMP]);
       break;
     }
@@ -552,6 +653,88 @@ function decorate2(plan: StructurePlan, p: Piece, secret: number): boolean {
 
 const AIR_B = 0;
 
+export const LIBRARY_POOL: [string, number, number, number][] = [['book', 1, 3, 20], ['paper', 2, 7, 20], ['map', 1, 1, 1], ['compass', 1, 1, 1], ['enchanted_book', 1, 1, 10]];
+
+export function libraryLoot(r: Rng): (ItemStack | null)[] {
+  const items: (ItemStack | null)[] = new Array(27).fill(null);
+  const total = LIBRARY_POOL.reduce((n, e) => n + e[3], 0);
+  const put = (st: ItemStack) => { const free = items.map((x, i) => (x ? -1 : i)).filter((i) => i >= 0); if (free.length) items[free[r.int(free.length)]] = st; };
+  for (let i = 0, n = 2 + r.int(9); i < n; i++) {
+    let x = r.next() * total;
+    for (const [k, a, b, w] of LIBRARY_POOL) {
+      if ((x -= w) >= 0) continue;
+      if (k === 'enchanted_book') {
+        const en = selectEnchants(new JavaRandom(r.nextU32()), I.BOOK, 30);
+        put(en.length ? { id: I.ENCHANTED_BOOK, count: 1, en: Object.fromEntries(en) } : { id: I.BOOK, count: 1 });
+      } else put({ id: k === 'book' ? I.BOOK : k === 'paper' ? I.PAPER : k === 'map' ? I.EMPTY_MAP : I.COMPASS, count: a + r.int(b - a + 1) });
+      break;
+    }
+  }
+  put({ id: templateId('eye'), count: 1 });
+  return items;
+}
+
+function javaRoom(plan: StructurePlan, p: Piece, secret: number): boolean {
+  if (p.kind !== 'library' && p.kind !== 'portal') return false;
+  const d: [number, number, number, number][] = [];
+  const ents: GenBlockEntity[] = [];
+  const r = new Rng(mix32(p.seed ^ secret ^ 0x1b7a));
+  const [ox, oz, dx, dz] = p.jo!, rx = -dz, rz = dx, y0 = p.box.y0;
+  const at = (lx: number, ly: number, lz: number): [number, number, number] => [ox + lz * dx + lx * rx, y0 + ly, oz + lz * dz + lx * rz];
+  const put = (lx: number, ly: number, lz: number, v: number) => { const [x, y, z] = at(lx, ly, lz); d.push([x, y, z, v]); };
+  const fill = (x0: number, y0b: number, z0: number, x1: number, y1: number, z1: number, v: number | (() => number)) => { for (let x = x0; x <= x1; x++) for (let y = y0b; y <= y1; y++) for (let z = z0; z <= z1; z++) put(x, y, z, typeof v === 'number' ? v : v()); };
+  const dirIdx = (vx: number, vz: number) => FACING_DIRS.findIndex(([a, c]) => a === vx && c === vz);
+  const N = dirIdx(dx, dz), S = dirIdx(-dx, -dz), E = dirIdx(rx, rz), W = dirIdx(-rx, -rz);
+  const brick = (lx: number, ly: number, lz: number) => { const [x, y, z] = at(lx, ly, lz); return jbrick(p.seed, x, y, z); };
+  const bricks = (x0: number, y0b: number, z0: number, x1: number, y1: number, z1: number) => { for (let x = x0; x <= x1; x++) for (let y = y0b; y <= y1; y++) for (let z = z0; z <= z1; z++) put(x, y, z, brick(x, y, z)); };
+  const chest = (lx: number, ly: number, lz: number, f: number) => { const [x, y, z] = at(lx, ly, lz); d.push([x, y, z, makeBlock(B.CHEST, f)]); ents.push({ x, y, z, type: 'chest', items: libraryLoot(r) }); };
+  const FENCE = makeBlock(FENCE_BASE), PLANK = B.OAK_PLANKS, SHELF = B.BOOKSHELF, LAVA = B.LAVA;
+  const torchOn = (wallX: number, wallZ: number) => wallTorch(wallX, wallZ);
+  if (p.kind === 'library') {
+    const tall = p.box.y1 - p.box.y0 + 1 > 6;
+    for (let x = 2; x <= 11; x++) for (let y = 1; y <= 4; y++) for (let z = 1; z <= 13; z++) if (r.next() < 0.07) put(x, y, z, WEB);
+    for (let z = 1; z <= 13; z++) {
+      const post = (z - 1) % 4 === 0;
+      for (const x of [1, 12]) { fill(x, 1, z, x, 4, z, post ? PLANK : SHELF); if (tall) fill(x, 6, z, x, 9, z, post ? PLANK : SHELF); }
+      if (post) { put(2, 3, z, torchOn(-rx, -rz)); put(11, 3, z, torchOn(rx, rz)); }
+    }
+    for (let z = 3; z < 12; z += 2) for (const x of [3, 6, 9]) fill(x, 1, z, x + 1, 3, z, SHELF);
+    if (tall) {
+      fill(1, 5, 1, 3, 5, 13, PLANK); fill(10, 5, 1, 12, 5, 13, PLANK); fill(4, 5, 1, 9, 5, 2, PLANK); fill(4, 5, 12, 9, 5, 13, PLANK);
+      put(9, 5, 11, PLANK); put(8, 5, 11, PLANK); put(9, 5, 10, PLANK);
+      fill(3, 6, 3, 3, 6, 11, FENCE); fill(10, 6, 3, 10, 6, 9, FENCE); fill(4, 6, 2, 9, 6, 2, FENCE); fill(4, 6, 12, 7, 6, 12, FENCE);
+      put(3, 6, 2, FENCE); put(3, 6, 12, FENCE); put(10, 6, 2, FENCE);
+      for (let i = 0; i <= 2; i++) { put(8 + i, 6, 12 - i, FENCE); if (i !== 2) put(8 + i, 6, 11 - i, FENCE); }
+      for (let y = 1; y <= 7; y++) put(10, y, 13, makeBlock(B.LADDER, N));
+      for (const [x, y, z] of [[6, 9, 7], [7, 9, 7], [6, 8, 7], [7, 8, 7], [6, 7, 7], [7, 7, 7], [5, 7, 7], [8, 7, 7], [6, 7, 6], [6, 7, 8], [7, 7, 6], [7, 7, 8]]) put(x, y, z, FENCE);
+      for (const [x, z] of [[5, 7], [8, 7], [6, 6], [6, 8], [7, 6], [7, 8]]) put(x, 8, z, makeBlock(B.TORCH, 0));
+    }
+    chest(3, 3, 5, S);
+    if (tall) { put(12, 9, 1, AIR_B); chest(12, 8, 1, W); }
+  } else {
+    put(5, 1, 0, AIR_B); put(5, 2, 0, AIR_B);
+    for (const [x, y] of [[4, 1], [4, 2], [4, 3], [5, 3], [6, 3], [6, 1], [6, 2]]) put(x, y, 0, BARS);
+    bricks(1, 6, 1, 1, 6, 14); bricks(9, 6, 1, 9, 6, 14); bricks(2, 6, 1, 8, 6, 2); bricks(2, 6, 14, 8, 6, 14);
+    bricks(1, 1, 1, 2, 1, 4); bricks(8, 1, 1, 9, 1, 4);
+    fill(1, 1, 1, 1, 1, 3, LAVA); fill(9, 1, 1, 9, 1, 3, LAVA);
+    bricks(3, 1, 8, 7, 1, 12); fill(4, 1, 9, 6, 1, 11, LAVA);
+    for (let z = 3; z < 14; z += 2) { fill(0, 3, z, 0, 4, z, BARS); fill(10, 3, z, 10, 4, z, BARS); }
+    for (let x = 2; x < 9; x += 2) fill(x, 3, 15, x, 4, 15, BARS);
+    bricks(4, 1, 5, 6, 1, 7); bricks(4, 2, 6, 6, 2, 7); bricks(4, 3, 7, 6, 3, 7);
+    for (let x = 4; x <= 6; x++) { put(x, 1, 4, stair(B.STONE_BRICKS, N)); put(x, 2, 5, stair(B.STONE_BRICKS, N)); put(x, 3, 6, stair(B.STONE_BRICKS, N)); }
+    const eyes = Array.from({ length: 12 }, () => r.next() > 0.9);
+    const frame = (i: number, f: number) => makeBlock(CB.END_PORTAL_FRAME, f | (eyes[i] ? FRAME_EYE : 0));
+    for (let k = 0; k < 3; k++) { put(4 + k, 3, 8, frame(k, N)); put(4 + k, 3, 12, frame(3 + k, S)); put(3, 3, 9 + k, frame(6 + k, E)); put(7, 3, 9 + k, frame(9 + k, W)); }
+    if (eyes.every(Boolean)) fill(4, 3, 9, 6, 3, 11, makeBlock(CB.END_PORTAL));
+    const [sx, sy, sz] = at(5, 3, 6);
+    d.push([sx, sy, sz, B.SPAWNER]);
+    ents.push({ x: sx, y: sy, z: sz, type: 'spawner', items: [], mob: 'stonemite' });
+  }
+  p.decor = d;
+  p.ents = ents;
+  return true;
+}
+
 const STRONGHOLD: Style = {
   rooms: [['cross', 3], ['library', 2], ['fountain', 2], ['storage', 2], ['prison', 1]],
   size: (k) => (k === 'library' ? [15, 9, 15] : k === 'storage' ? [9, 6, 9] : k === 'prison' ? [11, 6, 11] : [11, 7, 11]),
@@ -586,31 +769,45 @@ const TRIAL3: Style3 = {
   corridor: [5, 11], maxPieces: 32, maxDepth: 5, stairs: 0.45, rise: [4, 7], minY: 4, maxY: 44,
 };
 
+const STRONGHOLD4: Style3 = {
+  ...STRONGHOLD3,
+  rooms: [...STRONGHOLD3.rooms.filter(([k]) => k !== 'library' && k !== 'small_library'), ['library', 3]],
+  java: { library: { w: 14, h: [11, 6], d: 15, door: 5, max: 2 }, portal: { w: 11, h: [8], d: 16, door: 5, max: 1 } },
+};
+
 export const STRONGHOLD_REGION = 1536;
 export const TRIAL_REGION = 640;
 
-export function planStronghold(secret: number, rx: number, rz: number, height: (x: number, z: number) => number, v2 = false, v3 = false): StructurePlan | null {
+export function planStronghold(secret: number, rx: number, rz: number, height: (x: number, z: number) => number, v2 = false, v3 = false, java = false): StructurePlan | null {
   const r = new Rng(hash2(rx, rz, secret ^ 0x57b0e9d1));
   const x = rx * STRONGHOLD_REGION + 200 + r.int(STRONGHOLD_REGION - 400), z = rz * STRONGHOLD_REGION + 200 + r.int(STRONGHOLD_REGION - 400);
   if (Math.hypot(x, z) < 500) return null;
   const y = Math.max(8, Math.min(30, height(x, z) - 22));
   const start: Piece = { kind: 'start', room: true, doors: [], seed: r.nextU32(), box: roomBox(x, y, z, 11, 7, 11) };
-  const pieces = v3 ? layout3(r, start, { ...STRONGHOLD3, maxY: Math.max(y + 16, Math.min(STRONGHOLD3.maxY, height(x, z) - 10)) }, 'portal') : layout(r, start, v2 ? STRONGHOLD2 : STRONGHOLD, 'portal');
-  return { type: 'stronghold', id: `s${rx},${rz}`, bounds: bounds(pieces), pieces, x, y, z, v2: v2 || v3, ...(v3 ? { v3 } : {}) };
+  const S3 = v3 && java ? STRONGHOLD4 : STRONGHOLD3;
+  const pieces = v3 ? layout3(r, start, { ...S3, maxY: Math.max(y + 16, Math.min(S3.maxY, height(x, z) - 10)) }, 'portal') : layout(r, start, v2 ? STRONGHOLD2 : STRONGHOLD, 'portal');
+  return { type: 'stronghold', id: `s${rx},${rz}`, bounds: bounds(pieces), pieces, x, y, z, v2: v2 || v3, ...(v3 ? { v3 } : {}), ...(v3 && java ? { java } : {}) };
 }
 
-export function planTrial(secret: number, rx: number, rz: number, v2 = false, v3 = false): StructurePlan | null {
+export function planTrial(secret: number, rx: number, rz: number, v2 = false, v3 = false, v4 = false): StructurePlan | null {
   const r = new Rng(hash2(rx, rz, secret ^ 0x7a1c4e33));
   if (!r.chance(0.65)) return null;
   const x = rx * TRIAL_REGION + 120 + r.int(TRIAL_REGION - 240), z = rz * TRIAL_REGION + 120 + r.int(TRIAL_REGION - 240);
   const y = 10 + r.int(10);
   const start: Piece = { kind: 'big_arena', room: true, doors: [], seed: r.nextU32(), box: roomBox(x, y, z, 19, 10, 19) };
   const pieces = v3 ? layout3(r, start, TRIAL3, null) : layout(r, start, v2 ? TRIAL2 : TRIAL, null);
-  return { type: 'trial', id: `t${rx},${rz}`, bounds: bounds(pieces), pieces, x, y, z, v2: v2 || v3, ...(v3 ? { v3 } : {}) };
+  return { type: 'trial', id: `t${rx},${rz}`, bounds: bounds(pieces), pieces, x, y, z, v2: v2 || v3, ...(v3 ? { v3 } : {}), ...(v3 && v4 ? { v4 } : {}) };
 }
 
+export function jbrick(seed: number, x: number, y: number, z: number): number {
+  const h = (hash2(x * 31 + y, z * 17 - y, seed ^ 0x5b1c) & 0xffff) / 0x10000;
+  return h < 0.2 ? B.CRACKED_STONE_BRICKS : h < 0.5 ? B.MOSSY_STONE_BRICKS : h < 0.55 ? makeBlock(DB.INFESTED_STONE_BRICKS) : B.STONE_BRICKS;
+}
+
+function brickOf(plan: StructurePlan, seed: number, x: number, y: number, z: number): number { return plan.java ? jbrick(seed, x, y, z) : sbrick(seed, x, y, z); }
+
 function shellBlock(plan: StructurePlan, p: Piece, x: number, y: number, z: number): number {
-  if (plan.type === 'stronghold') return sbrick(p.seed, x, y, z);
+  if (plan.type === 'stronghold') return brickOf(plan, p.seed, x, y, z);
   const b = p.box;
   if (y === b.y0) return ((x + z) & 3) === 0 ? B.CHISELED_TUFF : B.POLISHED_TUFF;
   if (y === b.y1) return B.TUFF_BRICKS;
@@ -620,6 +817,10 @@ function shellBlock(plan: StructurePlan, p: Piece, x: number, y: number, z: numb
 function isDoor(p: Piece, x: number, y: number, z: number): boolean {
   if (!p.room) return false;
   const b = p.box;
+  if (p.jo) {
+    const [lx, lz] = toLocal(p, x, z), F = p.doorY?.[0] ?? b.y0;
+    return lz === 0 && lx >= 4 && lx <= 6 && y >= F + 1 && y <= F + 3;
+  }
   const cx = Math.floor((b.x0 + b.x1) / 2), cz = Math.floor((b.z0 + b.z1) / 2);
   if (p.doorY) {
     for (let i = 0; i < p.doors.length; i++) {
@@ -673,6 +874,7 @@ export function portalRoomCenter(plan: StructurePlan): { x: number; y: number; z
   const p = plan.pieces.find((q) => q.kind === 'portal');
   if (!p) return null;
   const b = p.box;
+  if (p.jo) { const [ox, oz, dx, dz] = p.jo; return { x: ox + 10 * dx + 5 * -dz, y: b.y0 + 3, z: oz + 10 * dz + 5 * dx }; }
   return { x: Math.floor((b.x0 + b.x1) / 2), y: b.y0 + 2, z: Math.floor((b.z0 + b.z1) / 2) + 1 };
 }
 
@@ -688,9 +890,9 @@ export function stampStructure(plan: StructurePlan, secret: number, bx: number, 
     }
     decorate(plan, p, secret);
     let decor = p.decor!, pents = p.ents!;
-    if (p.kind === 'portal' && plan.type === 'stronghold' && lv >= END_PORTAL_LEVEL) { const e = endPortalDecor(p, secret); decor = e.d; pents = e.ents; }
+    if (p.kind === 'portal' && plan.type === 'stronghold' && lv >= END_PORTAL_LEVEL && !p.jo) { const e = endPortalDecor(p, secret); decor = e.d; pents = e.ents; }
     for (const [x, y, z, v] of decor) if (x >= bx && x <= cx1 && z >= bz && z <= cz1) set(x - bx, y, z - bz, v);
-    if (plan.v3 && p.room && p.doorY) clearDoors(plan, p, bx, bz, cx1, cz1, set);
+    if (plan.v3 && p.room && p.doorY && !p.jo) clearDoors(plan, p, bx, bz, cx1, cz1, set);
     for (const e of pents) if (e.x >= bx && e.x <= cx1 && e.z >= bz && e.z <= cz1) entities.push({ ...e, x: e.x - bx, z: e.z - bz, items: e.items.map((s) => (s ? { ...s } : null)) });
   }
 }
@@ -717,7 +919,7 @@ function stampStairs(plan: StructurePlan, p: Piece, bx: number, bz: number, cx1:
       if (x < bx || x > cx1 || z < bz || z > cz1) continue;
       for (let y = Math.min(fi, fp, fn); y <= ceil; y++) {
         let v: number;
-        if (Math.abs(w) === 2 || y <= fi || y === ceil) v = st ? sbrick(p.seed, x, y, z) : y === ceil || y === fi ? (y === fi ? B.POLISHED_TUFF : B.TUFF_BRICKS) : B.TUFF_BRICKS;
+        if (Math.abs(w) === 2 || y <= fi || y === ceil) v = st ? brickOf(plan, p.seed, x, y, z) : y === ceil || y === fi ? (y === fi ? B.POLISHED_TUFF : B.TUFF_BRICKS) : B.TUFF_BRICKS;
         else v = B.AIR;
         if (Math.abs(w) < 2 && y === fi + 1 && fn > fi) v = stair(mat, ax ? 1 : 2);
         if (Math.abs(w) < 2 && y === fi + 1 && fp > fi) v = stair(mat, ax ? 3 : 0);

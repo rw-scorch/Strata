@@ -9,7 +9,7 @@ import { encodeRLE, decodeRLE, u16ToBase64, base64ToU16, type BlockArray } from 
 import { SAVE_VERSION, GameMode, Difficulty } from '../core/constants';
 import { genKey, parseGenKey } from './genKeep';
 import type { PlayerInv } from '../core/inventory';
-import type { BlockEntity, Weather, EndState } from '../core/sim/WorldSim';
+import type { BlockEntity, Weather, EndState, PearlSave } from '../core/sim/WorldSim';
 import type { MobType } from '../core/sim/mobs';
 import type { PastureTag } from '../core/sim/pasture';
 
@@ -45,6 +45,7 @@ export interface SavedPlayer {
   awake?: number;
   homes?: Record<string, { x: number; y: number; z: number }>;
   back?: { x: number; y: number; z: number };
+  pearls?: PearlSave[];
 }
 
 export interface WorldState {

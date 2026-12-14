@@ -3,7 +3,7 @@ import { enchantLabel } from '../core/enchants';
 import { h, clear } from './dom';
 import type { TextureAtlas } from '../resources/TextureAtlas';
 import type { PlayerInv, ItemStack } from '../core/inventory';
-import { armorPoints } from '../core/inventory';
+import { armorPoints, shines } from '../core/inventory';
 import { getItem, maxDurability } from '../core/items';
 import { hasPotion, potionName, fxName, type FxKey } from '../core/brewing';
 import { xpLevel } from '../core/sim/WorldSim';
@@ -19,7 +19,7 @@ export function slotContent(atlas: TextureAtlas, s: ItemStack | null, size: numb
   const out: Node[] = [h('div', { class: 'ico', style: st })];
   if (s.tr) { const tst = atlas.trimIconStyle(s.id, s.tr); if (tst) out.push(h('div', { class: 'ico', style: tst })); }
   if (hasPotion(s.id)) { const pst = atlas.potionIconStyle(s.id, s.pt ?? 0); if (pst) out.push(h('div', { class: 'ico', style: pst })); }
-  if (s.en && Object.keys(s.en).length) out.push(h('div', { class: 'ico glint', style: st.replace(/background-/g, '-webkit-mask-') + ';' + st.replace(/background-/g, 'mask-') }));
+  if (shines(s)) out.push(h('div', { class: 'ico glint', style: st.replace(/background-/g, '-webkit-mask-') + ';' + st.replace(/background-/g, 'mask-') }));
   if (s.count > 1) out.push(h('span', { class: 'cnt' }, String(s.count)));
   if (isBundle(s.id) && s.bd?.length) {
     const f = Math.min(1, bundleWeight(s) / 64);
@@ -302,7 +302,7 @@ export class HUD {
       this.lastSel = inv.selected;
       const s = inv.slots[inv.selected];
       const en = s?.en ? Object.entries(s.en).map(([k, l]) => enchantLabel(k, l)) : [];
-      this.itemName.replaceChildren(h('div', {}, s ? s.nm ?? (hasPotion(s.id) ? potionName(s.id, s.pt) : getItem(s.id)?.name ?? '') : ''), ...(en.length ? [h('div', { class: 'item-ench' }, en.join(', '))] : []));
+      this.itemName.replaceChildren(h('div', {}, s ? s.nm ?? (hasPotion(s.id) ? potionName(s.id, s.pt) : s.bk?.t ?? getItem(s.id)?.name ?? '') : ''), ...(en.length ? [h('div', { class: 'item-ench' }, en.join(', '))] : []));
       this.itemName.classList.toggle('enchanted', en.length > 0);
       this.itemName.classList.add('show');
       this.nameTimer = en.length ? 3.5 : 2;

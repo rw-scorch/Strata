@@ -1,13 +1,17 @@
 import { isBundle, bundleInsert, bundleTake, validBundle } from './bundle';
 import { ENCH } from './enchants';
 import { validTrim } from './trims';
-import { getItem, maxStack, fuelSeconds, I, isMapItem } from './items';
+import { getItem, maxStack, fuelSeconds, I, isMapItem, sherdIndex, SHERD_COUNT } from './items';
 const TIPPED_ARROW = I.TIPPED_ARROW, LINGERING_POTION = I.LINGERING_POTION, I_FILLED_MAP = I.FILLED_MAP, I_EMPTY_MAP = I.EMPTY_MAP, I_PAPER = I.PAPER, I_GLASS_PANE = GLASS_PANE;
 import { CB, isShulker, shulkerId, COLORS, GLASS_PANE } from './blocks';
 import { findRecipe, findSmelt, ingredientMatches, Recipe, RecipeBook, BASE_BOOK, Ingredient } from './crafting';
 import { validPt, hasPotion, isPotionItem, isBrewIngredient } from './brewing';
 
-export interface ItemStack { id: number; count: number; dmg?: number; ld?: number; en?: Record<string, number>; rc?: number; nm?: string; box?: (ItemStack | null)[]; bd?: ItemStack[]; lt?: number[]; fl?: number; wt?: number; cb?: number; tr?: number; tv?: number; bp?: number[]; sh?: number[]; pt?: number; mp?: number; }
+export interface BookData { p: string[]; t?: string; a?: string; g?: number; }
+export const BOOK_PAGES = 100, PAGE_CHARS = 1024, TITLE_CHARS = 32, SIGN_TITLE_CHARS = 15;
+export const BOOK_GENERATIONS = ['Original', 'Copy of Original', 'Copy of Copy', 'Tattered'];
+
+export interface ItemStack { id: number; count: number; bk?: BookData; dmg?: number; ld?: number; en?: Record<string, number>; rc?: number; nm?: string; box?: (ItemStack | null)[]; bd?: ItemStack[]; lt?: number[]; fl?: number; wt?: number; cb?: number; tr?: number; tv?: number; bp?: number[]; sh?: number[]; pt?: number; mp?: number; }
 
 export const INV_SIZE = 36;
 export const CHEST_SIZE = 27;
@@ -87,7 +91,26 @@ export function cloneStack(s: ItemStack | null): ItemStack | null {
   if (s.sh?.length) c.sh = [...s.sh];
   if (s.pt) c.pt = s.pt;
   if (s.mp !== undefined) c.mp = s.mp;
+  if (s.bk) c.bk = { ...s.bk, p: [...s.bk.p] };
   return c;
+}
+
+export function isBookItem(id: number): boolean { return id === I.WRITABLE_BOOK || id === I.WRITTEN_BOOK; }
+
+export function shines(s: ItemStack | null | undefined): boolean {
+  return !!s && ((!!s.en && Object.keys(s.en).length > 0) || s.id === I.WRITTEN_BOOK);
+}
+
+function bookKey(s: ItemStack): string { return s.bk ? JSON.stringify([s.bk.p, s.bk.t ?? '', s.bk.a ?? '', s.bk.g ?? 0]) : ''; }
+
+function validBook(id: number, b: unknown): boolean {
+  if (!isBookItem(id) || !b || typeof b !== 'object' || Array.isArray(b)) return false;
+  const o = b as BookData;
+  if (!Array.isArray(o.p) || o.p.length > BOOK_PAGES || !o.p.every((x) => typeof x === 'string' && x.length <= PAGE_CHARS)) return false;
+  if (id === I.WRITABLE_BOOK) return o.t === undefined && o.a === undefined && o.g === undefined;
+  return typeof o.t === 'string' && o.t.length > 0 && o.t.length <= TITLE_CHARS && !/[\u0000-\u001f]/.test(o.t)
+    && typeof o.a === 'string' && o.a.length <= 40 && !/[\u0000-\u001f]/.test(o.a)
+    && Number.isInteger(o.g) && o.g! >= 0 && o.g! <= 3;
 }
 
 export function equipTrim(e: number[] | undefined, slot: number): number {
@@ -108,7 +131,7 @@ export function cloneInv(inv: PlayerInv): PlayerInv {
 }
 
 export function sameKind(a: ItemStack | null, b: ItemStack | null): boolean {
-  return !!a && !!b && a.id === b.id && (a.dmg ?? 0) === (b.dmg ?? 0) && (a.ld ?? 0) === (b.ld ?? 0) && enKey(a) === enKey(b) && (a.rc ?? 0) === (b.rc ?? 0) && (a.nm ?? '') === (b.nm ?? '') && !a.box && !b.box && !a.bd && !b.bd && (a.lt ?? []).join() === (b.lt ?? []).join() && (a.fl ?? 1) === (b.fl ?? 1) && (a.wt ?? 0) === (b.wt ?? 0) && (a.tr ?? 0) === (b.tr ?? 0) && (a.tv ?? 0) === (b.tv ?? 0) && (a.bp ?? []).join() === (b.bp ?? []).join() && (a.sh ?? []).join() === (b.sh ?? []).join() && (a.pt ?? 0) === (b.pt ?? 0) && (a.mp ?? -1) === (b.mp ?? -1);
+  return !!a && !!b && a.id === b.id && (a.dmg ?? 0) === (b.dmg ?? 0) && (a.ld ?? 0) === (b.ld ?? 0) && enKey(a) === enKey(b) && (a.rc ?? 0) === (b.rc ?? 0) && (a.nm ?? '') === (b.nm ?? '') && !a.box && !b.box && !a.bd && !b.bd && (a.lt ?? []).join() === (b.lt ?? []).join() && (a.fl ?? 1) === (b.fl ?? 1) && (a.wt ?? 0) === (b.wt ?? 0) && (a.tr ?? 0) === (b.tr ?? 0) && (a.tv ?? 0) === (b.tv ?? 0) && (a.bp ?? []).join() === (b.bp ?? []).join() && (a.sh ?? []).join() === (b.sh ?? []).join() && (a.pt ?? 0) === (b.pt ?? 0) && (a.mp ?? -1) === (b.mp ?? -1) && bookKey(a) === bookKey(b);
 }
 
 function enKey(s: ItemStack): string {
@@ -131,9 +154,11 @@ export function validStack(s: unknown): s is ItemStack {
     && (o.tr === undefined || validTrim(o.tr, o.id))
     && (o.tv === undefined || (Number.isInteger(o.tv) && o.tv >= 0 && o.tv < 1 << 24))
     && (o.bp === undefined || (Array.isArray(o.bp) && o.bp.length <= 6 && o.bp.every((n: unknown) => Number.isInteger(n) && (n as number) >= 16 && (n as number) < 38 * 16)))
-    && (o.sh === undefined || (Array.isArray(o.sh) && o.sh.length === 4 && o.sh.every((n: unknown) => Number.isInteger(n) && (n as number) >= 0 && (n as number) <= 13)))
+    && (o.sh === undefined || (Array.isArray(o.sh) && o.sh.length === 4 && o.sh.every((n: unknown) => Number.isInteger(n) && (n as number) >= 0 && (n as number) <= SHERD_COUNT)))
     && (o.pt === undefined || (validPt(o.pt) && hasPotion(o.id)))
     && (o.mp === undefined || (Number.isInteger(o.mp) && o.mp >= 0 && o.mp < 1 << 20))
+    && (o.bk === undefined || validBook(o.id, o.bk))
+    && (o.id !== I.WRITTEN_BOOK || o.bk !== undefined)
     && (o.lt === undefined || (Array.isArray(o.lt) && o.lt.length === 3 && o.lt.every((n: unknown) => typeof n === 'number' && Number.isInteger(n) && Math.abs(n) < 1e7)));
 }
 
@@ -227,8 +252,19 @@ function mapRecipe(g: (ItemStack | null)[], size: number): { recipe: Recipe; sta
   return null;
 }
 
+export const BOOK_CLONING: Recipe = { id: 'book_cloning', group: 'basics', result: I.WRITTEN_BOOK, count: 1, shapeless: [] };
+function bookRecipe(g: (ItemStack | null)[]): { recipe: Recipe; stack: ItemStack } | null {
+  const cells = g.filter((s): s is ItemStack => !!s);
+  const src = cells.filter((s) => s.id === I.WRITTEN_BOOK);
+  const blanks = cells.filter((s) => s.id === I.WRITABLE_BOOK).length;
+  if (src.length !== 1 || blanks < 1 || blanks > 8 || src.length + blanks !== cells.length) return null;
+  const b = src[0].bk;
+  if (!b || (b.g ?? 0) >= 2) return null;
+  return { recipe: BOOK_CLONING, stack: { id: I.WRITTEN_BOOK, count: blanks, bk: { p: [...b.p], t: b.t, a: b.a, g: (b.g ?? 0) + 1 } } };
+}
+
 export function craftResult(inv: PlayerInv, book: RecipeBook = BASE_BOOK): { recipe: Recipe; stack: ItemStack } | null {
-  const special = mapRecipe(craftGrid(inv), inv.craftSize);
+  const special = mapRecipe(craftGrid(inv), inv.craftSize) ?? bookRecipe(craftGrid(inv));
   if (special) return special;
   const r = findRecipe(craftGrid(inv), inv.craftSize, book);
   if (!r) return null;
@@ -245,7 +281,7 @@ export function craftResult(inv: PlayerInv, book: RecipeBook = BASE_BOOK): { rec
   }
   if (r.result === TIPPED_ARROW) { const pt = craftGrid(inv).find((s) => s?.id === LINGERING_POTION)?.pt; if (pt) stack.pt = pt; }
   if (r.result === 1400 && inv.craftSize === 3) {
-    const g = craftGrid(inv), face = (s: ItemStack | null) => (s && s.id >= 972 && s.id < 985 ? s.id - 971 : 0);
+    const g = craftGrid(inv), face = (s: ItemStack | null) => (s ? sherdIndex(s.id) : 0);
     const sh = [face(g[7]), face(g[5]), face(g[1]), face(g[3])];
     if (sh.some(Boolean)) stack.sh = sh;
   }
@@ -254,9 +290,10 @@ export function craftResult(inv: PlayerInv, book: RecipeBook = BASE_BOOK): { rec
 
 function consumeCraft(inv: PlayerInv): void {
   const n = inv.craftSize * inv.craftSize;
+  const keep = bookRecipe(craftGrid(inv)) ? inv.craft.findIndex((s, i) => i < n && s?.id === I.WRITTEN_BOOK) : -1;
   for (let i = 0; i < n; i++) {
     const s = inv.craft[i];
-    if (!s) continue;
+    if (!s || i === keep) continue;
     s.count--;
     if (s.count <= 0) inv.craft[i] = null;
   }
@@ -656,7 +693,7 @@ export function equipmentOf(inv: PlayerInv): number[] {
   let glint = 0;
   const ids = list.map((s, i) => {
     if (!s) return 0;
-    if (s.en && Object.keys(s.en).length) glint |= 1 << i;
+    if (shines(s)) glint |= 1 << i;
     return s.id === 376 && s.ld ? 380 : s.id;
   });
   let trims = 0;

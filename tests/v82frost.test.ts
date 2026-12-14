@@ -231,7 +231,7 @@ describe('Ice caves', () => {
   });
 
   it('bumps the game, protocol and generation level for Deep Freeze', () => {
-    expect(GAME_VERSION >= '0.82.0').toBe(true);
+    expect(GAME_VERSION.localeCompare('0.82.0', undefined, { numeric: true }) >= 0).toBe(true);
     expect(PROTOCOL_VERSION).toBeGreaterThanOrEqual(68);
     expect(MIN_PROTOCOL_VERSION).toBeGreaterThanOrEqual(68);
     expect(GEN_LEVEL).toBeGreaterThanOrEqual(37);

@@ -62,7 +62,7 @@ describe('v69 Heritage', () => {
   }, 120000);
 
   it('rooms gate older clients and carry the flag through', () => {
-    expect(GAME_VERSION >= '0.69.0').toBe(true);
+    expect(GAME_VERSION.localeCompare('0.69.0', undefined, { numeric: true }) >= 0).toBe(true);
     expect(PROTOCOL_VERSION).toBeGreaterThanOrEqual(HERITAGE_PROTOCOL);
     expect(HERITAGE_PROTOCOL).toBeGreaterThan(CONTINUUM_PROTOCOL);
     const room = src('workers/rooms/WorldRoom.ts');

@@ -1161,6 +1161,24 @@ function cage(key: string, bar: RGBA, glow: RGBA | null): Px {
   TEX.vault_top = () => framed(noise('vaultt', hex(0x625c56), 0.05), hex(0x827a72), hex(0x3a3430));
   TEX.vault_bottom = () => framed(noise('vaultb', hex(0x4a4440), 0.05), hex(0x6a6058), hex(0x2a2420));
   TEX.vault_front = () => { const p = cage('vaultf', hex(0x5c5650), null); for (let y = 6; y < 10; y++) for (let x = 6; x < 10; x++) p.set(x, y, hex(0xffd36a)); p.set(7, 10, hex(0x3a3430)); p.set(8, 10, hex(0x3a3430)); return p; };
+  const vaultFront = (key: string, body: number, eye: number) => { const p = cage(key, hex(body), null); for (let y = 6; y < 10; y++) for (let x = 6; x < 10; x++) p.set(x, y, hex(eye)); p.set(7, 10, hex(0x2a2a3a)); p.set(8, 10, hex(0x2a2a3a)); return p; };
+  TEX.trial_spawner_side_active = () => cage('trialsa', hex(0x5a5048), hex(0xffb040));
+  TEX.trial_spawner_top_active = () => cage('trialta', hex(0x5a5048), hex(0xffb040));
+  TEX.trial_spawner_top_ejecting_reward = () => cage('trialte', hex(0x5a5048), hex(0xffe080));
+  TEX.trial_spawner_side_inactive_ominous = () => cage('trialso', hex(0x3c4450), hex(0x4a90c0));
+  TEX.trial_spawner_top_inactive_ominous = () => cage('trialto', hex(0x3c4450), null);
+  TEX.trial_spawner_side_active_ominous = () => cage('trialsao', hex(0x3c4450), hex(0x60d0ff));
+  TEX.trial_spawner_top_active_ominous = () => cage('trialtao', hex(0x3c4450), hex(0x60d0ff));
+  TEX.trial_spawner_top_ejecting_reward_ominous = () => cage('trialteo', hex(0x3c4450), hex(0xb0f0ff));
+  TEX.vault_side_on = () => cage('vaultso', hex(0x5c5650), hex(0xffd36a));
+  TEX.vault_front_on = () => vaultFront('vaultfo', 0x5c5650, 0xfff0a0);
+  TEX.vault_side_off_ominous = () => cage('vaultsom', hex(0x3e4652), hex(0x4a90c0));
+  TEX.vault_side_on_ominous = () => cage('vaultsoo', hex(0x3e4652), hex(0x80e0ff));
+  TEX.vault_top_ominous = () => framed(noise('vaulttom', hex(0x46505c), 0.05), hex(0x66707c), hex(0x262a34));
+  TEX.vault_bottom_ominous = () => framed(noise('vaultbom', hex(0x363c46), 0.05), hex(0x505862), hex(0x22262e));
+  TEX.vault_front_off_ominous = () => vaultFront('vaultfom', 0x3e4652, 0x4a90c0);
+  TEX.vault_front_on_ominous = () => vaultFront('vaultfoo', 0x3e4652, 0xa0f0ff);
+  TEX.heavy_core = () => framed(noise('heavycore', hex(0x4a4c52), 0.08), hex(0x6a6e76), hex(0x2a2c30));
 }
 
 {
@@ -1217,6 +1235,17 @@ function cage(key: string, bar: RGBA, glow: RGBA | null): Px {
   T.sculk_sensor_bottom = () => noise('ssb', hex(0x10343c), 0.1);
   T.sculk_sensor_tendril_inactive = () => { const p = new Px(); for (let y = 6; y < 16; y++) { p.set(7, y, hex(0x146470)); p.set(8, y, hex(0x0f5058)); } return p; };
   T.sculk_sensor_tendril_active = () => { const p = new Px(); for (let y = 6; y < 16; y++) { p.set(7, y, skL); p.set(8, y, hex(0x22b0b0)); } return p; };
+  const amL = hex(0xc9a3f5), amM = hex(0x9a6fd6), amD = hex(0x6a47a8);
+  T.calibrated_sculk_sensor_top = () => { const p = noise('csst', sk, 0.15); for (let i = 3; i < 13; i++) { p.set(i, 3, amM); p.set(i, 12, amM); p.set(3, i, amM); p.set(12, i, amM); } for (let y = 6; y < 10; y++) for (let x = 6; x < 10; x++) p.set(x, y, (x + y) % 3 ? amD : amL); return p; };
+  T.calibrated_sculk_sensor_input_side = () => { const p = noise('cssi', sk, 0.15); for (let x = 0; x < 16; x++) { p.set(x, 0, amL); p.set(x, 1, amM); } for (let y = 3; y < 8; y++) for (let x = 6; x < 10; x++) p.set(x, y, y === 3 || x === 6 ? amL : y === 7 || x === 9 ? amD : amM); for (let x = 2; x < 14; x += 4) p.set(x, 2, amD); return p; };
+  T.tripwire_hook = () => {
+    const p = new Px(), iron = hex(0xa8a8a8), ironD = hex(0x6e6e6e), wood = hex(0x8a6436), woodD = hex(0x5e4224);
+    for (const [x, y] of [[6, 1], [7, 1], [8, 1], [9, 1], [5, 2], [10, 2], [5, 3], [10, 3], [5, 4], [10, 4], [6, 5], [9, 5]]) p.set(x, y, y > 3 || x === 10 ? ironD : iron);
+    for (let y = 5; y < 15; y++) { p.set(7, y, wood); p.set(8, y, woodD); }
+    for (let x = 6; x < 10; x++) p.set(x, 15, woodD);
+    return p;
+  };
+  T.tripwire = () => { const p = new Px(); const r = rngFor('trip'); for (let x = 0; x < 16; x++) { p.set(x, 6, hex(r.next() < 0.3 ? 0xd8d8d8 : 0xf2f2f2)); p.set(x, 7, hex(r.next() < 0.5 ? 0xc4c4c4 : 0xe6e6e6)); } return p; };
   T.sculk_shrieker_side = () => { const p = noise('shs', hex(0xd8d0b8), 0.08); for (let y = 8; y < 16; y++) for (let x = 0; x < 16; x++) p.set(x, y, shade(sk, 0.9 + (x % 3) * 0.05)); return p; };
   T.sculk_shrieker_top = () => { const p = noise('sht', hex(0xd8d0b8), 0.08); for (let y = 4; y < 12; y++) for (let x = 4; x < 12; x++) p.set(x, y, hex(0x0a1a20)); return p; };
   T.sculk_shrieker_bottom = () => noise('shb', sk, 0.12);
@@ -2003,6 +2032,7 @@ const ITEM_MAP: Record<string, () => Px> = {
   ITEM_MAP.name_tag = () => drawSprite(['................', '................', '..........aa....', '.........a..a...', '........a....a..', '.......abbbbba..', '......abbbbbba..', '.....abbbbbba...', '....abbbbbba....', '...abbbbbba.....', '...abbbbba......', '...aaaaaa.......', '................', '................', '................', '................'], { a: 0x6a5a40, b: 0xe8dcb8 });
   ITEM_MAP.glass_bottle = () => drawSprite(['................', '.......aa.......', '.......bb.......', '......abba......', '......a..a......', '.....a....a.....', '....a......a....', '....a......a....', '....a......a....', '....a......a....', '.....aaaaaa.....', '................', '................', '................', '................', '................'], { a: 0xc8e0f0, b: 0x8a6a40 });
   ITEM_MAP.writable_book = () => drawSprite(['................', '...........ff...', '..........ff....', '...aaaaaaff.....', '...abbbbff......', '...abbbfbba.....', '...abbbbbba.....', '...abbbbbba.....', '...abbbbbba.....', '...abbbbbba.....', '...aaaaaaaa.....', '................', '................', '................', '................', '................'], { a: 0x6a3a1a, b: 0xa05a2a, f: 0xf0f0f0 });
+  ITEM_MAP.written_book = () => drawSprite(['................', '................', '...aaaaaaaa.....', '..acbbbbbbba....', '..acbbbbbbba....', '..acbbddbbba....', '..acbdeedbba....', '..acbbddbbba....', '..acbbbbbbba....', '..acbbbbbbba....', '..aaaaaaaaaa....', '..awwwwwwwwa....', '...aaaaaaaaa....', '................', '................', '................'], { a: 0x3a1c0c, b: 0x7a2e1a, c: 0x4e1c10, d: 0xc9a04a, e: 0xf0d878, w: 0xefe6cc });
   ITEM_MAP.magma_cream = () => drawSprite(['................', '................', '................', '.....aaaaa......', '....abbbbba.....', '...abccbbcba....', '...abcdbbdcba...', '...abbbbbbbba...', '...abdcbbcdba...', '....abccccba....', '.....aaaaaa.....', '................', '................', '................', '................', '................'], { a: 0x5a2a08, b: 0xd86a10, c: 0xf8b030, d: 0xfff070 });
   ITEM_MAP.tripwire_hook = () => drawSprite(['................', '......aaaa......', '.....abbbba.....', '.....ab..ba.....', '.....abbbba.....', '......aaaa......', '.......cc.......', '.......cc.......', '.......cc.......', '.......cc.......', '.....dddddd.....', '.....deeeed.....', '.....deeeed.....', '.....dddddd.....', '................', '................'], { a: 0x4a4a4a, b: 0xcfcfcf, c: 0x6b4a2a, d: 0x5a4020, e: 0xa8834e });
   ITEM_MAP.quartz = () => drawSprite(['................', '................', '.........aa.....', '........abca....', '.......abbca....', '......abbba.....', '.....abbcba.....', '....abbbba......', '....abcba.......', '...abbba........', '...abba.........', '....aa..........', '................', '................', '................', '................'], { a: 0xa89a90, b: 0xece6df, c: 0xffffff });
@@ -2021,6 +2051,7 @@ const ITEM_MAP: Record<string, () => Px> = {
   ITEM_MAP.music_disc_flurry = () => drawSprite(['................', '.....aaaaaa.....', '...aabbbbbbaa...', '..abbbbbbbbbba..', '..abbcccbbbbba..', '.abbcbbbbbbbbba.', '.abbcbbaabbbbba.', '.abbbbadda.bbba.', '.abbbbadda.bbba.', '.abbbbbaabbcbba.', '.abbbbbbbbbcbba.', '..abbbbbcccbba..', '..abbbbbbbbbba..', '...aabbbbbbaa...', '.....aaaaaa.....', '................'], { a: 0x101820, b: 0x2a3440, c: 0x9ad4ff, d: 0xd8ecff });
   ITEM_MAP.copper_ingot = () => drawSprite(SPRITES.ingot.rows, { a: 0x6a3018, b: 0xc06a48, c: 0xf0b090 });
   ITEM_MAP.trial_key = () => drawSprite(['................', '................', '..aaa...........', '.abbba..........', '.ab.ba..........', '.abbbaaaaaaaaa..', '..aaabbbbbbbbba.', '.....aaaaaba.ba.', '..........a..a..', '................', '................', '................', '................', '................', '................', '................'], { a: 0x4a3010, b: 0xe8b040 });
+  ITEM_MAP.ominous_trial_key = () => drawSprite(['................', '................', '..aaa...........', '.abbba..........', '.ab.ba..........', '.abbbaaaaaaaaa..', '..aaabbbbbbbbba.', '.....aaaaaba.ba.', '..........a..a..', '................', '................', '................', '................', '................', '................', '................'], { a: 0x1a2a40, b: 0x58a8d8 });
   ITEM_MAP.starshard = () => drawSprite(['................', '.......a........', '......aba.......', '......aca.......', '..aaaabcbaaaa...', '...abbcdcbba....', '....abcdcba.....', '.....abcba......', '....abbabba.....', '...aba...aba....', '...aa.....aa....', '................', '................', '................', '................', '................'], { a: 0x3a2a88, b: 0x9a8aff, c: 0xd8ccff, d: 0xfff6c8 });
   ITEM_MAP.prismarine_shard = () => drawSprite(['................', '..........aa....', '.........abba...', '........abcba...', '.......abccba...', '......abccba....', '.....abccba.....', '....abccba......', '...abccba.......', '...abcba........', '..abba..........', '..aa............', '................', '................', '................', '................'], { a: 0x2d5f55, b: 0x5aa898, c: 0x9ad8c8 });
   ITEM_MAP.prismarine_crystals = () => drawSprite(['................', '.....a....a.....', '....aba..aba....', '...abcba.abca...', '....aba..aba....', '.....a..a.a.....', '.......aba......', '..a...abcba..a..', '.aba...aba..aba.', 'abcba...a..abcba', '.aba........aba.', '..a....a.....a..', '......aba.......', '.....abcba......', '......aba.......', '.......a........'], { a: 0x6a9a90, b: 0xc8eee0, c: 0xffffff });
@@ -2053,7 +2084,7 @@ ITEM_MAP.slime_ball = () => drawSprite(['................', '................', 
 ITEM_MAP.spider_eye = () => drawSprite(['................', '................', '................', '................', '......aaaa......', '....aabbbbaa....', '...abbccccbba...', '...abccddccba...', '...abccddccba...', '...abbccccbba...', '....aabbbbaa....', '......aaaa......', '................', '................', '................', '................'], { a: 0x4a1218, b: 0x9a2a34, c: 0xd84a5a, d: 0x1a0a0c });
 ITEM_MAP.glowstone_dust = () => drawSprite(['................', '................', '................', '.......a........', '....a..b...a....', '.....aba..aba...', '..a.abcba..a....', '.aba.bccb.a.....', '..a.abcba.aba...', '....aba.a..a....', '.a...a.aba..a...', 'aba.....b..aba..', '.a..a...a...a...', '...aba..........', '....a...........', '................'], { a: 0xa8781a, b: 0xe8b83a, c: 0xfff0a0 });
 ITEM_MAP.phantom_membrane = () => drawSprite(['................', '................', '...aa...........', '...abaa.........', '....abbaa.......', '....abcbbaa.....', '.....abcbbbaa...', '.....abbcbbbba..', '......abbcbbbba.', '......abbbcbba..', '.......abbbba...', '.......abbba....', '........aaa.....', '................', '................', '................'], { a: 0x4a4a6a, b: 0xb8b0c8, c: 0xe0dcec });
-const DISC_LABELS: [string, number, number][] = [['13', 0xd8a838, 0x8a5a18], ['cat', 0x5ac83a, 0x2a7a1a], ['blocks', 0xd8603a, 0x8a2a18], ['chirp', 0xc83a3a, 0x7a1a1a], ['far', 0x8ad86a, 0x3a8a2a], ['mall', 0x8a6ad8, 0x4a2a8a], ['mellohi', 0xd86ac8, 0x8a2a7a], ['stal', 0x4a4a4a, 0x1a1a1a]];
+const DISC_LABELS: [string, number, number][] = [['13', 0xd8a838, 0x8a5a18], ['cat', 0x5ac83a, 0x2a7a1a], ['blocks', 0xd8603a, 0x8a2a18], ['chirp', 0xc83a3a, 0x7a1a1a], ['far', 0x8ad86a, 0x3a8a2a], ['mall', 0x8a6ad8, 0x4a2a8a], ['mellohi', 0xd86ac8, 0x8a2a7a], ['stal', 0x4a4a4a, 0x1a1a1a], ['relic', 0x3a9a9a, 0x6a4a2a]];
 for (const [k, l, d] of DISC_LABELS) ITEM_MAP[`music_disc_${k}`] = () => drawSprite(['................', '.....aaaaaa.....', '...aabbbbbbaa...', '..abbccccccbba..', '..abcbbbbbbcba..', '.abcbbllllbbcba.', '.abcbllddllbcba.', '.abcbldeedlbcba.', '.abcbldeedlbcba.', '.abcbllddllbcba.', '.abcbbllllbbcba.', '..abcbbbbbbcba..', '..abbccccccbba..', '...aabbbbbbaa...', '.....aaaaaa.....', '................'], { a: 0x0c0c10, b: 0x202028, c: 0x34343e, l, d, e: 0x0c0c10 });
 for (const c of ['white', 'orange', 'magenta', 'light_blue', 'yellow', 'lime', 'pink', 'gray', 'light_gray', 'cyan', 'purple', 'blue', 'brown', 'green', 'red', 'black']) {
   const rgb: Record<string, number> = { white: 0xe9ecec, orange: 0xf07613, magenta: 0xbd44b3, light_blue: 0x3aafd9, yellow: 0xf8c627, lime: 0x70b919, pink: 0xed8dac, gray: 0x3e4447, light_gray: 0x8e8e86, cyan: 0x158991, purple: 0x792aac, blue: 0x35399d, brown: 0x724728, green: 0x546d1b, red: 0xa12722, black: 0x141519 };

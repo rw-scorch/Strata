@@ -57,7 +57,7 @@ const neutral = (a: number, b: number) => OPAQUE[blockId(a)] === OPAQUE[blockId(
 
 describe('v77 version', () => {
   it('is the Tidewater build', () => {
-    expect(GAME_VERSION >= '0.77.0').toBe(true);
+    expect(GAME_VERSION.localeCompare('0.77.0', undefined, { numeric: true }) >= 0).toBe(true);
     expect(PROTOCOL_VERSION).toBeGreaterThanOrEqual(62);
   });
 });

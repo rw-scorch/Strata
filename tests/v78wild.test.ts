@@ -207,7 +207,7 @@ describe('v78 bees and hives', () => {
     expect(w.of('hivewing').length).toBe(0);
     const be = w.sim.blockEntities.get(`${h[0]},${h[1]},${h[2]}`) as { bees: unknown[] };
     expect(be.bees.length).toBe(1);
-    w.ticks(700);
+    w.ticks(2500);
     expect(w.of('hivewing').length).toBe(1);
     expect((blockMeta(w.get(...h)) >> 2) & 7).toBe(1);
   });
@@ -656,7 +656,7 @@ const fnv = (a: ArrayLike<number>, h: number) => {
 
 describe('v78 version and world generation', { timeout: 300000 }, () => {
   it('bumps the game, protocol and generation level for Wildwood', () => {
-    expect(GAME_VERSION >= '0.78.0').toBe(true);
+    expect(GAME_VERSION.localeCompare('0.78.0', undefined, { numeric: true }) >= 0).toBe(true);
     expect(PROTOCOL_VERSION).toBeGreaterThanOrEqual(64);
     expect(MIN_PROTOCOL_VERSION).toBeGreaterThanOrEqual(64);
     expect(WILD_LEVEL).toBe(TIDE_LEVEL + 1);

@@ -47,7 +47,7 @@ export const I = {
   HONEY_BOTTLE: 944, HONEYCOMB: 945, GOAT_HORN: 946, WOLF_ARMOR: 947, ARMADILLO_SCUTE: 948, TORCHFLOWER_SEEDS: 949, PITCHER_POD: 950, POWDER_SNOW_BUCKET: 951,
   BANNER_BASE: 952, OMINOUS_BANNER: 968, BRUSH: 969, OMINOUS_BOTTLE: 970, SHERD_BASE: 972, PATTERN_BASE: 985, AMETHYST_SHARD: 988, SPYGLASS: 989, ECHO_SHARD: 990, RECOVERY_COMPASS: 991, NETHER_STAR: 992, ICE_BALL: 996, CUSHION_BASE: 1193, POTION: 997, SPLASH_POTION: 998, LINGERING_POTION: 999, TIPPED_ARROW: 1019, FERMENTED_SPIDER_EYE: 1020, RESIN_BRICK: 993, PALE_OAK_BOAT: 994, PALE_OAK_CHEST_BOAT: 995, HARNESS_BASE: 914,
   FISHING_ROD: 588, FISHING_ROD_CAST: 589, LEAD: 590, ARMOR_STAND: 591, PAINTING: 592, TRIDENT: 593, EMPTY_MAP: 594, FILLED_MAP: 595, BUNDLE: 661,
-  POTATO: 426, BAKED_POTATO: 427, CARROT: 428, BEETROOT: 429, BEETROOT_SEEDS: 430, BEETROOT_SOUP: 431, PUMPKIN_PIE: 432, MELON_SLICE: 433, MELON_SEEDS: 3010, PUMPKIN_SEEDS: 3011, GOLDEN_CARROT: 434, GLISTERING_MELON: 435, COMPASS: 436, CLOCK: 437, NAME_TAG: 438, GLASS_BOTTLE: 439, WRITABLE_BOOK: 461,
+  POTATO: 426, BAKED_POTATO: 427, CARROT: 428, BEETROOT: 429, BEETROOT_SEEDS: 430, BEETROOT_SOUP: 431, PUMPKIN_PIE: 432, MELON_SLICE: 433, MELON_SEEDS: 3010, PUMPKIN_SEEDS: 3011, GOLDEN_CARROT: 434, GLISTERING_MELON: 435, COMPASS: 436, CLOCK: 437, NAME_TAG: 438, GLASS_BOTTLE: 439, WRITABLE_BOOK: 461, WRITTEN_BOOK: 4100, OMINOUS_TRIAL_KEY: 4101,
 } as const;
 
 const NEW_DYES = COLORS.filter((c) => c !== 'red' && c !== 'yellow');
@@ -58,6 +58,11 @@ export const TOOL_TYPES: ToolType[] = ['pickaxe', 'axe', 'shovel', 'sword', 'hoe
 export const ARMOR_MATERIALS = ['leather', 'iron', 'gold', 'aetherite', 'cinderite'] as const;
 export const ARMOR_SLOTS = ['helmet', 'chestplate', 'leggings', 'boots'] as const;
 
+export const SHERD_NAMES: [string, string][] = [['angler', 'Angler'], ['archer', 'Archer'], ['arms_up', 'Arms Up'], ['blade', 'Blade'], ['brewer', 'Brewer'], ['explorer', 'Explorer'], ['miner', 'Miner'], ['mourner', 'Mourner'], ['plenty', 'Plenty'], ['prize', 'Prize'], ['shelter', 'Shelter'], ['skull', 'Skull'], ['snort', 'Snort'],
+  ['burn', 'Burn'], ['danger', 'Danger'], ['flow', 'Flow'], ['friend', 'Friend'], ['guster', 'Guster'], ['heart', 'Heart'], ['heartbreak', 'Heartbreak'], ['howl', 'Howl'], ['scrape', 'Scrape'], ['sheaf', 'Sheaf']];
+export const SHERD_FIRST = 13, SHERD2_BASE = 4102, SHERD_COUNT = SHERD_NAMES.length;
+export function sherdItem(n: number): number { return n <= 0 || n > SHERD_COUNT ? 0 : n <= SHERD_FIRST ? 972 + n - 1 : SHERD2_BASE + n - SHERD_FIRST - 1; }
+export function sherdIndex(id: number): number { return id >= 972 && id < 972 + SHERD_FIRST ? id - 971 : id >= SHERD2_BASE && id < SHERD2_BASE + SHERD_COUNT - SHERD_FIRST ? id - SHERD2_BASE + SHERD_FIRST + 1 : 0; }
 export function toolId(material: number, type: number): number { return 300 + material * 5 + type; }
 export function armorId(material: number, slot: number): number { return 330 + material * 4 + slot; }
 export const COPPER_TOOL_BASE = 575, COPPER_ARMOR_BASE = 580, CHAIN_ARMOR_BASE = 584;
@@ -174,7 +179,7 @@ add({ id: I.PRISMARINE_CRYSTALS, key: 'prismarine_crystals', name: 'Prismarine C
 add({ id: I.DRAGON_BREATH, key: 'dragon_breath', name: "Dragon's Breath", desc: 'Bottled from the purple cloud the Ender Dragon breathes.', kind: 'material', texture: 'dragon_breath', tab: 'materials' });
 add({ id: I.FLINT_AND_STEEL, key: 'firestriker', name: 'Flint and Steel', desc: 'Strike it on TNT to light the fuse.', kind: 'material', texture: 'firestriker', maxStack: 1, durability: 64, tab: 'tools' });
 mat(I.FEATHER, 'feather', 'Feather', 'Plucked from a Chicken. Fletches arrows.');
-mat(I.STRING, 'string', 'Silk Thread', 'Spun by a Spider. Strong and fine.');
+mat(I.STRING, 'string', 'Silk Thread', 'Spun by a Spider. Strong and fine. Lay it between two tripwire hooks to make a tripwire.', { kind: 'placer', places: 1627 });
 mat(I.BONE, 'bone', 'Bone', 'Left behind by a Skeleton.');
 mat(I.LEATHER, 'leather', 'Leather', 'Tough Pig hide for armour and books.');
 mat(I.SEEDS, 'wheat_seeds', 'Wheat Seeds', 'Plant on farmland near water.', { kind: 'placer', places: B.WHEAT });
@@ -246,6 +251,7 @@ mat(I.EMERALD, 'emerald', 'Emerald', 'Villagers trade for these gleaming gems.')
 for (const c of NEW_DYES) mat(dyeId(c), `${c}_dye`, `${COLOR_NAMES[c]} Dye`, 'Colours wool, glass, terracotta and concrete.');
 mat(I.COPPER_INGOT, 'copper_ingot', 'Copper Ingot', 'Smelted from copper ore. Builds copper blocks and lamps.');
 mat(I.TRIAL_KEY, 'trial_key', 'Trial Key', 'Dropped by a cleared Trial Cage. Opens a Vault.', { tab: 'tools' });
+mat(I.OMINOUS_TRIAL_KEY, 'ominous_trial_key', 'Ominous Trial Key', 'Dropped by a cleared Ominous Trial Cage. Opens an Ominous Vault.', { tab: 'tools' });
 mat(I.INK_SAC, 'ink_sac', 'Ink Sac', 'Dark ink. Makes black dye.');
 mat(I.COCOA_BEANS, 'cocoa_beans', 'Cocoa Beans', 'Found in jungle canopies. Plant them on the side of a jungle log, or make brown dye.', { kind: 'placer', places: 1531 });
 mat(I.MELON_SEEDS, 'melon_seeds', 'Melon Seeds', 'Plant on farmland with open ground beside it for the melons.', { kind: 'placer', places: 1527 });
@@ -275,7 +281,8 @@ add({ id: I.COMPASS, key: 'compass', name: 'Compass', desc: 'Hold it to see whic
 add({ id: I.CLOCK, key: 'clock', name: 'Clock', desc: 'Hold it to see the time of day.', kind: 'material', texture: 'clock', maxStack: 64, tab: 'tools' });
 add({ id: I.NAME_TAG, key: 'name_tag', name: 'Name Tag', desc: 'Rename it at an anvil, then use it on a mob to name it. Named mobs never despawn.', kind: 'material', texture: 'name_tag', maxStack: 64, tab: 'tools' });
 mat(I.GLASS_BOTTLE, 'glass_bottle', 'Glass Bottle', 'Fill it from water or a cauldron to make a Water Bottle, the start of every potion.');
-add({ id: I.WRITABLE_BOOK, key: 'writable_book', name: 'Book and Quill', desc: 'A blank book with a quill tucked inside.', kind: 'material', texture: 'writable_book', maxStack: 1, tab: 'tools' });
+add({ id: I.WRITABLE_BOOK, key: 'writable_book', name: 'Book and Quill', desc: 'A book you can write in. Use it to open it, sign it to finish it, or set it on a lectern.', kind: 'material', texture: 'writable_book', maxStack: 1, tab: 'tools' });
+add({ id: I.WRITTEN_BOOK, key: 'written_book', name: 'Written Book', desc: 'A signed book. Use it to read it, copy it with a Book and Quill, or set it on a lectern.', kind: 'material', texture: 'written_book', maxStack: 16, tab: 'tools' });
 food(I.APPLE, 'apple', 'Apple', 'Crisp fruit from oak canopies.', 4, 2.4);
 food(I.COOKIE, 'cookie', 'Cookie', 'Wheat and cocoa, baked by the batch.', 2, 0.4);
 food(I.DRIED_KELP, 'dried_kelp', 'Dried Kelp', 'Salty and quick to eat.', 1, 0.6);
@@ -336,8 +343,7 @@ add({ id: I.OMINOUS_BANNER, key: 'ominous_banner', name: 'Ominous Banner', desc:
 add({ id: 1400, key: 'decorated_pot', name: 'Decorated Pot', desc: BLOCKS[1400].desc, kind: 'block', places: 1400, texture: 'decorated_pot', blockIcon: false, tab: 'functional' });
 add({ id: I.BRUSH, key: 'brush', name: 'Brush', desc: 'Hold use on suspicious sand or gravel to sweep it away and uncover what is buried inside.', kind: 'material', texture: 'brush', maxStack: 1, durability: 64, tab: 'tools' });
 add({ id: I.OMINOUS_BOTTLE, key: 'ominous_bottle', name: 'Ominous Bottle', desc: 'Dropped by a raid captain. Drink it for Bad Omen, then walk into a village and a raid begins. The stronger the omen, the harder the raid.', kind: 'food', texture: 'ominous_bottle', maxStack: 64, food: { hunger: 0, saturation: 0 }, tab: 'combat' });
-const SHERD_NAMES: [string, string][] = [['angler', 'Angler'], ['archer', 'Archer'], ['arms_up', 'Arms Up'], ['blade', 'Blade'], ['brewer', 'Brewer'], ['explorer', 'Explorer'], ['miner', 'Miner'], ['mourner', 'Mourner'], ['plenty', 'Plenty'], ['prize', 'Prize'], ['shelter', 'Shelter'], ['skull', 'Skull'], ['snort', 'Snort']];
-SHERD_NAMES.forEach(([k, n], i) => mat(I.SHERD_BASE + i, `${k}_pottery_sherd`, `${n} Pottery Sherd`, 'A shard of an old pot, brushed out of the sand. Put four sherds or bricks together to make a decorated pot with these pictures on its sides.'));
+SHERD_NAMES.forEach(([k, n], i) => mat(sherdItem(i + 1), `${k}_pottery_sherd`, `${n} Pottery Sherd`, 'A shard of an old pot, brushed out of the sand. Put four sherds or bricks together to make a decorated pot with these pictures on its sides.'));
 ([['flower', 'Flower Charge'], ['skull', 'Skull Charge'], ['globe', 'Globe']] as const).forEach(([k, n], i) => add({ id: I.PATTERN_BASE + i, key: `${k}_banner_pattern`, name: `${n} Banner Pattern`, desc: 'Put it in a loom to add this picture to a banner. The pattern is kept.', kind: 'material', texture: `${k}_banner_pattern`, maxStack: 1, tab: 'materials' }));
 
 mat(I.AMETHYST_SHARD, 'amethyst_shard', 'Amethyst Shard', 'A shard of purple crystal from an amethyst cluster. Makes amethyst blocks, tinted glass and spyglasses.');

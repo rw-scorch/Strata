@@ -34,6 +34,8 @@ export const DISCS: Disc[] = [
     chords: [0, 0, 5, 6], motif: [0, null, 0, 3, null, 2, 0, null, -2, null, 0, null, null, null, null, null], answer: [3, null, 3, 5, null, 4, 3, null, 2, null, 0, null, null, null, null, null], bridge: [7, 6, 5, 3, 5, null, 7, null, 6, 5, 3, 2, 0, null, null, null] },
   { key: 'flurry', tex: 'flurry', title: 'Snowdrift', blurb: 'Snow skittering across an igloo roof on a bright, cold morning.', bpm: 126, root: 62, minor: false, lead: 'glass',
     chords: [0, 4, 5, 3], motif: [7, 4, 2, 4, 7, null, 9, 7, 4, null, 2, 4, 2, 0, null, null], answer: [4, 5, 7, 9, 7, 5, 4, 2, 0, null, 2, null, 4, null, null, null], bridge: [9, null, 7, null, 5, 7, 9, 11, 9, 7, 5, null, 4, null, null, null] },
+  { key: 'dustline', tex: 'relic', title: 'Dustline', blurb: 'An old tune hummed over a dig site, half remembered.', bpm: 88, root: 50, minor: true, lead: 'reed',
+    chords: [0, 5, 3, 6], motif: [0, null, 2, 3, 4, null, 3, 2, 0, null, -1, null, 0, null, null, null], answer: [4, null, 5, 4, 2, null, 0, 2, 3, null, 1, null, 0, null, null, null], bridge: [7, null, 6, 4, 5, null, 4, 2, 3, 2, 1, -1, 0, null, null, null] },
 ];
 
 export const DISC_COUNT = DISCS.length;

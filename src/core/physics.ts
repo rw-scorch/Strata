@@ -1,4 +1,4 @@
-import { BLOCKS, blockBoxes, selectionBox, B, getBlock, isFluid, isWaterPlant, bid, isSoulSand, isConnecting, isWall, connMask, connCollision, connVisual, connBounds, wallPost, NB, blockId } from './blocks';
+import { BLOCKS, blockBoxes, selectionBox, B, getBlock, isFluid, isWaterPlant, isSolid, isSignId, bid, isSoulSand, isConnecting, isWall, connMask, connCollision, connVisual, connBounds, wallPost, NB, blockId } from './blocks';
 
 function connShape(world: BlockReader, v: number, x: number, y: number, z: number, collide: boolean): number[][] {
   const id = bid(v);
@@ -118,6 +118,30 @@ export function boxCollides(world: BlockReader, x0: number, y0: number, z0: numb
     if (x1 > boxes[i] + EPS && x0 < boxes[i + 3] - EPS && y1 > boxes[i + 1] + EPS && y0 < boxes[i + 4] - EPS && z1 > boxes[i + 2] + EPS && z0 < boxes[i + 5] - EPS) return true;
   }
   return false;
+}
+
+export interface SegmentHit { t: number; nx: number; ny: number; nz: number; inside: boolean }
+
+export function segmentHit(world: BlockReader, x0: number, y0: number, z0: number, x1: number, y1: number, z1: number): SegmentHit | null {
+  collectBoxes(world, Math.min(x0, x1), Math.min(y0, y1), Math.min(z0, z1), Math.max(x0, x1), Math.max(y0, y1), Math.max(z0, z1), boxes);
+  const o = [x0, y0, z0], d = [x1 - x0, y1 - y0, z1 - z0];
+  let best: SegmentHit | null = null;
+  for (let i = 0; i < boxes.length; i += 6) {
+    if (x0 >= boxes[i] && x0 < boxes[i + 3] && y0 >= boxes[i + 1] && y0 < boxes[i + 4] && z0 >= boxes[i + 2] && z0 < boxes[i + 5]) return { t: 0, nx: 0, ny: 0, nz: 0, inside: true };
+    let tn = 0, tf = 1, ax = -1, sg = 0, miss = false;
+    for (let a = 0; a < 3 && !miss; a++) {
+      const lo = boxes[i + a], hi = boxes[i + a + 3];
+      if (Math.abs(d[a]) < 1e-12) { if (o[a] < lo || o[a] >= hi) miss = true; continue; }
+      let t1 = (lo - o[a]) / d[a], t2 = (hi - o[a]) / d[a];
+      if (t1 > t2) { const s = t1; t1 = t2; t2 = s; }
+      if (t1 >= tn) { tn = t1; ax = a; sg = d[a] > 0 ? -1 : 1; }
+      if (t2 < tf) tf = t2;
+      if (tn > tf) miss = true;
+    }
+    if (miss || tn > 1 || (best && tn >= best.t)) continue;
+    best = { t: tn, nx: ax === 0 ? sg : 0, ny: ax === 1 ? sg : 0, nz: ax === 2 ? sg : 0, inside: false };
+  }
+  return best;
 }
 
 export function bodyCollides(world: BlockReader, b: Body, x = b.x, y = b.y, z = b.z): boolean {
@@ -252,6 +276,74 @@ export function fluidFlow(world: BlockReader, px: number, py: number, pz: number
     return l > 1e-4 ? { x: fx / l, z: fz / l, lava: fl === B.LAVA } : null;
   }
   return null;
+}
+
+const watery = (id: number): boolean => id === B.WATER || isWaterPlant(id);
+
+export function waterOwnHeight(v: number): number {
+  const id = bid(v);
+  if (id !== B.WATER) return isWaterPlant(id) ? 8 / 9 : 0;
+  const m = (v >>> 8) & 15;
+  return m & 8 ? 8 / 9 : (8 - (m & 7)) / 9;
+}
+
+const stopsFlow = (v: number): boolean => !watery(bid(v)) && (isSolid(v) || isSignId(bid(v)));
+
+export function waterFlowAt(world: BlockReader, x: number, y: number, z: number): [number, number, number] {
+  const v = world.getBlock(x, y, z), own = waterOwnHeight(v);
+  let fx = 0, fz = 0;
+  for (const [dx, dz] of [[0, -1], [1, 0], [0, 1], [-1, 0]]) {
+    const n = world.getBlock(x + dx, y, z + dz);
+    if (bid(n) === B.LAVA) continue;
+    let nh = waterOwnHeight(n), d = 0;
+    if (nh === 0) {
+      if (!stopsFlow(n)) {
+        const b = world.getBlock(x + dx, y - 1, z + dz);
+        if (bid(b) !== B.LAVA) { nh = waterOwnHeight(b); if (nh > 0) d = own - (nh - 8 / 9); }
+      }
+    } else d = own - nh;
+    fx += dx * d; fz += dz * d;
+  }
+  let fy = 0;
+  if (bid(v) === B.WATER && ((v >>> 8) & 8)) {
+    for (const [dx, dz] of [[0, -1], [1, 0], [0, 1], [-1, 0]]) {
+      if (stopsFlow(world.getBlock(x + dx, y, z + dz)) || stopsFlow(world.getBlock(x + dx, y + 1, z + dz))) {
+        const l = Math.hypot(fx, fz);
+        if (l > 1e-4) { fx /= l; fz /= l; } else { fx = 0; fz = 0; }
+        fy = -6;
+        break;
+      }
+    }
+  }
+  const l = Math.hypot(fx, fy, fz);
+  return l > 1e-4 ? [fx / l, fy / l, fz / l] : [0, 0, 0];
+}
+
+export interface WaterContact { h: number; x: number; y: number; z: number }
+
+export function waterContact(world: BlockReader, b: Body): WaterContact | null {
+  const e = 0.001, minY = b.y + e;
+  const x0 = Math.floor(b.x - b.hw + e), x1 = Math.ceil(b.x + b.hw - e) - 1;
+  const y0 = Math.floor(minY), y1 = Math.ceil(b.y + b.h - e) - 1;
+  const z0 = Math.floor(b.z - b.hw + e), z1 = Math.ceil(b.z + b.hw - e) - 1;
+  let hit = false, height = 0, curH = 0, ax = 0, ay = 0, az = 0;
+  for (let bx = x0; bx <= x1; bx++) for (let by = y0; by <= y1; by++) for (let bz = z0; bz <= z1; bz++) {
+    const v = world.getBlock(bx, by, bz);
+    if (!watery(bid(v))) continue;
+    const top = by + (watery(bid(world.getBlock(bx, by + 1, bz))) ? 1 : waterOwnHeight(v));
+    if (top < minY) continue;
+    hit = true;
+    height = Math.max(top - b.y, height);
+    let [fx, fy, fz] = waterFlowAt(world, bx, by, bz);
+    curH = Math.max(height, curH);
+    if (curH < 0.4) { fx *= curH; fy *= curH; fz *= curH; }
+    ax += fx; ay += fy; az += fz;
+  }
+  if (!hit) return null;
+  const l2 = ax * ax + ay * ay + az * az;
+  if (l2 < 1e-5) return { h: height, x: 0, y: 0, z: 0 };
+  const l = Math.sqrt(l2);
+  return { h: height, x: ax / l, y: ay / l, z: az / l };
 }
 
 export function bubbleColumn(world: BlockReader, x: number, y: number, z: number): number {

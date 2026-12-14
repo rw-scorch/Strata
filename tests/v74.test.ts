@@ -44,7 +44,7 @@ function farm(difficulty: 'peaceful' | 'normal' = 'normal') {
 
 describe('v74 version', { timeout: 60000 }, () => {
   it('bumps the game, protocol and generation level for the new flora', () => {
-    expect(GAME_VERSION >= '0.74.0').toBe(true);
+    expect(GAME_VERSION.localeCompare('0.74.0', undefined, { numeric: true }) >= 0).toBe(true);
     expect(PROTOCOL_VERSION).toBeGreaterThanOrEqual(61);
     expect(MIN_PROTOCOL_VERSION).toBeGreaterThanOrEqual(61);
     expect(FLORA_LEVEL).toBe(30);

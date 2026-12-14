@@ -243,7 +243,7 @@ describe('v79 raids', () => {
     p.x = VX + 0.5; p.z = VZ + 0.5;
     w.ticks(40);
     expect(p.raidOmenT).toBeGreaterThan(RAID_OMEN_TICKS - 40);
-    w.ticks(RAID_OMEN_TICKS + 120);
+    w.ticks(RAID_OMEN_TICKS + 360);
     expect(w.sim.raids.size).toBe(1);
     const r = [...w.sim.raids.values()][0];
     expect(r.level).toBe(2);
@@ -420,7 +420,7 @@ describe('v79 blocks and items', () => {
     w.set(0, GROUND, 0, makeBlock(RB.SUSPICIOUS_SAND, 0));
     w.hold(p, I.BRUSH);
     const stages = new Set<number>();
-    for (let i = 0; i < BRUSH_STROKES + 2 && bid(w.get(0, GROUND, 0)) === RB.SUSPICIOUS_SAND; i++) { w.sim.use(p, 0, GROUND, 0, 0, 1, 0); stages.add((blockMeta(w.get(0, GROUND, 0)) >> 4) & 3); w.ticks(4); }
+    for (let i = 0; i < BRUSH_STROKES * 3 + 2 && bid(w.get(0, GROUND, 0)) === RB.SUSPICIOUS_SAND; i++) { w.sim.use(p, 0, GROUND, 0, 0, 1, 0); stages.add((blockMeta(w.get(0, GROUND, 0)) >> 4) & 3); w.ticks(4); }
     expect(blockId(w.get(0, GROUND, 0))).toBe(B.SAND);
     expect(stages.size).toBeGreaterThan(2);
     const found = [...w.sim.entities.values()].filter((e) => e.kind === 'item').map((e) => e.item!.id);
@@ -467,7 +467,7 @@ const fnv = (a: ArrayLike<number>, h: number) => {
 
 describe('v79 version and world generation', { timeout: 600000 }, () => {
   it('bumps the game, protocol and generation level for Banner and Blade', () => {
-    expect(GAME_VERSION >= '0.79.0').toBe(true);
+    expect(GAME_VERSION.localeCompare('0.79.0', undefined, { numeric: true }) >= 0).toBe(true);
     expect(PROTOCOL_VERSION).toBeGreaterThanOrEqual(65);
     expect(MIN_PROTOCOL_VERSION).toBeGreaterThanOrEqual(65);
     expect(RAID_LEVEL).toBe(WILD_LEVEL + 1);

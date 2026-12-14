@@ -42,6 +42,6 @@ describe('v68.1 settings', () => {
   it('has a fog switch that keeps water, lava and darkness fog', () => {
     expect(readFileSync('src/ui/SettingsUI.ts', 'utf8')).toContain("mcToggle('Fog'");
     expect(readFileSync('src/rendering/Renderer.ts', 'utf8')).toContain('const clearAir = env.fog === false && !env.underwater && !env.inLava;');
-    expect(GAME_VERSION >= '0.68.1').toBe(true);
+    expect(GAME_VERSION.localeCompare('0.68.1', undefined, { numeric: true }) >= 0).toBe(true);
   });
 });

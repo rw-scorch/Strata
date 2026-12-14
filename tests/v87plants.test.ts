@@ -254,7 +254,7 @@ describe('bushes, dry grass and cactus flowers', () => {
 
 describe('v87 release', () => {
   it('bumps the version', () => {
-    expect(GAME_VERSION >= '0.87.0').toBe(true);
+    expect(GAME_VERSION.localeCompare('0.87.0', undefined, { numeric: true }) >= 0).toBe(true);
     expect(PROTOCOL_VERSION).toBeGreaterThanOrEqual(73);
   });
 });

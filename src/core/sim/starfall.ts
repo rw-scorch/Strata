@@ -44,7 +44,7 @@ export class Starfall {
   tick(): void {
     const sim = this.sim;
     if (!sim.authoritative) return;
-    if (!sim.starfallOn) { this.next = -1; this.site = null; return; }
+    if (!sim.starfallActive()) { this.next = -1; this.site = null; return; }
     const now = sim.tickCount;
     if (this.next < 0) this.next = now + this.span(STARFALL_FIRST);
     if (this.site) { this.tickFall(now); return; }
@@ -189,8 +189,14 @@ export class Starfall {
 
   command(p: SimPlayer, args: string[]): string {
     const sim = this.sim, sub = (args[0] ?? '').toLowerCase();
-    if (!sim.starfallOn) return 'Starfall only happens on the official New Strata SMP.';
-    if (sub === 'help') return 'Usage: /starfall shows when the next star falls. /starfall last shows where the last one landed. Operators: /starfall now drops one near you.';
+    if (sub === 'on' || sub === 'off') {
+      if (!p.op) return 'You do not have permission for that command.';
+      sim.settings.starfall = sub === 'on';
+      sim.emit({ e: 'rules' });
+      return sub === 'on' ? 'Starfall is on. The first star falls in 10 to 20 minutes.' : 'Starfall is off. No more stars will fall until an operator turns it back on.';
+    }
+    if (sub === 'help') return 'Usage: /starfall shows when the next star falls. /starfall last shows where the last one landed. Operators: /starfall now drops one near you, /starfall on and /starfall off switch it.';
+    if (!sim.starfallActive()) return sim.starfallOn ? 'Starfall is switched off on this server. Operators can turn it back on with /starfall on.' : 'Starfall is off here. It runs on the official New Strata SMP, and operators can turn it on with /starfall on.';
     if (sub === 'now') {
       if (!p.op) return 'You do not have permission for that command.';
       if (this.site) return 'A star is already falling.';

@@ -48,7 +48,7 @@ function night(difficulty: 'peaceful' | 'easy' | 'normal' | 'hard' = 'normal') {
 
 describe('v75 version', () => {
   it('bumps the game, protocol and generation level for the night', () => {
-    expect(GAME_VERSION >= '0.75.0').toBe(true);
+    expect(GAME_VERSION.localeCompare('0.75.0', undefined, { numeric: true }) >= 0).toBe(true);
     expect(PROTOCOL_VERSION).toBeGreaterThanOrEqual(62);
     expect(MIN_PROTOCOL_VERSION).toBeGreaterThanOrEqual(62);
     expect(DUSK_LEVEL).toBe(31);

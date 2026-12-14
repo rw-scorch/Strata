@@ -1,7 +1,7 @@
 import type { MobType } from './mobs';
 import type { DyeColor } from '../blocks';
 import { COLORS } from '../blocks';
-import { I } from '../items';
+import { I, toolId, sherdItem, sherdIndex, ITEM_BY_KEY } from '../items';
 
 export const BAD_OMEN_TICKS = 120000, RAID_OMEN_TICKS = 600, HERO_TICKS = 48000;
 export const RAID_RADIUS = 96, RAID_SPAWN_MIN = 28, RAID_SPAWN_MAX = 44, RAID_LIFE = 48000, RAID_WAVE_GAP = 300, RAID_IDLE_LIMIT = 2400;
@@ -93,21 +93,30 @@ export const OMINOUS_LAYERS: number[] = [
   bannerLayer('stripe_middle', 'black'), bannerLayer('half_horizontal', 'light_gray'), bannerLayer('circle', 'light_gray'), bannerLayer('border', 'black'),
 ];
 
-export const SHERDS = ['angler', 'archer', 'arms_up', 'blade', 'brewer', 'explorer', 'miner', 'mourner', 'plenty', 'prize', 'shelter', 'skull', 'snort'] as const;
+export const SHERDS = ['angler', 'archer', 'arms_up', 'blade', 'brewer', 'explorer', 'miner', 'mourner', 'plenty', 'prize', 'shelter', 'skull', 'snort',
+  'burn', 'danger', 'flow', 'friend', 'guster', 'heart', 'heartbreak', 'howl', 'scrape', 'sheaf'] as const;
 export type Sherd = typeof SHERDS[number];
 export const SHERD_BASE = 972;
-export const sherdId = (s: Sherd): number => SHERD_BASE + SHERDS.indexOf(s);
-export const isSherd = (id: number): boolean => id >= SHERD_BASE && id < SHERD_BASE + SHERDS.length;
-export const sherdOf = (id: number): Sherd | null => (isSherd(id) ? SHERDS[id - SHERD_BASE] : null);
+export { sherdItem, sherdIndex, SHERD2_BASE } from '../items';
+export const sherdId = (s: Sherd): number => sherdItem(SHERDS.indexOf(s) + 1);
+export const isSherd = (id: number): boolean => sherdIndex(id) > 0;
+export const sherdOf = (id: number): Sherd | null => (isSherd(id) ? SHERDS[sherdIndex(id) - 1] : null);
 export const POT_SIDES = 4;
 
-export type DigSite = 'pyramid' | 'well' | 'ruin_warm' | 'ruin_cold';
+export type DigSite = 'pyramid' | 'well' | 'ruin_warm' | 'ruin_cold' | 'trail_common' | 'trail_rare';
+export const DIG_SITES: DigSite[] = ['pyramid', 'well', 'ruin_warm', 'ruin_cold', 'trail_common', 'trail_rare'];
+const byKey = (k: string): number => ITEM_BY_KEY.get(k)?.id ?? 0;
 type Loot = [number, number];
 export const DIG_LOOT: Record<DigSite, Loot[]> = {
   pyramid: [[sherdId('archer'), 1], [sherdId('miner'), 1], [sherdId('prize'), 1], [sherdId('skull'), 1], [I.EMERALD, 1], [I.GUNPOWDER, 1], [207, 1], [I.AETHERITE, 1]],
   well: [[sherdId('arms_up'), 2], [sherdId('brewer'), 2], [I.BRICK, 1], [I.EMERALD, 1], [I.STICK, 1]],
-  ruin_warm: [[sherdId('angler'), 1], [sherdId('shelter'), 1], [sherdId('snort'), 1], [1361, 1], [I.EMERALD, 1], [I.COAL, 1], [I.GOLD_NUGGET, 1], [I.WHEAT, 1]],
-  ruin_cold: [[sherdId('blade'), 1], [sherdId('explorer'), 1], [sherdId('mourner'), 1], [sherdId('plenty'), 1], [I.EMERALD, 1], [I.COAL, 1], [I.IRON_NUGGET, 1], [I.WHEAT, 1]],
+  ruin_warm: [[sherdId('angler'), 1], [sherdId('shelter'), 1], [sherdId('snort'), 1], [1361, 1], [toolId(2, 1), 1], [I.EMERALD, 2], [I.WHEAT, 2], [toolId(0, 4), 2], [I.COAL, 2], [I.GOLD_NUGGET, 2]],
+  ruin_cold: [[sherdId('blade'), 1], [sherdId('explorer'), 1], [sherdId('mourner'), 1], [sherdId('plenty'), 1], [toolId(2, 1), 1], [I.EMERALD, 2], [I.WHEAT, 2], [toolId(0, 4), 2], [I.COAL, 2], [I.GOLD_NUGGET, 2]],
+  trail_common: ([['emerald', 2], ['wheat', 2], ['wooden_hoe', 2], ['clay', 2], ['brick', 2], ['yellow_dye', 2], ['blue_dye', 2], ['light_blue_dye', 2], ['white_dye', 2], ['orange_dye', 2], ['red_candle', 2], ['green_candle', 2], ['purple_candle', 2], ['brown_candle', 2],
+    ['magenta_stained_glass_pane', 1], ['pink_stained_glass_pane', 1], ['blue_stained_glass_pane', 1], ['light_blue_stained_glass_pane', 1], ['red_stained_glass_pane', 1], ['yellow_stained_glass_pane', 1], ['purple_stained_glass_pane', 1],
+    ['spruce_hanging_sign', 1], ['oak_hanging_sign', 1], ['gold_nugget', 1], ['coal', 1], ['wheat_seeds', 1], ['beetroot_seeds', 1], ['dead_bush', 1], ['flower_pot', 1], ['string', 1], ['lead', 1]] as [string, number][]).map(([k, w]): Loot => [byKey(k), w]),
+  trail_rare: [[sherdId('burn'), 1], [sherdId('danger'), 1], [sherdId('friend'), 1], [sherdId('heart'), 1], [sherdId('heartbreak'), 1], [sherdId('howl'), 1], [sherdId('sheaf'), 1],
+    ...(['wayfinder', 'raiser', 'shaper', 'host'].map((t): Loot => [byKey(`${t}_armor_trim_smithing_template`), 1])), [byKey('music_disc_dustline'), 1]],
 };
 export function digLoot(site: DigSite, roll: number): number {
   const t = DIG_LOOT[site];
@@ -117,7 +126,8 @@ export function digLoot(site: DigSite, roll: number): number {
   for (const [id, w] of t) { x -= w; if (x < 0) return id; }
   return t[t.length - 1][0];
 }
-export const BRUSH_STROKES = 12, BRUSH_GAP = 3;
+export const BRUSH_STROKES = 10, BRUSH_GAP = 10, BRUSH_RESET = 40;
+export function dustStage(n: number): number { return n <= 0 ? 0 : n < 3 ? 1 : n < 6 ? 2 : 3; }
 
 export const CANDLE_LIT = 4;
 export const candleCount = (meta: number): number => (meta & 3) + 1;

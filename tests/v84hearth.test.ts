@@ -179,7 +179,7 @@ describe('straw bed', () => {
 
 describe('v84 release', () => {
   it('bumps the version and protocol', () => {
-    expect(GAME_VERSION >= '0.84.0').toBe(true);
+    expect(GAME_VERSION.localeCompare('0.84.0', undefined, { numeric: true }) >= 0).toBe(true);
     expect(PROTOCOL_VERSION).toBeGreaterThanOrEqual(70);
     expect(MIN_PROTOCOL_VERSION).toBeGreaterThanOrEqual(70);
     expect(RECIPES.some((r) => r.result === STRAW_BED)).toBe(true);

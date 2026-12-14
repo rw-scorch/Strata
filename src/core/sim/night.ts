@@ -1,4 +1,5 @@
-import { B, CB, X, XV, blockId, isBed } from '../blocks';
+import { B, CB, X, XV, blockId, isBed, getBlock, isSlabId, isStairsId, SHAPE_MATS, shapeMatIndex } from '../blocks';
+import { NOTE_INSTRUMENTS, HEAD_INSTRUMENTS, JAVA_BLOCK_KEYS } from '../noteInstruments';
 import type { MobType } from './mobs';
 
 export const SWELL_MAX = 30;
@@ -9,20 +10,43 @@ export const SLIME_CHUNK_Y = 40;
 export type Brew = 'harm' | 'poison' | 'slow' | 'weak';
 export type Effect = 'poison' | 'slowness' | 'weakness' | 'hunger' | 'freezing';
 
+const LCG_MUL = 0x5deece66dn, LCG_MASK = (1n << 48n) - 1n;
+
 export function slimeChunk(seed: number, cx: number, cz: number): boolean {
-  let h = Math.imul(cx, 0x4c1906) ^ Math.imul(cz, 0x5ac0db) ^ Math.imul(cx * cx | 0, 0x4307a7) ^ Math.imul(cz * cz | 0, 0x5f24f) ^ seed ^ 0x3ad8025f;
-  h = Math.imul(h ^ (h >>> 16), 0x7feb352d);
-  h = Math.imul(h ^ (h >>> 15), 0x846ca68b);
-  h ^= h >>> 16;
-  return ((h >>> 0) % 10) === 0;
+  const s = BigInt.asIntN(64, BigInt(Math.trunc(seed)) + BigInt(Math.imul(Math.imul(cx, cx), 4987142)) + BigInt(Math.imul(cx, 5947611)) + BigInt(Math.imul(cz, cz)) * 4392871n + BigInt(Math.imul(cz, 389711))) ^ 987234911n;
+  let r = (s ^ LCG_MUL) & LCG_MASK;
+  for (;;) {
+    r = (r * LCG_MUL + 0xbn) & LCG_MASK;
+    const bits = Number(r >> 17n);
+    const val = bits % 10;
+    if (bits - val + 9 < 2 ** 31) return val === 0;
+  }
 }
 
-export const INSTRUMENTS = ['harp', 'bass', 'snare', 'hat', 'basedrum', 'bell', 'flute', 'chime', 'guitar', 'xylophone', 'iron_xylophone', 'cow_bell', 'didgeridoo', 'bit', 'banjo', 'pling'] as const;
+export const INSTRUMENTS = ['harp', 'bass', 'snare', 'hat', 'basedrum', 'bell', 'flute', 'chime', 'guitar', 'xylophone', 'iron_xylophone', 'cow_bell', 'didgeridoo', 'bit', 'banjo', 'pling', 'trumpet', 'trumpet_exposed', 'trumpet_weathered', 'trumpet_oxidized', 'zombie', 'skeleton', 'creeper', 'dragon', 'wither_skeleton', 'piglin', 'custom_head'] as const;
+export const MOB_INSTRUMENTS = new Set<string>(['zombie', 'skeleton', 'creeper', 'dragon', 'wither_skeleton', 'piglin', 'custom_head']);
 export type Instrument = typeof INSTRUMENTS[number];
 
 const WOODS = new Set<number>([B.OAK_PLANKS, B.SPRUCE_PLANKS, B.JUNGLE_PLANKS, B.OAK_LOG, B.BIRCH_LOG, B.SPRUCE_LOG, B.JUNGLE_LOG, B.WORKBENCH, B.CHEST]);
 
 export function instrumentFor(below: number, nameOf: (id: number) => string): Instrument {
+  return noteInstrument(below, 0, nameOf);
+}
+
+export function noteInstrument(below: number, above: number, nameOf?: (id: number) => string): Instrument {
+  const head = HEAD_INSTRUMENTS.get(getBlock(above).key);
+  if (head) return head;
+  if (HEAD_INSTRUMENTS.has(getBlock(below).key)) return 'harp';
+  const id = blockId(below);
+  const shape = isSlabId(id) || isStairsId(id) ? SHAPE_MATS[shapeMatIndex(below)]?.key : undefined;
+  const key = shape ?? getBlock(below).key;
+  const hit = NOTE_INSTRUMENTS.get(key);
+  if (hit) return hit;
+  if (id === 0 || JAVA_BLOCK_KEYS.has(key)) return 'harp';
+  return legacyInstrument(below, nameOf ?? ((i) => getBlock(i).key));
+}
+
+function legacyInstrument(below: number, nameOf: (id: number) => string): Instrument {
   const id = blockId(below), key = nameOf(id);
   if (below === X(XV.BONE_BLOCK) || id === B.BONE_BLOCK) return 'xylophone';
   if (id === B.GOLD_BLOCK) return 'bell';

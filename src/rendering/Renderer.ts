@@ -13,6 +13,7 @@ import { deriveGfx, GfxConfig } from './Graphics';
 import type { Settings } from '../storage/Settings';
 import { POS_SCALE, SECTIONS, Y_BIAS, facePair, spliceMesh } from './Mesher';
 import { LodManager, LOD_SAMPLES, LOD_SPLIT } from './lod/LodManager';
+import { lodMask } from './lod/lodMask';
 import { WaypointBeams } from './WaypointBeams';
 import { BorderWall } from './BorderWall';
 import type { ArenaKind } from '../core/labs/minigames/arena';
@@ -654,14 +655,7 @@ export class Renderer {
     }
     this.visibleSections = count;
     for (const c of this.chunks.values()) this.applyMask(c, c.nm, reapply);
-    if (this.lod) {
-      const data = new Uint8Array(G * G);
-      for (const c of this.chunks.values()) {
-        const dx = c.cx - pcx + R, dz = c.cz - pcz + R;
-        if (dx >= 0 && dz >= 0 && dx < G && dz < G) data[dz * G + dx] = 255;
-      }
-      this.lod.setMask(data, G, pcx - R, pcz - R);
-    }
+    if (this.lod) this.lod.setMask(lodMask(this.chunks.values(), pcx, pcz, R), G, pcx - R, pcz - R);
   }
 
   removeChunk(key: string): void {

@@ -1,4 +1,6 @@
 import { PAINTINGS } from '../core/sim/painting';
+import { SHERDS } from '../core/sim/raid';
+import { DISCS } from '../core/discs';
 import { TRIM_PATTERNS } from '../core/trimData';
 import { COLORS } from '../core/blocks';
 import { unzipSync } from 'fflate';
@@ -51,7 +53,7 @@ export interface PackManifest {
 }
 
 
-export const IMPORTER_VERSION = 53;
+export const IMPORTER_VERSION = 57;
 export const PACK_MODELS = ['straw_bed_head', 'straw_bed_foot'];
 
 export const CATALOG = (() => {
@@ -76,7 +78,7 @@ export function upgradeMode(packs: { importer?: number; catalog?: string; game?:
 }
 
 export const SLOT_SPRITES = ['potion', 'brewing_fuel', 'helmet', 'chestplate', 'leggings', 'boots', 'sword', 'pickaxe', 'axe', 'hoe', 'shovel', 'spear', 'ingot', 'redstone_dust', 'lapis_lazuli', 'quartz', 'diamond', 'emerald', 'amethyst_shard', 'smithing_template_armor_trim', 'smithing_template_netherite_upgrade'];
-export const GUI_SPRITES = [...SLOT_SPRITES.map((n) => `container/slot/${n}`), 'container/beacon/button', 'container/beacon/button_disabled', 'container/beacon/button_highlighted', 'container/beacon/button_selected', 'container/beacon/confirm', 'container/beacon/cancel', 'mob_effect/speed', 'mob_effect/haste', 'mob_effect/resistance', 'mob_effect/jump_boost', 'mob_effect/strength', 'mob_effect/regeneration', 'container/crafter/disabled_slot', 'container/crafter/powered_redstone', 'container/crafter/unpowered_redstone', 'container/loom/pattern', 'container/loom/pattern_selected', 'container/loom/pattern_highlighted', 'hud/raid_bar_background', 'hud/raid_bar_progress', 
+export const GUI_SPRITES = ['widget/page_forward', 'widget/page_forward_highlighted', 'widget/page_backward', 'widget/page_backward_highlighted', ...SLOT_SPRITES.map((n) => `container/slot/${n}`), 'container/beacon/button', 'container/beacon/button_disabled', 'container/beacon/button_highlighted', 'container/beacon/button_selected', 'container/beacon/confirm', 'container/beacon/cancel', 'mob_effect/speed', 'mob_effect/haste', 'mob_effect/resistance', 'mob_effect/jump_boost', 'mob_effect/strength', 'mob_effect/regeneration', 'container/crafter/disabled_slot', 'container/crafter/powered_redstone', 'container/crafter/unpowered_redstone', 'container/loom/pattern', 'container/loom/pattern_selected', 'container/loom/pattern_highlighted', 'hud/raid_bar_background', 'hud/raid_bar_progress', 
   ...['join', 'join_highlighted', 'move_up', 'move_up_highlighted', 'move_down', 'move_down_highlighted', 'unreachable', 'incompatible', ...[1, 2, 3, 4, 5].flatMap((i) => [`ping_${i}`, `pinging_${i}`])].map((k) => `server_list/${k}`),
   'container/slot_highlight_back', 'container/slot_highlight_front', 'container/furnace/burn_progress', 'container/furnace/lit_progress', 'container/brewing_stand/brew_progress', 'container/brewing_stand/bubbles', 'container/brewing_stand/fuel_length',
   'container/enchanting_table/enchantment_slot', 'container/enchanting_table/enchantment_slot_disabled', 'container/enchanting_table/enchantment_slot_highlighted',
@@ -92,7 +94,7 @@ export const GUI_SPRITES = [...SLOT_SPRITES.map((n) => `container/slot/${n}`), '
   'recipe_book/page_forward', 'recipe_book/page_backward', 'recipe_book/page_forward_highlighted', 'recipe_book/page_backward_highlighted', 'recipe_book/tab', 'recipe_book/tab_selected',
   'recipe_book/filter_enabled', 'recipe_book/filter_disabled', 'recipe_book/filter_enabled_highlighted', 'recipe_book/filter_disabled_highlighted', 'hud/hotbar_offhand_left', 'container/slot/shield', 'icon/search',
 ];
-export const GUI_TEXTURES = ['container/brewing_stand', 'container/beacon', 'container/crafter', 'container/loom', 'container/enchanting_table', 'container/anvil', 'container/smithing', 'container/cartography_table', 'container/inventory', 'container/crafting_table', 'container/furnace', 'container/generic_54', 'container/hopper', 'container/dispenser', 'container/villager', 'container/creative_inventory/tab_items', 'container/creative_inventory/tab_item_search', 'container/creative_inventory/tab_inventory', 'recipe_book', 'menu_background', 'header_separator', 'footer_separator', 'inworld_menu_background'];
+export const GUI_TEXTURES = ['book', 'container/brewing_stand', 'container/beacon', 'container/crafter', 'container/loom', 'container/enchanting_table', 'container/anvil', 'container/smithing', 'container/cartography_table', 'container/inventory', 'container/crafting_table', 'container/furnace', 'container/generic_54', 'container/hopper', 'container/dispenser', 'container/villager', 'container/creative_inventory/tab_items', 'container/creative_inventory/tab_item_search', 'container/creative_inventory/tab_inventory', 'recipe_book', 'menu_background', 'header_separator', 'footer_separator', 'inworld_menu_background'];
 
 
 export interface PackFiles { [path: string]: Uint8Array; }
@@ -101,6 +103,7 @@ export interface ImportedPack { manifest: PackManifest; files: PackFiles; icon: 
 
 export { JAVA_BLOCK_NAMES } from './javaNames';
 import { JAVA_BLOCK_NAMES } from './javaNames';
+import { mobSoundEvents } from './mobSounds';
 
 const skipModel = (b: { key: string; id: number }) => SKIP_MODEL.has(b.key) || (b.id >= 1024 && /(_fence|_fence_gate|_wall|_pane|_door|^slab2|^stairs2)$/.test(b.key));
 export const PASTURE_ENTITY_FILES: [string, string[]][] = (() => {
@@ -163,7 +166,7 @@ export const RAID_ENTITY_FILES: [string, string[]][] = [
   ['banner_base', ['textures/entity/banner/banner_base', 'textures/entity/banner_base']],
   ...['base', 'stripe_bottom', 'stripe_top', 'stripe_left', 'stripe_right', 'stripe_center', 'stripe_middle', 'stripe_downright', 'stripe_downleft', 'small_stripes', 'cross', 'straight_cross', 'triangle_bottom', 'triangle_top', 'triangles_bottom', 'triangles_top', 'diagonal_left', 'diagonal_right', 'diagonal_up_left', 'diagonal_up_right', 'half_vertical', 'half_vertical_right', 'half_horizontal', 'half_horizontal_bottom', 'square_bottom_left', 'square_bottom_right', 'square_top_left', 'square_top_right', 'circle', 'rhombus', 'border', 'gradient', 'gradient_up', 'flower', 'skull', 'globe'].map((k): [string, string[]] => [`banner_pat_${k}`, [`textures/entity/banner/${k}`]]),
   ['pot_base', ['textures/entity/decorated_pot/decorated_pot_base']], ['pot_side', ['textures/entity/decorated_pot/decorated_pot_side']],
-  ...['angler', 'archer', 'arms_up', 'blade', 'brewer', 'explorer', 'miner', 'mourner', 'plenty', 'prize', 'shelter', 'skull', 'snort'].map((k): [string, string[]] => [`potp_${k}`, [`textures/entity/decorated_pot/${k}_pottery_pattern`]]),
+  ...SHERDS.map((k): [string, string[]] => [`potp_${k}`, [`textures/entity/decorated_pot/${k}_pottery_pattern`]]),
 ];
 
 export const VEIL_ENTITY_FILES: [string, string[]][] = [
@@ -241,8 +244,11 @@ export function readLangNames(raw: Uint8Array | undefined): Record<string, strin
   return out;
 }
 
+const DISC_NAMES: Record<string, string> = Object.fromEntries(DISCS.map((d) => [`music_disc_${d.key}`, `music_disc_${d.tex}`]));
+
 export function javaItemName(key: string): string {
   if (JAVA_ITEM_NAMES[key]) return JAVA_ITEM_NAMES[key];
+  if (DISC_NAMES[key]) return DISC_NAMES[key];
   return key.replace(/^aetherite_/, 'diamond_').replace(/^cinderite_/, 'netherite_').replace(/^gold_(helmet|chestplate|leggings|boots)$/, 'golden_$1');
 }
 
@@ -284,7 +290,7 @@ const BR_MAT: Record<string, string> = { wooden: 'wood', stone: 'stone', iron: '
 for (const m of ['wooden', 'stone', 'iron', 'golden', 'aetherite', 'cinderite']) for (const t of ['pickaxe', 'axe', 'shovel', 'sword', 'hoe']) BEDROCK_ITEM_FILES[`${m}_${t}`] = [`${BR_MAT[m]}_${t}`];
 for (const m of ['leather', 'iron', 'gold', 'aetherite', 'cinderite']) for (const s of ['helmet', 'chestplate', 'leggings', 'boots']) BEDROCK_ITEM_FILES[`${m}_${s}`] = [`${BR_MAT[m]}_${s}`];
 
-const SOUND_EVENTS: Record<string, { java: string[]; bedrock: string[] }> = {};
+export const SOUND_EVENTS: Record<string, { java: string[]; bedrock: string[] }> = {};
 for (const g of ['stone', 'wood', 'grass', 'gravel', 'sand', 'snow', 'glass', 'metal']) {
   const jg = g === 'glass' ? 'glass' : g === 'metal' ? 'metal' : g;
   SOUND_EVENTS[`break.${g}`] = { java: [`block.${jg}.break`], bedrock: [`dig.${g === 'glass' ? 'stone' : g === 'metal' ? 'stone' : g}`] };
@@ -292,6 +298,7 @@ for (const g of ['stone', 'wood', 'grass', 'gravel', 'sand', 'snow', 'glass', 'm
   SOUND_EVENTS[`step.${g}`] = { java: [`block.${jg}.step`], bedrock: [`step.${g === 'glass' ? 'stone' : g === 'metal' ? 'stone' : g}`] };
 }
 SOUND_EVENTS['ambient.rain'] = { java: ['weather.rain'], bedrock: ['ambient.weather.rain'] };
+for (const w of ['armorer', 'butcher', 'cartographer', 'cleric', 'farmer', 'fisherman', 'fletcher', 'leatherworker', 'librarian', 'mason', 'shepherd', 'toolsmith', 'weaponsmith']) SOUND_EVENTS[`villager.work_${w}`] = { java: [`entity.villager.work_${w}`], bedrock: [`block.${w === 'farmer' ? 'composter.fill' : 'barrel.open'}`] };
 SOUND_EVENTS['ambient.thunder'] = { java: ['entity.lightning_bolt.thunder'], bedrock: ['ambient.weather.thunder'] };
 SOUND_EVENTS['mace.smash'] = { java: ['item.mace.smash_ground'], bedrock: ['mace.smash_ground'] };
 SOUND_EVENTS['mace.smash_heavy'] = { java: ['item.mace.smash_ground_heavy'], bedrock: ['mace.heavy_smash_ground'] };
@@ -300,8 +307,15 @@ SOUND_EVENTS['spear.hit'] = { java: ['item.spear.hit'], bedrock: ['item.spear.hi
 SOUND_EVENTS['crossbow.shoot'] = { java: ['item.crossbow.shoot'], bedrock: ['crossbow.shoot'] };
 SOUND_EVENTS['crossbow.load'] = { java: ['item.crossbow.loading_end'], bedrock: ['crossbow.loading.middle'] };
 SOUND_EVENTS['item.pickup'] = { java: ['entity.item.pickup'], bedrock: ['random.pop'] };
+for (const n of ['harp', 'bass', 'snare', 'hat', 'basedrum', 'bell', 'flute', 'chime', 'guitar', 'xylophone', 'iron_xylophone', 'cow_bell', 'didgeridoo', 'bit', 'banjo', 'pling', 'trumpet', 'trumpet_exposed', 'trumpet_weathered', 'trumpet_oxidized']) SOUND_EVENTS[`note.${n}`] = { java: [`block.note_block.${n}`], bedrock: [n === 'basedrum' ? 'note.bd' : `note.${n}`] };
+for (const [n, j] of [['zombie', 'zombie'], ['skeleton', 'skeleton'], ['creeper', 'creeper'], ['dragon', 'ender_dragon'], ['wither_skeleton', 'wither_skeleton'], ['piglin', 'piglin']]) SOUND_EVENTS[`note.${n}`] = { java: [`block.note_block.imitate.${j}`], bedrock: [`note.${n}`] };
+SOUND_EVENTS['amethyst.resonate'] = { java: ['block.amethyst_block.resonate'], bedrock: ['resonate.amethyst_block'] };
+SOUND_EVENTS['item.book_page'] = { java: ['item.book.page_turn'], bedrock: ['item.book.page_turn'] };
+SOUND_EVENTS['item.book_put'] = { java: ['item.book.put'], bedrock: ['item.book.put'] };
 SOUND_EVENTS['player.levelup'] = { java: ['entity.player.levelup'], bedrock: ['random.levelup'] };
 SOUND_EVENTS['player.hurt'] = { java: ['entity.player.hurt'], bedrock: ['game.player.hurt'] };
+Object.assign(SOUND_EVENTS, mobSoundEvents());
+const soundCap = (ev: string) => (/^(mob|enderman|shulker)\./.test(ev) ? 2 : 4);
 
 export class ZipReader {
   readonly data: Uint8Array;
@@ -350,6 +364,12 @@ async function sha256Hex(chunks: Uint8Array[]): Promise<string> {
   for (const c of chunks) { all.set(c, o); o += c.length; }
   const h = await crypto.subtle.digest('SHA-256', all);
   return [...new Uint8Array(h)].map((b) => b.toString(16).padStart(2, '0')).join('');
+}
+
+export function soundRefs(sj: Record<string, { sounds?: (string | { name: string; type?: string })[] }>, ev: string, depth = 0): string[] {
+  const entry = sj[normRef(ev)] ?? sj[ev];
+  if (!entry?.sounds?.length || depth > 4) return [];
+  return entry.sounds.flatMap((s) => typeof s === 'string' ? [s] : s.type === 'event' ? soundRefs(sj, s.name, depth + 1) : [s.name]);
 }
 
 function normRef(ref: string): string {
@@ -607,6 +627,7 @@ export async function importPack(fileName: string, data: Uint8Array): Promise<Im
       ent_breeze: firstOf('entity/breeze/breeze'),
       ent_breeze_eyes: firstOf('entity/breeze/breeze_eyes'),
       ent_breeze_wind: firstOf('entity/breeze/breeze_wind'),
+      ent_wind_charge: firstOf('entity/projectiles/wind_charge'),
       ent_sulfur_cube_inner: firstOf('entity/sulfur_cube/sulfur_cube_inner'),
       ent_sulfur_cube_outer_small: firstOf('entity/sulfur_cube/sulfur_cube_outer_small'),
       ent_sulfur_cube_inner_small: firstOf('entity/sulfur_cube/sulfur_cube_inner_small'),
@@ -614,6 +635,7 @@ export async function importPack(fileName: string, data: Uint8Array): Promise<Im
       gui_hotbar_selection: firstOf('gui/sprites/hud/hotbar_selection'),
       gui_crosshair: firstOf('gui/sprites/hud/crosshair'),
       gui_slot: firstOf('gui/sprites/container/slot'),
+      ent_lectern_book: firstOf('entity/enchantment/enchanting_table_book'),
     };
     for (const [k, alts] of [...PASTURE_ENTITY_FILES, ...NIGHT_ENTITY_FILES, ...TIDE_ENTITY_FILES, ...WILD_ENTITY_FILES, ...RAID_ENTITY_FILES, ...ECHO_ENTITY_FILES, ...VEIL_ENTITY_FILES]) ent[`ent_${k}`] = firstOf(...alts.map((a) => a.replace(/^textures\//, '')));
     for (const [k, j] of [['wooden', 'wooden'], ['stone', 'stone'], ['iron', 'iron'], ['golden', 'golden'], ['aetherite', 'diamond'], ['copper', 'copper'], ['cinderite', 'netherite']]) ent[`held_${k}_spear`] = firstOf(`item/${j}_spear_in_hand`);
@@ -676,14 +698,14 @@ export async function importPack(fileName: string, data: Uint8Array): Promise<Im
     for (const [k, t] of Object.entries(itemTextures)) if (!files[t]) delete itemTextures[k];
     const soundsJson = z.read(['assets/minecraft/sounds.json'])['assets/minecraft/sounds.json'];
     if (soundsJson) {
-      const sj = parseJson(soundsJson) as Record<string, { sounds?: (string | { name: string })[] }> | null;
+      const sj = parseJson(soundsJson) as Record<string, { sounds?: (string | { name: string; type?: string })[] }> | null;
       const want: string[] = [];
       for (const [ev, names] of Object.entries(SOUND_EVENTS)) {
         for (const jn of names.java) {
-          const entry = sj?.[jn];
-          if (!entry?.sounds?.length) continue;
-          const paths = entry.sounds.map((s) => `assets/minecraft/sounds/${normRef(typeof s === 'string' ? s : s.name)}.ogg`).filter((p) => z.has(p)).slice(0, 4);
-          if (paths.length) { sounds[ev] = paths.map((p) => p.replace('assets/minecraft/', '')); want.push(...paths); }
+          const refs = soundRefs(sj ?? {}, jn);
+          if (!refs.length) continue;
+          const paths = refs.map((r) => `assets/minecraft/sounds/${normRef(r)}.ogg`).filter((p) => z.has(p)).slice(0, soundCap(ev));
+          if (paths.length) { sounds[ev] = paths.map((p) => p.replace('assets/minecraft/', '')); want.push(...paths); break; }
         }
       }
       const sgot = z.read(want);
@@ -799,8 +821,8 @@ export async function importPack(fileName: string, data: Uint8Array): Promise<Im
       for (const bn of names.bedrock) {
         const entry = defs[bn];
         if (!entry?.sounds?.length) continue;
-        const cands = entry.sounds.map((s) => (typeof s === 'string' ? s : s.name)).flatMap((n) => [`${n}.ogg`, `${n}.wav`]).filter((p) => z.has(p)).slice(0, 4);
-        if (cands.length) { sounds[ev] = cands; swant.push(...cands); }
+        const cands = entry.sounds.map((s) => (typeof s === 'string' ? s : s.name)).flatMap((n) => [`${n}.ogg`, `${n}.wav`]).filter((p) => z.has(p)).slice(0, soundCap(ev));
+        if (cands.length) { sounds[ev] = cands; swant.push(...cands); break; }
       }
     }
     const sgot = z.read(swant);

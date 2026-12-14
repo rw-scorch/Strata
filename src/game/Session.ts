@@ -6,7 +6,7 @@ import type { CrucibleView } from '../core/sim/crucible';
 import type { Blueprint } from '../core/blueprint';
 import type { BlockArray } from '../core/chunk';
 import type { RuleSet } from '../core/sim/WorldSim';
-export interface TradeInfo { id: string; prof: number; xp: number; uses: number[]; seed?: number; vt?: number; cut?: number; }
+export interface TradeInfo { id: string; prof: number; xp: number; uses: number[]; seed?: number; vt?: number; cut?: number; dem?: number[]; }
 import type { GameMode, Difficulty } from '../core/constants';
 import type { PlayerInv, InvOp, ItemStack } from '../core/inventory';
 import type { Weather, Appearance, SimPlayer, BlockEntity, WorldSim, ScreenType } from '../core/sim/WorldSim';
@@ -37,6 +37,7 @@ export interface SessionEvents {
   chestLid?(x: number, y: number, z: number, n: number): void;
   sign?(x: number, y: number, z: number): void;
   signEdit?(x: number, y: number, z: number, back: boolean): void;
+  lectern?(x: number, y: number, z: number, book: ItemStack | null, page: number): void;
   hurt(amount: number, cause: string, fx: number, fz: number, kb?: number): void;
   playerHurt?(id: string): void;
   death(msg: string): void;
@@ -51,6 +52,7 @@ export interface SessionEvents {
   knock?(x: number, y: number, z: number, set?: boolean, spin?: number): void;
   effect?(k: string, ticks: number): void;
   dark?(ticks: number): void;
+  redstoneLens?(tick: number, order: number[], power: number[] | null, off: boolean): void;
   sleep?(on: boolean, x: number, y: number, z: number, f: number): void;
   travel?(phase: 'start' | 'end', nether: boolean, end?: boolean): void;
   equipment?(id: string, eq: number[]): void;
@@ -107,6 +109,9 @@ export interface GameSession {
   anvil?(name: string | null): void;
   getMap?(id: number): ClientMap | null;
   editSign?(x: number, y: number, z: number, lines: string[]): void;
+  editBook?(slot: number, pages: string[], title?: string): void;
+  lecternPage?(x: number, y: number, z: number, page: number): void;
+  lecternTake?(x: number, y: number, z: number): void;
   shoot(power: number, yaw: number, pitch: number): void;
   swing?(): void;
   trade(entityId: string, index: number, times: number): void;

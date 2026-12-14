@@ -72,6 +72,7 @@ describe('v40 the End: terrain', () => {
 describe('v40 the End: portal room', () => {
   it('strongholds on the new generation level get twelve End Portal Frames', () => {
     const g = new WorldGenerator(4242, null, { secret: 99 });
+    g.levelAt = () => 44;
     const plan = g.locate('stronghold', 0, 0)!;
     const c = portalRoomCenter(plan)!;
     const count = (lv: number) => {

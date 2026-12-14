@@ -12,6 +12,13 @@ export interface VanillaSpec { key: string; main: EntityTexKey; overlay?: Entity
 
 const HALF_PI = Math.PI / 2;
 
+export const WIND_CHARGE_SPEC: VanillaSpec = { key: 'wind_charge', main: 'magmacube', texW: 64, texH: 32, height: 1, modelH: 16, rig: 'magma', parts: [
+  { n: 'wind', pivot: [0, 0, 0], rot: [0, -Math.PI / 4, 0], cubes: [{ o: [-4, -1, -4], s: [8, 2, 8], uv: [15, 20] }, { o: [-3, -2, -3], s: [6, 4, 6], uv: [0, 9] }] },
+  { n: 'core', pivot: [0, 0, 0], cubes: [{ o: [-2, -2, -2], s: [4, 4, 4], uv: [0, 0] }] },
+] };
+
+export const THROWN_ITEM = { size: 0.5, lift: 0.125 };
+
 function slimPlayer(): VPart[] {
   const parts = humanoid('player');
   const ra = parts.find((p) => p.n === 'right_arm')!, la = parts.find((p) => p.n === 'left_arm')!;
@@ -931,6 +938,13 @@ export function armorSpec(base: VanillaSpec): VanillaSpec {
   return { ...base, overlay: 'wither_armor', parts: base.parts.map((p) => ({ ...p, cubes: [...p.cubes, ...p.cubes.map((c) => ({ ...c, inf: 0.5, layer: 'overlay' as const }))] })) };
 }
 
+export function creakJerk(t: number): { head: [number, number]; body: [number, number]; arms: [number, number] } {
+  const step = Math.floor(t / 3), grow = Math.min(1, 0.35 + t / 45);
+  const r = (n: number) => { const x = Math.sin(step * 12.9898 + n * 78.233) * 43758.5453; return (x - Math.floor(x)) * 2 - 1; };
+  const on = r(9) > -0.2 ? 1 : 0.25;
+  return { head: [r(1) * 0.55 * grow * on, r(2) * 0.3 * grow * on], body: [r(3) * 0.22 * grow * on, r(4) * 0.15 * grow * on], arms: [Math.abs(r(5)) * 0.5 * grow * on, Math.abs(r(6)) * 0.5 * grow * on] };
+}
+
 function veilPose(spec: VanillaSpec, g: (n: string) => THREE.Object3D | undefined, s: AnimState): void {
   const c = Math.cos, sn = Math.sin, PI = Math.PI, eb = s.eb ?? 0;
   if (spec.key === 'gnarlwatch') {
@@ -939,7 +953,15 @@ function veilPose(spec: VanillaSpec, g: (n: string) => THREE.Object3D | undefine
     const set = (n: string, v: number) => { const o = g(n); if (o) o.rotation.x += v; };
     set('right_leg', a); set('left_leg', b); set('right_arm', b * 0.8); set('left_arm', a * 0.8);
     if (s.attack > 0) { set('right_arm', -1.4 * s.attack); set('left_arm', -1.4 * s.attack); }
-    const head = g('head'); if (head && eb & 2) head.rotation.z += sn(s.age * 1.7) * 0.25;
+    const head = g('head');
+    if (eb & 8 && s.twitch) {
+      const j = creakJerk(s.twitch), ub = g('upper_body'), ra = g('right_arm'), la = g('left_arm');
+      if (head) { head.rotation.z += j.head[0]; head.rotation.x += j.head[1]; }
+      if (ub) { ub.rotation.z += j.body[0]; ub.rotation.x += j.body[1]; }
+      if (ra) ra.rotation.z += j.arms[0]; if (la) la.rotation.z -= j.arms[1];
+      return;
+    }
+    if (head && eb & 2) head.rotation.z += sn(s.age * 1.7) * 0.25;
     return;
   }
   if (spec.key === 'blightking') {
@@ -977,7 +999,7 @@ export function buildVanilla(spec: VanillaSpec, mainMat: THREE.ShaderMaterial, o
   return { obj, parts, rig };
 }
 
-export interface AnimState { sit?: boolean; ls: number; amt: number; age: number; pitch: number; aggressive: boolean; attack: number; crouch: boolean; type: string; swim?: number; crawl?: boolean; riding?: boolean; squish?: number; cold?: boolean; headYaw?: number; headPitch?: number; wing?: number; holdR?: boolean; holdL?: boolean; xbow?: boolean; lance?: boolean; peek?: number; ib?: number; eb?: number; }
+export interface AnimState { reach?: number; twitch?: number; sit?: boolean; ls: number; amt: number; age: number; pitch: number; aggressive: boolean; attack: number; crouch: boolean; type: string; swim?: number; crawl?: boolean; riding?: boolean; squish?: number; cold?: boolean; headYaw?: number; headPitch?: number; wing?: number; holdR?: boolean; holdL?: boolean; xbow?: boolean; lance?: boolean; peek?: number; ib?: number; eb?: number; }
 
 function reset(rig: Map<string, RigPart>): void {
   for (const r of rig.values()) { r.obj.position.copy(r.pos); r.obj.rotation.copy(r.rot); }
@@ -1301,9 +1323,10 @@ function echoPose(spec: VanillaSpec, g: (n: string) => THREE.Object3D | undefine
   if (spec.key === 'cogling') {
     if (eb & 8) return;
     if (rl) rl.rotation.x = a * 1.2; if (ll) ll.rotation.x = b * 1.2;
-    const held = (eb >> 4) !== 0;
-    if (ra) ra.rotation.x = held ? -1.1 : b * 0.9; if (la) la.rotation.x = held ? -1.1 : a * 0.9;
-    if (body) body.rotation.y = sn(s.ls * 0.6662) * 0.08 * s.amt;
+    const held = ((eb >> 4) & 0x7ff) !== 0, k = s.reach ?? 0, reach = -1.55 - sn(s.age * 0.35) * 0.12;
+    if (ra) ra.rotation.x = (held ? -1.1 : b * 0.9) * (1 - k) + reach * k; if (la) la.rotation.x = (held ? -1.1 : a * 0.9) * (1 - k) + reach * k;
+    if (head && k) head.rotation.x += 0.3 * k;
+    if (body) body.rotation.y = sn(s.ls * 0.6662) * 0.08 * s.amt * (1 - k);
     return;
   }
   if (rl) rl.rotation.x = a * 0.7; if (ll) ll.rotation.x = b * 0.7;

@@ -46,7 +46,7 @@ const SPOTS: Record<string, [number, number][]> = {
 
 describe('v72 version', () => {
   it('bumps the game, protocol and generation level for the new relief', () => {
-    expect(GAME_VERSION >= '0.72.0').toBe(true);
+    expect(GAME_VERSION.localeCompare('0.72.0', undefined, { numeric: true }) >= 0).toBe(true);
     expect(PROTOCOL_VERSION).toBeGreaterThanOrEqual(59);
     expect(MIN_PROTOCOL_VERSION).toBeGreaterThanOrEqual(59);
     expect(RELIEF_LEVEL).toBe(28);

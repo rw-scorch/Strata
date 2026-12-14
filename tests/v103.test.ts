@@ -443,7 +443,7 @@ describe('keeping generated chunks on disk in singleplayer', () => {
 
 describe('v103 release', () => {
   it('is version 1.3.0 or later and still speaks protocol 88, so v102 players can join', () => {
-    expect(GAME_VERSION >= '1.3.0').toBe(true);
+    expect(GAME_VERSION.localeCompare('1.3.0', undefined, { numeric: true }) >= 0).toBe(true);
     expect(PROTOCOL_VERSION).toBeGreaterThanOrEqual(88);
     expect(MIN_PROTOCOL_VERSION).toBeGreaterThanOrEqual(88);
   });

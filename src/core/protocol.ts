@@ -105,6 +105,9 @@ export type C2S =
   | { t: 'ench'; i: number }
   | { t: 'anvil'; n: string | null }
   | { t: 'sign'; x: number; y: number; z: number; l: string[] }
+  | { t: 'book'; s: number; p: string[]; ti?: string }
+  | { t: 'lpage'; x: number; y: number; z: number; pg: number }
+  | { t: 'ltake'; x: number; y: number; z: number }
   | { t: 'rtc'; to: string; d: unknown }
   | { t: 'skin'; skin: SkinRef | null }
   | { t: 'datapacks'; d: DataRecipes[] }
@@ -140,6 +143,7 @@ export type S2C =
   | { t: 'ride'; id: number; s?: number }
   | { t: 'knock'; x: number; y: number; z: number; s?: number; sp?: number }
   | { t: 'dark'; d: number }
+  | { t: 'rsl'; k: number; o: number[]; w?: number[]; x?: 1 }
   | { t: 'slp'; o: number; x: number; y: number; z: number; f: number }
   | { t: 'trv'; s: 0 | 1; n: 0 | 1 | 2 }
   | { t: 'eo'; o: { cost: number; clue: string | null; clueLvl: number }[] }
@@ -165,12 +169,13 @@ export type S2C =
   | { t: 'title'; text: string; sub: string }
   | { t: 'cru'; s: CrucibleView | null }
   | { t: 'mn'; id: number; n: string }
-  | { t: 'trade'; id: number; prof: number; xp: number; uses: number[]; seed?: number; vt?: number; cut?: number }
+  | { t: 'trade'; id: number; prof: number; xp: number; uses: number[]; seed?: number; vt?: number; cut?: number; dem?: number[] }
   | { t: 'lid'; x: number; y: number; z: number; n: number }
   | { t: 'signs'; l: [number, number, number, SignData | null][] }
   | { t: 'decor'; l: [number, number, number, { bp?: number[]; sh?: number[]; sf?: number[] } | null][] }
   | { t: 'map'; id: number; x?: number; z?: number; s?: number; d?: string; l?: boolean; c?: string; p?: [number, number, number, number, string]; m?: ([string, number, number, number] | [string, number, number, number, string])[] }
-  | { t: 'signEdit'; x: number; y: number; z: number; b: boolean };
+  | { t: 'signEdit'; x: number; y: number; z: number; b: boolean }
+  | { t: 'lect'; x: number; y: number; z: number; b: ItemStack | null; pg: number };
 
 export const ENT_KIND = { mob: 0, item: 1, arrow: 2, tnt: 3, cart: 4, fireball: 5, frame: 6, boat: 7, cushion: 8, stand: 9, painting: 10 } as const;
 

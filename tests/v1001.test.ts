@@ -245,7 +245,7 @@ describe('turtle eggs, checked against the wiki', () => {
 
 describe('v100.1 release', () => {
   it('is version 1.0.1 on the same protocol', () => {
-    expect(GAME_VERSION >= '1.0.1').toBe(true);
+    expect(GAME_VERSION.localeCompare('1.0.1', undefined, { numeric: true }) >= 0).toBe(true);
     expect(PROTOCOL_VERSION).toBeGreaterThanOrEqual(86);
   });
 

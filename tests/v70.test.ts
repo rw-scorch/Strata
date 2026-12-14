@@ -179,7 +179,7 @@ describe('v70 armor trims: art and sync', () => {
 
 describe('v70 release', () => {
   it('bumps the version and keeps world gating at least the minimum', () => {
-    expect(GAME_VERSION >= '0.70.0').toBe(true);
+    expect(GAME_VERSION.localeCompare('0.70.0', undefined, { numeric: true }) >= 0).toBe(true);
     expect(PROTOCOL_VERSION).toBeGreaterThanOrEqual(57);
     expect(MIN_PROTOCOL_VERSION).toBeGreaterThanOrEqual(57);
     const room = src('workers/rooms/WorldRoom.ts');

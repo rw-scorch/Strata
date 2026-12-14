@@ -471,7 +471,7 @@ export const MOBS: Record<MobType, MobDef> = {
   cogling: {
     type: 'cogling', code: 80, name: 'Copper Golem', hostile: false, health: 12, speed: 2.6, hw: 0.25, h: 1.0, damage: 0,
     drops: [{ item: I.COPPER_INGOT, min: 1, max: 3 }], xp: 0,
-    desc: 'A little helper built from a copper block and a carved pumpkin. It carries items from copper chests into nearby chests that already hold the same thing. It turns green and slows down over time until it stands still as a statue; scrape it with an axe, or wax it with honeycomb to keep it bright.',
+    desc: 'A little helper built from a copper block and a carved pumpkin. It carries items from copper chests into nearby chests that are empty or already hold the same thing. It turns green over time and, once fully green, may stop as a statue; scrape it with an axe, or wax it with honeycomb to keep it bright.',
   },
   gnarlwatch: {
     type: 'gnarlwatch', code: 81, name: 'Creaking', hostile: true, health: 1, speed: 3.4, hw: 0.45, h: 2.7, damage: 3,

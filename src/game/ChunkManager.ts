@@ -16,6 +16,7 @@ import { chunkWorkerCount, takeChunkWorker } from './WorkerPool';
 export interface ChunkSourceHooks {
   loadStored(cx: number, cz: number): Promise<BlockArray | null> | null;
   requestRemote?(cx: number, cz: number): void;
+  pinned?(): Iterable<number> | null;
   netDelay?(): number;
   onGenerated?(cx: number, cz: number, entities: GenBlockEntity[]): void;
   onMesh(key: string, cx: number, cz: number, r: MeshResult): boolean | void;
@@ -322,43 +323,48 @@ export class ChunkManager implements WorldStore {
     const lead = (dx: number, dz: number, r: number) => (reach ? Math.hypot(dx - lx, dz - lz) : r);
     const load = rd + 1;
     const wantRemote: number[][] = [];
+    const want = (cx: number, cz: number, dx: number, dz: number, r: number): void => {
+      const key = nk(cx, cz);
+      if (this.chunks.has(key)) return;
+      const c: CChunk = {
+        cx, cz, key: chunkKey(cx, cz), nkey: key, data: null, gen: null, genRequested: false, remote: this.remote ? 'waiting' : 'none',
+        remoteData: null, pending: [], meshQueued: false, meshing: false, dirty: false, urgent: false, lazyAt: 0, saveDirty: false, meshed: false, fresh: true,
+      };
+      this.chunks.set(key, c);
+      if (this.remote) { wantRemote.push([cx, cz]); this.requestGen(c, lead(dx, dz, r)); }
+      else {
+        const stored = this.hooks.loadStored(cx, cz);
+        if (stored) {
+          c.fresh = false;
+          c.loadAt = performance.now();
+          stored.then((d) => {
+            if (this.chunks.get(key) !== c || c.data) return;
+            if (d) { c.gen = d; c.fresh = false; this.tryFinalize(c); }
+            else { c.fresh = true; this.requestGen(c, lead(dx, dz, r)); }
+          }).catch(() => { c.fresh = true; this.requestGen(c, lead(dx, dz, r)); });
+        } else {
+          const kept = this.hooks.loadGenerated?.(cx, cz);
+          if (kept) {
+            c.loadAt = performance.now();
+            kept.then((d) => {
+              if (this.chunks.get(key) !== c || c.data || c.genRequested) return;
+              if (d) { c.gen = d; c.fresh = true; this.tryFinalize(c); }
+              else this.requestGen(c, lead(dx, dz, r));
+            }).catch(() => { if (this.chunks.get(key) === c && !c.data) this.requestGen(c, lead(dx, dz, r)); });
+          } else this.requestGen(c, lead(dx, dz, r));
+        }
+      }
+    };
     for (let r = 0; r <= load; r++) {
       for (let dz = -r; dz <= r; dz++) for (let dx = -r; dx <= r; dx++) {
         if (Math.max(Math.abs(dx), Math.abs(dz)) !== r) continue;
         if (dx * dx + dz * dz > (load + 0.5) ** 2) continue;
-        const cx = pcx + dx, cz = pcz + dz;
-        const key = nk(cx, cz);
-        if (this.chunks.has(key)) continue;
-        const c: CChunk = {
-          cx, cz, key: chunkKey(cx, cz), nkey: key, data: null, gen: null, genRequested: false, remote: this.remote ? 'waiting' : 'none',
-          remoteData: null, pending: [], meshQueued: false, meshing: false, dirty: false, urgent: false, lazyAt: 0, saveDirty: false, meshed: false, fresh: true,
-        };
-        this.chunks.set(key, c);
-        if (this.remote) { wantRemote.push([cx, cz]); this.requestGen(c, lead(dx, dz, r)); }
-        else {
-          const stored = this.hooks.loadStored(cx, cz);
-          if (stored) {
-            c.fresh = false;
-            c.loadAt = performance.now();
-            stored.then((d) => {
-              if (this.chunks.get(key) !== c || c.data) return;
-              if (d) { c.gen = d; c.fresh = false; this.tryFinalize(c); }
-              else { c.fresh = true; this.requestGen(c, lead(dx, dz, r)); }
-            }).catch(() => { c.fresh = true; this.requestGen(c, lead(dx, dz, r)); });
-          } else {
-            const kept = this.hooks.loadGenerated?.(cx, cz);
-            if (kept) {
-              c.loadAt = performance.now();
-              kept.then((d) => {
-                if (this.chunks.get(key) !== c || c.data || c.genRequested) return;
-                if (d) { c.gen = d; c.fresh = true; this.tryFinalize(c); }
-                else this.requestGen(c, lead(dx, dz, r));
-              }).catch(() => { if (this.chunks.get(key) === c && !c.data) this.requestGen(c, lead(dx, dz, r)); });
-            } else this.requestGen(c, lead(dx, dz, r));
-          }
-        }
+        want(pcx + dx, pcz + dz, dx, dz, r);
       }
     }
+    const pins = this.remote ? null : this.hooks.pinned?.() ?? null;
+    const pinned = pins ? new Set<number>(pins) : null;
+    if (pinned) for (const n of pinned) { const cx = Math.floor(n / 65536) - 32768, cz = (n % 65536) - 32768; want(cx, cz, cx - pcx, cz - pcz, Math.max(Math.abs(cx - pcx), Math.abs(cz - pcz))); }
     const tnow = performance.now();
     if (tnow - this.retryAt > 2500) {
       this.retryAt = tnow;
@@ -387,7 +393,7 @@ export class ChunkManager implements WorldStore {
     const unload = rd + 2.5;
     for (const c of [...this.chunks.values()]) {
       const dx = c.cx - pcx, dz = c.cz - pcz;
-      if (dx * dx + dz * dz > unload * unload) this.unload(c);
+      if (dx * dx + dz * dz > unload * unload && !pinned?.has(c.nkey)) this.unload(c);
     }
     const now = performance.now();
     for (const c of this.chunks.values()) {

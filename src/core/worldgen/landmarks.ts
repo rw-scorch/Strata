@@ -1,11 +1,12 @@
 import { addTemplates, type TrimPattern } from '../trims';
 import { SEA_LEVEL, CHUNK_SIZE } from '../constants';
-import { GH } from './genLevel';
-import { B, CB, isDoorId, isTrapdoorId, NB, BLOCKS, SHAPE_MATS, FACING_DIRS, FENCE_BASE, isStairsId, SLAB_TOP, STAIRS_UP, makeBlock, bid, sp, shapeBlock, terracottaId, woolId, trapdoorMeta, isWaterLike, isDoorBlock, isGate, LANTERN_HANGING, CAMPFIRE_LIT, SPECIES } from '../blocks';
+import { GH, MONUMENT2_LEVEL } from './genLevel';
+import { B, CB, TB, isDoorId, isTrapdoorId, NB, BLOCKS, SHAPE_MATS, FACING_DIRS, FENCE_BASE, isStairsId, SLAB_TOP, STAIRS_UP, makeBlock, bid, sp, shapeBlock, terracottaId, woolId, trapdoorMeta, isWaterLike, isDoorBlock, isGate, LANTERN_HANGING, CAMPFIRE_LIT, SPECIES } from '../blocks';
 import { I, toolId, armorId } from '../items';
 import { Rng, hash2, mix32 } from '../rng';
 import type { ItemStack } from '../inventory';
 import type { Column, GenBlockEntity } from './WorldGenerator';
+import { buildMonument } from './monumentJava';
 
 export type LandmarkKind = 'desert_pyramid' | 'jungle_temple' | 'swamp_hut' | 'igloo' | 'desert_well' | 'pillager_outpost' | 'shipwreck' | 'ocean_ruin' | 'ocean_monument' | 'dungeon' | 'mineshaft';
 
@@ -196,7 +197,7 @@ class Build {
   readonly fills = new Map<number, number>();
   readonly ents: GenBlockEntity[] = [];
   ou = 0; ow = 0;
-  constructor(readonly p: LandmarkPlan, readonly r: Rng) {}
+  constructor(readonly p: LandmarkPlan, readonly r: Rng, readonly lv = 0) {}
   origin(u: number, w: number): this { this.ou = u; this.ow = w; return this; }
   private k(u: number, Y: number, w: number): number { return ((u - this.ou + 512) * 1024 + (w - this.ow + 512)) * 512 + Y; }
   set(u: number, y: number, w: number, v: number): void {
@@ -616,6 +617,7 @@ function ruinRoom(b: Build, sub: SubSite, warm: boolean): void {
 }
 
 function monument(b: Build): void {
+  if (b.lv >= MONUMENT2_LEVEL) { javaMonument(b); return; }
   b.origin(29, 29);
   const P = makeBlock(NB.PRISMARINE), PB = makeBlock(NB.PRISMARINE_BRICKS), DP = makeBlock(NB.DARK_PRISMARINE), SL = makeBlock(NB.SEA_LANTERN);
   const rough = (u: number, y: number, w: number) => (noise(b.p.seed, u, y, w) < 0.18 ? PB : P);
@@ -667,6 +669,19 @@ function monument(b: Build): void {
   for (let u = 26; u <= 32; u++) b.set(u, 12, 6, DP);
   for (const u of [8, 50]) for (const w of [4, 54]) for (let y = 9; y <= 13; y++) b.set(u, y, w, y === 13 ? SL : PB);
 }
+
+function javaMonument(b: Build): void {
+  b.origin(29, 29);
+  const r = new Rng(mix32(b.p.seed ^ 0x3c0de));
+  buildMonument({
+    set: (x, y, z, v) => b.set(x, y + MONUMENT_RISE, z, v),
+    get: (x, y, z) => b.get(x, y + MONUMENT_RISE, z),
+    found: (x, y, z, v) => b.found(x, y + MONUMENT_RISE, z, v),
+    mob: (x, y, z, t) => b.mob(x, y + MONUMENT_RISE, z, t),
+  }, { gray: makeBlock(NB.PRISMARINE), light: makeBlock(NB.PRISMARINE_BRICKS), black: makeBlock(NB.DARK_PRISMARINE), lamp: makeBlock(NB.SEA_LANTERN), gold: B.GOLD_BLOCK, sponge: makeBlock(TB.WET_SPONGE), air: AIR }, r);
+}
+
+export const MONUMENT_RISE = 2;
 
 function dungeon(b: Build): void {
   const v = b.p.variant;
@@ -837,10 +852,10 @@ const DESIGNS: Record<LandmarkKind, (b: Build) => void> = {
 };
 
 export function compileLandmark(p: LandmarkPlan, lv = 0): Compiled {
-  const late = lv >= LATE_LEVEL && !!LATE[p.kind], key = late ? `${p.id}+` : p.id;
+  const late = lv >= LATE_LEVEL && !!LATE[p.kind], java = p.kind === 'ocean_monument' && lv >= MONUMENT2_LEVEL, key = `${p.id}${late ? '+' : ''}${java ? '#j' : ''}`;
   const hit = compiled.get(key);
   if (hit) return hit;
-  const b = new Build(p, new Rng(mix32(p.seed ^ 0x1a9d)));
+  const b = new Build(p, new Rng(mix32(p.seed ^ 0x1a9d)), java ? lv : 0);
   DESIGNS[p.kind](b);
   if (late) LATE[p.kind]!(b);
   const vox = new Map<number, number[]>(), fill = new Map<number, number[]>(), ents = new Map<number, GenBlockEntity[]>();

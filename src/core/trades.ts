@@ -1,7 +1,7 @@
 import { B, NB, XV, terracottaId, woolId, concreteId, COLORS as DYE_COLORS, GLASS_PANE } from './blocks';
 import type { Era } from './worldgen/era';
 import { ENCHANTS, JavaRandom, selectEnchants } from './enchants';
-import { I, toolId, armorId, dyeId, CHAIN_ARMOR_BASE, explorerId, bannerItem } from './items';
+import { I, getItem, toolId, armorId, dyeId, CHAIN_ARMOR_BASE, explorerId, bannerItem } from './items';
 import { vtIndex, VillagerType } from './sim/villagerType';
 import type { PlayerInv, ItemStack } from './inventory';
 import { countItem, giveItem } from './inventory';
@@ -251,6 +251,20 @@ export function unlocked(prof: Profession, xp: number, seed = 0, era?: Era, vt =
 
 export function canAfford(inv: PlayerInv, of: TradeOffer): boolean {
   return of.cost.every((c) => countItem(inv, c.id) >= c.count);
+}
+
+export function offerMult(of: TradeOffer): number {
+  const it = getItem(of.give.id);
+  return it?.tool || it?.armor || of.give.en ? 0.2 : 0.05;
+}
+
+export function demandCost(base: number, demand: number, mult: number): number {
+  return Math.max(1, Math.min(64, base + Math.max(0, Math.floor(base * demand * mult))));
+}
+
+export function withDemand<T extends TradeOffer>(list: T[], dem: number[] | undefined): T[] {
+  if (!dem?.some((d) => d > 0)) return list;
+  return list.map((o, i) => ((dem[i] ?? 0) > 0 ? { ...o, cost: o.cost.map((c, j) => (j === 0 ? { ...c, count: demandCost(c.count, dem[i], offerMult(o)) } : c)) } : o));
 }
 
 export function performTrade(inv: PlayerInv, of: TradeOffer): ItemStack | null {

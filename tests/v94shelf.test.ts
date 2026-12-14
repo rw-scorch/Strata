@@ -178,7 +178,7 @@ describe('powered shelves', () => {
 
 describe('v94 release', () => {
   it('bumps the version', () => {
-    expect(GAME_VERSION >= '0.94.0').toBe(true);
+    expect(GAME_VERSION.localeCompare('0.94.0', undefined, { numeric: true }) >= 0).toBe(true);
     expect(PROTOCOL_VERSION).toBeGreaterThanOrEqual(80);
     expect(MIN_PROTOCOL_VERSION).toBeGreaterThanOrEqual(80);
     expect(IMPORTER_VERSION).toBeGreaterThanOrEqual(46);

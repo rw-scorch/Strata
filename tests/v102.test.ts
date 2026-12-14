@@ -118,7 +118,7 @@ describe('farmers', () => {
   const field = (w: ReturnType<typeof world>, crop: number, max: number) => { for (let x = 2; x <= 4; x++) for (let z = 0; z <= 1; z++) { w.sim.setBlock(x, G, z, B.FARMLAND); w.sim.setBlock(x, G + 1, z, makeBlock(crop, max)); } };
   const ripe = (w: ReturnType<typeof world>, crop: number, max: number) => { let n = 0; for (let x = 2; x <= 4; x++) for (let z = 0; z <= 1; z++) { const v = w.store.getBlock(x, G + 1, z); if (blockId(v) === crop && blockMeta(v) >= max) n++; } return n; };
 
-  it('harvest ripe crops, replant them and bake the wheat', () => {
+  it('harvest ripe crops with drops, pick them up and replant from what they carry, as in Java', () => {
     const w = world(); w.add('ann', 30.5, 30.5);
     w.sim.time = WORK;
     field(w, B.WHEAT, 7);
@@ -126,7 +126,7 @@ describe('farmers', () => {
     w.ticks(1200);
     expect(ripe(w, B.WHEAT, 7)).toBe(0);
     for (let x = 2; x <= 4; x++) for (let z = 0; z <= 1; z++) expect(blockId(w.store.getBlock(x, G + 1, z))).toBe(B.WHEAT);
-    expect(f.food).toBe(8);
+    expect(f.vinv?.filter((s) => s?.id === I.WHEAT).reduce((n, s) => n + s!.count, 0)).toBe(6);
   });
 
   it('are the only ones who do, and stop when mob griefing is off', () => {
@@ -144,15 +144,15 @@ describe('farmers', () => {
     expect(ripe(w2, B.CARROTS, 7)).toBe(6);
   });
 
-  it('share spare food with a villager that has none', () => {
+  it('throw half their spare food to a villager they meet, as in Java', () => {
     const w = world(); w.add('ann', 30.5, 30.5);
-    w.sim.time = WORK;
+    w.sim.time = MEET;
     w.pen(1, 1, 2);
     const f = w.villager(0.5, 0.5, 0), other = w.villager(2.5, 1.5, 1);
-    f.food = 30;
+    f.vinv = [{ id: I.BREAD, count: 40 }, null, null, null, null, null, null, null];
     w.ticks(400);
-    expect(other.food).toBe(12);
-    expect(f.food).toBe(18);
+    expect(other.vinv?.find((s) => s)).toEqual({ id: I.BREAD, count: 20 });
+    expect(f.vinv?.[0]).toEqual({ id: I.BREAD, count: 20 });
   });
 });
 
@@ -237,7 +237,7 @@ describe('minecarts and name tags', () => {
 
 describe('v102 release', () => {
   it('is version 1.2.0 or later on protocol 88 or later', () => {
-    expect(GAME_VERSION >= '1.2.0').toBe(true);
+    expect(GAME_VERSION.localeCompare('1.2.0', undefined, { numeric: true }) >= 0).toBe(true);
     expect(PROTOCOL_VERSION).toBeGreaterThanOrEqual(88);
     expect(MIN_PROTOCOL_VERSION).toBeGreaterThanOrEqual(88);
   });

@@ -160,7 +160,36 @@ function unknownServer(): HTMLCanvasElement {
   return c;
 }
 
+function bookBg(): HTMLCanvasElement {
+  const [c, g] = canvas(256, 256);
+  g.fillStyle = '#3b2414'; g.fillRect(20, 1, 152, 182);
+  g.fillStyle = '#6b3f22'; g.fillRect(21, 2, 150, 180);
+  g.fillStyle = '#56321b'; g.fillRect(21, 2, 6, 180);
+  g.fillStyle = '#8a5a34'; g.fillRect(27, 2, 144, 2);
+  g.fillStyle = '#d9cba5'; g.fillRect(28, 6, 140, 172);
+  g.fillStyle = '#f3ead2'; g.fillRect(29, 7, 137, 169);
+  g.fillStyle = '#e6dbbd'; g.fillRect(29, 7, 3, 169); g.fillRect(29, 173, 137, 3);
+  g.fillStyle = '#efe4c8'; for (let y = 38; y < 158; y += 9) g.fillRect(36, y, 114, 1);
+  return c;
+}
+
+function pageArrow(forward: boolean, hi: boolean): HTMLCanvasElement {
+  const [c, g] = canvas(23, 13);
+  const body = hi ? '#c9a04a' : '#7a5230', edge = hi ? '#6b4a12' : '#3b2414';
+  for (let i = 0; i < 7; i++) {
+    const w = 8 - Math.abs(i - 3) * 2;
+    const x = forward ? 13 : 10 - w, y = 3 + i;
+    g.fillStyle = edge; g.fillRect(forward ? x : x - 1, y, w + 1, 1);
+    g.fillStyle = body; g.fillRect(forward ? x : x, y, Math.max(0, w), 1);
+  }
+  g.fillStyle = edge; g.fillRect(forward ? 2 : 10, 4, 11, 5);
+  g.fillStyle = body; g.fillRect(forward ? 3 : 10, 5, 10, 3);
+  return c;
+}
+
 function paint(key: string): HTMLCanvasElement | null {
+  if (key === 'gt:book') return bookBg();
+  if (key.startsWith('gs:widget/page_')) return pageArrow(key.includes('forward'), key.endsWith('_highlighted'));
   if (key.startsWith('gs:server_list/')) return serverSprite(key.slice(15));
   if (key === 'gx:misc/unknown_server') return unknownServer();
   if (key.startsWith('gs:container/slot/')) return slotGhost(key.slice(18));

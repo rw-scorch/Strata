@@ -713,10 +713,10 @@ describe('hoppers with furnaces and composters', () => {
 });
 
 describe('v109 release', () => {
-  it('is version 1.9.0 and changes nothing about joining servers or how worlds are made', () => {
-    expect(GAME_VERSION).toBe('1.9.0');
-    expect(PROTOCOL_VERSION).toBe(91);
-    expect(MIN_PROTOCOL_VERSION).toBe(91);
-    expect(GEN_LEVEL).toBe(42);
+  it('is version 1.9.0 or later and changes nothing about joining servers or how worlds are made', () => {
+    expect(GAME_VERSION.localeCompare('1.9.0', undefined, { numeric: true }) >= 0).toBe(true);
+    expect(PROTOCOL_VERSION).toBeGreaterThanOrEqual(91);
+    expect(MIN_PROTOCOL_VERSION).toBeGreaterThanOrEqual(91);
+    expect(GEN_LEVEL).toBeGreaterThanOrEqual(42);
   });
 });

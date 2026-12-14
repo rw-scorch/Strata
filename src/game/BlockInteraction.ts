@@ -11,7 +11,7 @@ import { pottedPlant } from '../core/pot';
 import { boatWood, getItem, I, spearIndex, BUCKET_CAP } from '../core/items';
 import { attackStats, attackRange, attackCharge, SPEAR_MIN } from '../core/sim/combat';
 import { breakTime, canHarvest } from '../core/sim/WorldSim';
-import { heldStack } from '../core/inventory';
+import { heldStack, isBookItem } from '../core/inventory';
 import { REACH_CREATIVE, REACH_SURVIVAL } from '../core/constants';
 import type { InputState } from '../controls/InputState';
 import type { GameSession } from './Session';
@@ -47,6 +47,7 @@ export class BlockInteraction {
   onDigSound: ((group: string, x: number, y: number, z: number) => void) | null = null;
   onDigParticles: ((x: number, y: number, z: number, v: number) => void) | null = null;
   onEatTick: (() => void) | null = null;
+  onOpenBook: ((slot: number) => void) | null = null;
   pvpCheck: (() => boolean) | null = null;
   reachBonus = 0;
   onAttack: ((id: string) => void) | null = null;
@@ -161,6 +162,10 @@ export class BlockInteraction {
     const shieldUp = !me.dead && input.using && !tInteractive && !this.entityTarget && (held?.id === I.SHIELD || (off?.id === I.SHIELD && mainIdle));
     this.blocking = shieldUp;
     if (held?.id === I.FIREWORK_ROCKET && input.usePressed && !me.dead && (player.gliding || !t)) { if (player.gliding) player.rocketT = 10 * ((held.fl ?? 1) + 1) + Math.floor(Math.random() * 6) + Math.floor(Math.random() * 7); session.shoot(1, player.yaw, player.pitch); this.onSwing?.(); input.usePressed = false; }
+    if (input.usePressed && !me.dead && !tInteractive && !this.entityTarget) {
+      const bookSlot = held && isBookItem(held.id) ? me.inv.selected : mainIdle && off && isBookItem(off.id) ? 40 : -1;
+      if (bookSlot >= 0) { input.usePressed = false; this.onOpenBook?.(bookSlot); }
+    }
     const pearlMain = held?.id === I.EMPTY_MAP || held?.id === I.FISHING_ROD || (!!held && isBundle(held.id) && !!held.bd?.length) || held?.id === I.GOAT_HORN || held?.id === I.ENDER_PEARL || held?.id === I.WIND_CHARGE || held?.id === I.SNOWBALL || held?.id === I.ICE_BALL || held?.id === I.EXPERIENCE_BOTTLE || held?.id === I.SPLASH_HEALING || held?.id === I.SPLASH_POTION || held?.id === I.LINGERING_POTION || (held?.id === I.EYE_OF_ENDER && !(t && blockId(world.getBlock(t.x, t.y, t.z)) === CB.END_PORTAL_FRAME)), pearlOff = off?.id === I.ENDER_PEARL && mainIdle;
     if ((pearlMain || pearlOff) && input.usePressed && !tInteractive && !me.dead) { session.shoot(1, player.yaw, player.pitch); this.onSwing?.(); input.usePressed = false; }
     const bow = held?.id === I.BOW || held?.id === I.TRIDENT;

@@ -272,7 +272,7 @@ describe('ocean ruins in a real world', () => {
 
 describe('v106 release', () => {
   it('is version 1.6.0 or later on protocol 91 or later, because new land generates differently', () => {
-    expect(GAME_VERSION >= '1.6.0').toBe(true);
+    expect(GAME_VERSION.localeCompare('1.6.0', undefined, { numeric: true }) >= 0).toBe(true);
     expect(PROTOCOL_VERSION).toBeGreaterThanOrEqual(91);
     expect(MIN_PROTOCOL_VERSION).toBeGreaterThanOrEqual(91);
     expect(GEN_LEVEL).toBeGreaterThanOrEqual(42);

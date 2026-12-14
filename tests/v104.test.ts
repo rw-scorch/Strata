@@ -138,13 +138,13 @@ describe('the endermite from a resource pack', () => {
 
   it('is imported from packs, which are rebuilt once for it', () => {
     expect(src('src/resources/ResourcePackImporter.ts')).toMatch(/\['endermite', \['textures\/entity\/endermite\/endermite'/);
-    expect(IMPORTER_VERSION).toBe(53);
+    expect(IMPORTER_VERSION).toBeGreaterThanOrEqual(53);
   });
 });
 
 describe('v104 release', () => {
   it('is version 1.4.0 or later on protocol 89 or later, because new land generates differently', () => {
-    expect(GAME_VERSION >= '1.4.0').toBe(true);
+    expect(GAME_VERSION.localeCompare('1.4.0', undefined, { numeric: true }) >= 0).toBe(true);
     expect(PROTOCOL_VERSION).toBeGreaterThanOrEqual(89);
     expect(MIN_PROTOCOL_VERSION).toBeGreaterThanOrEqual(89);
     expect(GEN_LEVEL).toBeGreaterThanOrEqual(40);
@@ -243,7 +243,7 @@ describe('shipwrecks', () => {
 
 describe('v105 release', () => {
   it('is version 1.5.0 or later on protocol 90 or later and generation level 41 or later', () => {
-    expect(GAME_VERSION >= '1.5.0').toBe(true);
+    expect(GAME_VERSION.localeCompare('1.5.0', undefined, { numeric: true }) >= 0).toBe(true);
     expect(PROTOCOL_VERSION).toBeGreaterThanOrEqual(90);
     expect(MIN_PROTOCOL_VERSION).toBeGreaterThanOrEqual(90);
     expect(GEN_LEVEL).toBeGreaterThanOrEqual(41);

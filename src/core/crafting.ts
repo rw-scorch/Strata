@@ -1,12 +1,12 @@
 import { TRIM_PATTERNS, TEMPLATE_BASE, TEMPLATE_COPY } from './trims';
-import { XB, XV, SB, B, BLOCKS, COLORS, DyeColor, woolId, terracottaId, powderId, stainedGlassId, SHAPE_MATS, slabItem, stairsItem, TRAPDOOR_WOODS, DOOR_KINDS, DOOR_BASE, TRAPDOOR_WOODS2, TRAPDOOR2_BASE, OB, RF, COPPER_IDS, COPPER_FAMILIES, type CopperFamily, CB, NB, WOODS, WALL_MATS, FENCE_BASE, GATE_BASE, WALL_BASE, GLASS_PANE, STAINED_PANE_BASE, WOOD_KINDS, STRIPPED_LOG_BASE, WOOD_BASE, STRIPPED_WOOD_BASE, DEEPSLATE_ORE_BASE, STARSHARD_BLOCK, shulkerId, PB, SU, wallId, carpetId, FB, bedId, DB, RB, candleId, EB, VB, IB, WOOL_SHAPE0, STRAW_BED, FLOWER_POT, SHELF_WOODS, SHELF_BASE, STRIPPED_CRIMSON_STEM, STRIPPED_WARPED_STEM } from './blocks';
-import { I, toolId, armorId, toolItemId, armorItemId, dyeId, SPEAR_MATS, getItem, bannerItem } from './items';
+import { HEAVY_CORE, KB, KIT_WOODS, XB, XV, SB, B, BLOCKS, COLORS, DyeColor, woolId, terracottaId, powderId, stainedGlassId, SHAPE_MATS, slabItem, stairsItem, TRAPDOOR_WOODS, DOOR_KINDS, DOOR_BASE, TRAPDOOR_WOODS2, TRAPDOOR2_BASE, OB, RF, COPPER_IDS, COPPER_FAMILIES, type CopperFamily, CB, NB, WOODS, WALL_MATS, FENCE_BASE, GATE_BASE, WALL_BASE, GLASS_PANE, STAINED_PANE_BASE, WOOD_KINDS, STRIPPED_LOG_BASE, WOOD_BASE, STRIPPED_WOOD_BASE, DEEPSLATE_ORE_BASE, STARSHARD_BLOCK, shulkerId, PB, SU, wallId, carpetId, FB, bedId, DB, RB, candleId, EB, VB, IB, WOOL_SHAPE0, STRAW_BED, FLOWER_POT, SHELF_WOODS, SHELF_BASE, STRIPPED_CRIMSON_STEM, STRIPPED_WARPED_STEM } from './blocks';
+import { I, toolId, armorId, toolItemId, armorItemId, dyeId, SPEAR_MATS, getItem, bannerItem, sherdItem, SHERD_COUNT } from './items';
 import type { ItemStack } from './inventory';
 
 export type Ingredient = number | string | number[];
 
 export const TAGS: Record<string, number[]> = {
-  pot_faces: [I.BRICK, ...Array.from({ length: 13 }, (_, i) => 972 + i)],
+  pot_faces: [I.BRICK, ...Array.from({ length: SHERD_COUNT }, (_, i) => sherdItem(i + 1))],
   shulker_boxes: [CB.SHULKER_BOX, ...COLORS.map((c) => shulkerId(c))],
   planks: [B.OAK_PLANKS, B.BIRCH_PLANKS, B.SPRUCE_PLANKS, B.JUNGLE_PLANKS, SB.ACACIA_PLANKS, SB.DARK_OAK_PLANKS, SB.CHERRY_PLANKS, SB.MANGROVE_PLANKS, XB + XV.CRIMSON_PLANKS, XB + XV.WARPED_PLANKS, PB.POPLAR_PLANKS, 1351, VB.PALE_OAK_PLANKS],
   logs: [B.OAK_LOG, B.BIRCH_LOG, B.SPRUCE_LOG, B.JUNGLE_LOG, SB.ACACIA_LOG, SB.DARK_OAK_LOG, SB.CHERRY_LOG, SB.MANGROVE_LOG, ...Array.from({ length: 24 }, (_, i) => STRIPPED_LOG_BASE + i), PB.POPLAR_LOG, PB.POPLAR_WOOD, PB.STRIPPED_POPLAR_LOG, PB.STRIPPED_POPLAR_WOOD, VB.PALE_OAK_LOG, VB.PALE_OAK_WOOD, VB.STRIPPED_PALE_OAK_LOG, VB.STRIPPED_PALE_OAK_WOOD],
@@ -206,6 +206,19 @@ shaped('chiseled_red_sandstone', 'building', NB.CHISELED_RED_SANDSTONE, 1, ['X',
 shaped('polished_basalt', 'building', NB.POLISHED_BASALT, 4, ['XX', 'XX'], { X: XB + XV.BASALT });
 shaped('rail', 'decor', B.RAIL, 16, ['I I', 'ISI', 'I I'], { I: I.IRON_INGOT, S: I.STICK });
 shaped('powered_rail', 'decor', B.POWERED_RAIL, 6, ['G G', 'GSG', 'GRG'], { G: I.GOLD_INGOT, S: I.STICK, R: I.REDSTONE });
+{
+  const keyId = (k: string) => BLOCKS.find((b) => b && b.key === k)!.id;
+  KIT_WOODS.forEach((w, i) => {
+    shapeless(`${w}_button`, 'decor', KB.SPRUCE_BUTTON + i, 1, [keyId(`${w}_planks`)]);
+    shaped(`${w}_pressure_plate`, 'decor', KB.SPRUCE_PRESSURE_PLATE + i, 1, ['PP'], { P: keyId(`${w}_planks`) });
+  });
+}
+shapeless('polished_blackstone_button', 'decor', KB.POLISHED_BLACKSTONE_BUTTON, 1, [XB + XV.POLISHED_BLACKSTONE]);
+shaped('polished_blackstone_pressure_plate', 'decor', KB.POLISHED_BLACKSTONE_PRESSURE_PLATE, 1, ['SS'], { S: XB + XV.POLISHED_BLACKSTONE });
+shaped('light_weighted_pressure_plate', 'decor', KB.LIGHT_WEIGHTED_PRESSURE_PLATE, 1, ['GG'], { G: I.GOLD_INGOT });
+shaped('heavy_weighted_pressure_plate', 'decor', KB.HEAVY_WEIGHTED_PRESSURE_PLATE, 1, ['II'], { I: I.IRON_INGOT });
+shaped('tripwire_hook', 'decor', KB.TRIPWIRE_HOOK, 2, ['I', 'S', 'P'], { I: I.IRON_INGOT, S: I.STICK, P: 'planks' });
+shaped('calibrated_sculk_sensor', 'decor', KB.CALIBRATED_SCULK_SENSOR, 1, [' A ', 'ASA'], { A: I.AMETHYST_SHARD, S: CB.SCULK_SENSOR });
 shaped('detector_rail', 'decor', B.DETECTOR_RAIL, 6, ['I I', 'IPI', 'IRI'], { I: I.IRON_INGOT, P: B.STONE_PRESSURE_PLATE, R: I.REDSTONE });
 shaped('activator_rail', 'decor', B.ACTIVATOR_RAIL, 6, ['ISI', 'ITI', 'ISI'], { I: I.IRON_INGOT, S: I.STICK, T: B.REDSTONE_TORCH });
 shaped('minecart', 'tools', I.MINECART, 1, ['I I', 'III'], { I: I.IRON_INGOT });
@@ -217,6 +230,7 @@ shapeless('glow_item_frame', 'decor', I.GLOW_ITEM_FRAME, 1, [I.ITEM_FRAME, I.GLO
 shaped('crossbow', 'combat', I.CROSSBOW, 1, ['SIS', 'THT', ' S '], { S: I.STICK, I: I.IRON_INGOT, T: I.STRING, H: I.TRIPWIRE_HOOK });
 shaped('tripwire_hook', 'tools', I.TRIPWIRE_HOOK, 2, ['I', 'S', 'P'], { I: I.IRON_INGOT, S: I.STICK, P: 'planks' });
 shaped('mace', 'combat', I.MACE, 1, ['B', 'S'], { B: B.IRON_BLOCK, S: I.STICK });
+shaped('mace_heavy_core', 'combat', I.MACE, 1, ['H', 'R'], { H: HEAVY_CORE, R: I.BREEZE_ROD });
 shaped('enchanting_table', 'decor', B.ENCHANTING_TABLE, 1, [' B ', 'DOD', 'OOO'], { B: I.BOOK, D: I.AETHERITE, O: B.OBSIDIAN });
 shaped('anvil', 'decor', B.ANVIL, 1, ['BBB', ' I ', 'III'], { B: B.IRON_BLOCK, I: I.IRON_INGOT });
 shaped('lapis_block', 'decor', B.LAPIS_BLOCK, 1, ['LLL', 'LLL', 'LLL'], { L: I.LAPIS });

@@ -1,6 +1,6 @@
 export type Dir = 'down' | 'up' | 'north' | 'south' | 'west' | 'east';
 export interface ModelFace { tex: string; uv?: [number, number, number, number]; rot?: number; cull?: boolean }
-export interface ModelElement { from: [number, number, number]; to: [number, number, number]; faces: Partial<Record<Dir, ModelFace>>; turnY?: number; shadeUp?: boolean }
+export interface ModelElement { from: [number, number, number]; to: [number, number, number]; faces: Partial<Record<Dir, ModelFace>>; turnY?: number; turnX?: number; shadeUp?: boolean }
 export interface Variant { model: ModelElement[]; x?: number; y?: number }
 
 export const DIR_VEC: Record<Dir, [number, number, number]> = { down: [0, -1, 0], up: [0, 1, 0], north: [0, 0, -1], south: [0, 0, 1], west: [-1, 0, 0], east: [1, 0, 0] };
@@ -67,11 +67,15 @@ export function bake(v: Variant): BakedFace[] {
         for (let r = ((f.rot ?? 0) / 90) % 4; r > 0; r--) { const ns = t, nt = 1 - s; s = ns; t = nt; }
         return [(u0 + (u1 - u0) * s) / 16, (v0 + (v1 - v0) * t) / 16];
       });
+      if (e.turnX) {
+        const c = Math.cos(e.turnX * Math.PI / 180), s = Math.sin(e.turnX * Math.PI / 180);
+        for (let i = 0; i < pts.length; i++) { const m = toModel(pts[i]), py = m[1] - 8, pz = m[2] - 8; pts[i] = toWorld([m[0], 8 + py * c - pz * s, 8 + py * s + pz * c]); }
+      }
       if (e.turnY) {
         const c = Math.cos(e.turnY * Math.PI / 180), s = Math.sin(e.turnY * Math.PI / 180);
         for (let i = 0; i < pts.length; i++) { const px = pts[i][0] - 0.5, pz = pts[i][2] - 0.5; pts[i] = [0.5 + px * c + pz * s, pts[i][1], 0.5 - px * s + pz * c]; }
       }
-      out.push({ dir: e.shadeUp ? 'up' : wd, tex: f.tex, cull: !!f.cull && !e.turnY, pts, uvs });
+      out.push({ dir: e.shadeUp ? 'up' : wd, tex: f.tex, cull: !!f.cull && !e.turnY && !e.turnX, pts, uvs });
     }
   }
   return out;
@@ -198,7 +202,14 @@ function shelf(panel: string): ModelElement[] {
   ];
 }
 
+const lectern: ModelElement[] = [
+  { from: [0, 0, 0], to: [16, 2, 16], faces: { north: bf('base', [0, 14, 16, 16], true), east: bf('base', [0, 6, 16, 8], true), south: bf('base', [0, 6, 16, 8], true), west: bf('base', [0, 6, 16, 8], true), up: { tex: 'base', uv: [0, 0, 16, 16], rot: 180 }, down: bf('bottom', [0, 0, 16, 16], true) } },
+  { from: [4, 2, 4], to: [12, 15, 12], faces: { north: bf('front', [0, 0, 8, 13]), east: { tex: 'sides', uv: [2, 16, 15, 8], rot: 90 }, south: bf('front', [8, 3, 16, 16]), west: { tex: 'sides', uv: [2, 8, 15, 16], rot: 90 } } },
+  { from: [0.0125, 12, 3], to: [15.9875, 16, 16], turnX: -22.5, faces: { north: bf('sides', [0, 0, 16, 4]), east: bf('sides', [0, 4, 13, 8]), south: bf('sides', [0, 4, 16, 8]), west: bf('sides', [0, 4, 13, 8]), up: { tex: 'top', uv: [0, 1, 16, 14], rot: 180 }, down: bf('bottom', [0, 0, 16, 13]) } },
+];
+
 export const MODELS = {
+  lectern,
   bedHead: bedPart(true),
   bedFoot: bedPart(false),
   brewingStand,

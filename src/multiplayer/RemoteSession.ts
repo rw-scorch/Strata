@@ -352,6 +352,7 @@ export class RemoteSession implements GameSession {
       case 'knock': ev.knock?.(m.x, m.y, m.z, m.s === 1, Number(m.sp) > 0 ? Math.min(40, Number(m.sp)) : 0); return;
       case 'eff': ev.effect?.(String(m.k), effectTicks(m.d)); return;
       case 'dark': ev.dark?.(m.d); return;
+      case 'rsl': ev.redstoneLens?.(Number(m.k) || 0, Array.isArray(m.o) ? m.o.slice(0, 4096).map(Number) : [], Array.isArray(m.w) ? m.w.slice(0, 8000).map(Number) : null, m.x === 1); return;
       case 'slp': ev.sleep?.(m.o === 1, Number(m.x) || 0, Number(m.y) || 0, Number(m.z) || 0, (Number(m.f) || 0) & 3); return;
       case 'trv': ev.travel?.(m.s === 1 ? 'end' : 'start', m.n === 1, m.n === 2); return;
       case 'eo': if (Array.isArray(m.o) && m.o.length === 3) ev.enchantOffers?.(m.o); return;
@@ -377,8 +378,9 @@ export class RemoteSession implements GameSession {
       case 'decor': if (Array.isArray(m.l)) for (const r of m.l) { if (!Array.isArray(r) || !r.slice(0, 3).every(Number.isInteger)) continue; const d = r[3] && typeof r[3] === 'object' ? { bp: Array.isArray(r[3].bp) ? r[3].bp : undefined, sh: Array.isArray(r[3].sh) ? r[3].sh : undefined, sf: Array.isArray(r[3].sf) ? r[3].sf.slice(0, 3) : undefined } : null; this.sim.setDecorData(r[0], r[1], r[2], d); ev.sign?.(r[0], r[1], r[2]); } return;
       case 'signs': if (Array.isArray(m.l)) for (const r of m.l) { if (!Array.isArray(r) || !r.slice(0, 3).every(Number.isInteger)) continue; this.sim.setSignData(r[0], r[1], r[2], r[3] ? cleanSign(r[3]) : null); ev.sign?.(r[0], r[1], r[2]); } return;
       case 'signEdit': if (Number.isInteger(m.x) && Number.isInteger(m.y) && Number.isInteger(m.z)) ev.signEdit?.(m.x, m.y, m.z, !!m.b); return;
+      case 'lect': if (Number.isInteger(m.x) && Number.isInteger(m.y) && Number.isInteger(m.z) && Number.isInteger(m.pg)) ev.lectern?.(m.x, m.y, m.z, m.b && validStack(m.b) ? cloneStack(m.b) : null, m.pg); return;
       case 'mn': ev.mobName?.(String(m.id), m.n); return;
-      case 'trade': ev.trade?.({ id: String(m.id), prof: m.prof, xp: m.xp, uses: m.uses, seed: m.seed ?? 0, vt: m.vt ?? 0, cut: typeof m.cut === 'number' && m.cut > 0 ? Math.floor(m.cut) : 0 }); return;
+      case 'trade': ev.trade?.({ id: String(m.id), prof: m.prof, xp: m.xp, uses: m.uses, seed: m.seed ?? 0, vt: m.vt ?? 0, cut: typeof m.cut === 'number' && m.cut > 0 ? Math.floor(m.cut) : 0, ...(Array.isArray(m.dem) ? { dem: m.dem.slice(0, 32).map((d) => (Number.isFinite(d) ? Math.max(-1000, Math.min(1000, Math.trunc(d))) : 0)) } : {}) }); return;
       case 'pong': this.rtt = Date.now() - m.c; return;
       case 'cru': ev.crucible?.(m.s && typeof m.s === 'object' ? m.s : null); return;
       case 'cd': ev.countdown?.(Number(m.ms) || 0, String(m.l ?? '').slice(0, 60)); return;
@@ -451,6 +453,9 @@ export class RemoteSession implements GameSession {
   enchant(i: number): void { this.send({ t: 'ench', i }); }
   anvil(n: string | null): void { this.send({ t: 'anvil', n }); }
   editSign(x: number, y: number, z: number, lines: string[]): void { this.send({ t: 'sign', x, y, z, l: lines.slice(0, 4) }); }
+  editBook(slot: number, pages: string[], title?: string): void { this.send(title === undefined ? { t: 'book', s: slot, p: pages } : { t: 'book', s: slot, p: pages, ti: title }); }
+  lecternPage(x: number, y: number, z: number, page: number): void { this.send({ t: 'lpage', x, y, z, pg: page }); }
+  lecternTake(x: number, y: number, z: number): void { this.send({ t: 'ltake', x, y, z }); }
   private shared: { id: string; name: string; x: number; y: number; z: number }[] = [];
   private share = { all: false, to: [] as string[] };
   sharedPositions(): { id: string; name: string; x: number; y: number; z: number }[] { return this.shared; }

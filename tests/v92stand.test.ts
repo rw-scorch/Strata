@@ -245,7 +245,7 @@ describe('an entity like any other', () => {
 
 describe('v92 release', () => {
   it('bumps the version', () => {
-    expect(GAME_VERSION >= '0.92.0').toBe(true);
+    expect(GAME_VERSION.localeCompare('0.92.0', undefined, { numeric: true }) >= 0).toBe(true);
     expect(PROTOCOL_VERSION).toBeGreaterThanOrEqual(78);
     expect(IMPORTER_VERSION).toBeGreaterThanOrEqual(44);
   });

@@ -10,6 +10,7 @@ import { drawAvatar } from './avatar';
 import { SkinPreview } from './SkinEditor';
 import { loadCustomSkin, canvas64, skinImage, skinFromAppearance, opaqueBaseLayer } from '../resources/skins';
 import { apiURL } from '../multiplayer/RemoteSession';
+import { describeChunkStats, type ChunkPlayerStats } from '../core/chunkStats';
 import { REGIONS } from './SettingsUI';
 import type { RoomInfo, RoomMeta } from '../core/protocol';
 import { ResourcePackManager } from '../resources/ResourcePackManager';
@@ -595,6 +596,32 @@ export class Menus {
       draw();
       modal(`Bans in ${name}`, h('div', { class: 'stack' }, list, h('div', { class: 'row', style: 'gap:6px' }, add, h('button', { class: 'btn small danger', onclick: async () => { const n = add.value.trim(); if (n) { await banFlow(code, n, n); try { data = (await api(`/api/admin/rooms/${code}`, { action: 'bans' })) as typeof data; draw(); } catch { /* keep */ } } } }, 'Ban by name'))), [{ label: 'Close', kind: 'primary', onClick: () => {} }]);
     };
+    const chunks = async (code: string, name: string) => {
+      type CR = { awake: boolean; running: boolean; live: boolean; cached: number; players?: ChunkPlayerStats[]; report: { chunks: number; forced: [number, number][]; pearls: { owner: string; cx: number; cz: number }[]; portals: { cx: number; cz: number; ticks: number }[] } | null };
+      let data: CR;
+      try { data = (await api(`/api/admin/rooms/${code}`, { action: 'chunks' })) as CR; } catch (e) { toast(`Failed: ${(e as Error).message}`, 'error'); return; }
+      const body = h('div', { class: 'stack' });
+      const send = async (patch: Record<string, unknown>, done: string) => { try { data = (await api(`/api/admin/rooms/${code}`, patch)) as CR; draw(); toast(done, 'success'); } catch (e) { toast(`Failed: ${(e as Error).message}`, 'error'); } };
+      const draw = () => {
+        clear(body);
+        const r = data.report;
+        const lines = (title: string, items: string[]) => h('div', {}, h('div', { class: 'small' }, `${title} (${items.length})`), items.length ? h('div', { class: 'small muted' }, items.slice(0, 40).join(' · ') + (items.length > 40 ? ` and ${items.length - 40} more` : '')) : h('div', { class: 'small muted' }, 'None.'));
+        body.append(...[
+          h('div', { class: 'small muted' }, `${data.live ? 'Running now' : 'Asleep'}. ${data.cached} chunks in memory${r ? `, ${r.chunks} held by tickets` : ''}.`),
+          r ? lines('Force loaded', r.forced.map(([x, z]) => `${x}, ${z}`)) : h('div', { class: 'small muted' }, 'The world is asleep, so no tickets are active.'),
+          r ? lines('Ender pearls', r.pearls.map((q) => `${q.owner} at ${q.cx}, ${q.cz}`)) : null,
+          r ? lines('Portal travel', r.portals.map((q) => `${q.cx}, ${q.cz} for ${Math.ceil(q.ticks / 20)} s`)) : null,
+          h('div', {}, h('div', { class: 'small' }, `Chunk loading by player (${data.players?.length ?? 0})`), data.players?.length ? h('div', { class: 'stack' }, ...data.players.map((q) => h('div', { class: 'small muted' }, describeChunkStats(q, Date.now())))) : h('div', { class: 'small muted' }, data.live ? 'Nobody is online.' : 'The world is asleep.')),
+          h('div', { class: 'info-box small' }, 'Always running keeps this world ticking with nobody online, so chunk loaders keep working. It costs more to run, so leave it off unless the world needs it.'),
+          h('div', { class: 'row', style: 'gap:6px;flex-wrap:wrap' },
+            h('button', { class: `btn small ${data.awake ? 'gold' : ''}`, onclick: () => void send({ action: 'awake', on: !data.awake }, data.awake ? 'The world will sleep when empty.' : 'The world now keeps running.') }, data.awake ? 'Always running: on' : 'Always running: off'),
+            r && r.forced.length ? h('button', { class: 'btn small danger', onclick: async () => { if (await confirmDialog('Clear force loads', `Stop force loading all ${r.forced.length} chunks in ${name}?`, 'Clear', true)) void send({ action: 'chunks', clearForce: true }, 'Force loads cleared.'); } }, 'Clear force loads') : null,
+            h('button', { class: 'btn small ghost', onclick: () => void send({ action: 'chunks' }, 'Refreshed.') }, 'Refresh')),
+        ].filter((x) => !!x) as HTMLElement[]);
+      };
+      draw();
+      modal(`Chunks in ${name}`, body, [{ label: 'Close', kind: 'ghost' }]);
+    };
     const hosting = async (code: string, name: string) => {
       type HV = { on: boolean; host: (HostView & { comp: boolean; sub: string | null; status: string | null; start: number }) | null };
       let data: HV;
@@ -722,6 +749,7 @@ export class Menus {
             h('button', { class: 'btn small', onclick: () => void warden(r.code, r.name) }, 'Anticheat'),
             h('button', { class: 'btn small', onclick: () => void bansFor(r.code, r.name) }, 'Bans'),
             h('button', { class: 'btn small', onclick: () => void hosting(r.code, r.name) }, 'Hosting'),
+            h('button', { class: 'btn small', onclick: () => void chunks(r.code, r.name) }, 'Chunks'),
             h('button', { class: 'btn small', onclick: async () => { const n = await promptDialog('Rename world', 'New name', r.name, 32); if (n && n.trim()) void act(r.code, { action: 'rename', name: n.trim() }, 'World renamed.'); } }, 'Rename'),
             h('button', { class: 'btn small', onclick: async () => { const c = await promptDialog('Change join code', `New code (${ROOM_CODE_LENGTH} characters). The old code stops working.`, r.code, ROOM_CODE_LENGTH); if (c && c.trim()) void act(r.code, { action: 'recode', to: c.trim().toUpperCase() }, `Code changed to ${c.trim().toUpperCase()}.`); } }, 'Change code'),
             h('button', { class: `btn small ${r.featured ? 'gold' : ''}`, onclick: async () => {

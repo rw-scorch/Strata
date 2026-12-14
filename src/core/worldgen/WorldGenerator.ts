@@ -14,7 +14,9 @@ import { BOARDWALK_LEVEL, SEABED_LEVEL, KARST2_LEVEL } from './genLevel';
 import { karstOpen } from './karst';
 import { wreckChunk, placeWreck } from './wreck';
 import { ruinChunk, placeRuin } from './ruin';
-import { RUIN_LEVEL } from './genLevel';
+import { RUIN_LEVEL, TRAIL_LEVEL, MANSION_LEVEL, STRONGHOLD4_LEVEL } from './genLevel';
+import { planMansion, stampMansion, MANSION_REGION, mansionAnchor, type MansionPlan } from './mansion';
+import { planTrail, stampTrail, TRAIL_REGION, type TrailPlan } from './trail';
 import { templeChunk } from '../sim/tide';
 import { TB } from '../blocks';
 import { CAMP_LEVEL, STATUE_LEVEL, FROST_LEVEL, PALE_LEVEL, ECHO_LEVEL, WILD_LEVEL, TIDE_LEVEL, GEN_LEVEL, DETAIL_LEVEL, CLIMATE_LEVEL, LANDFORM_LEVEL, RIVER_LEVEL, BIOME_LEVEL, BIOME2_LEVEL, CAVE_LEVEL, STRUCT_LEVEL, DEEP_LEVEL, DEEPSLATE_TOP, DEEPSLATE_SOLID, DAPPLED_LEVEL, SULFUR_LEVEL, TALL_LEVEL, STRUCT3_LEVEL, ORDER_LEVEL, ORE_LEVEL, WATERSHED_LEVEL, BRIDGE2_LEVEL, SPRING2_LEVEL, RELIEF_LEVEL, KARST_LEVEL, PLAN_LEVEL, FLORA_LEVEL, DUSK_LEVEL, GH, topFor } from './genLevel';
@@ -32,7 +34,7 @@ import { vertScale } from '../earth/projection';
 import { riverWidthM } from '../earth/water';
 import { grandOak, silverBirch, spire, canopyGiant, rainforestTree, duskOak } from './bigtrees';
 import { TreeSet, vine, megaJungle, megaSpruce, jungleVines, hangingVines, acacia, darkOak, cherry, mangrove, hugeMushroom, iceSpike, poplar, shelfMushroom, paleOak } from './trees';
-import { StructurePlan, STRONGHOLD_REGION, TRIAL_REGION, planStronghold, planTrial, stampStructure } from './structures';
+import { StructurePlan, STRONGHOLD_REGION, TRIAL_REGION, planStronghold, planTrial, stampStructure, portalRoomCenter } from './structures';
 import { LandmarkKind, LandmarkPlan, LANDMARKS, LANDMARK_KINDS, SURFACE_LANDMARKS, planLandmark, stampLandmark, landmarkTouches } from './landmarks';
 import { naturalDetails } from './nature';
 import { BridgePlan, BRIDGE_REGION, bridgeMaterials, pickStyle, deckClearance, bridgeHalfWidth, stampBridge } from './bridges';
@@ -54,7 +56,7 @@ export interface Column {
   lake?: boolean;
 }
 
-export interface GenBlockEntity { x: number; y: number; z: number; type: 'chest' | 'spawner' | 'trial' | 'vault' | 'mob' | 'frame' | 'hut' | 'cushion'; items: (ItemStack | null)[]; mob?: string; face?: number; yaw?: number; }
+export interface GenBlockEntity { x: number; y: number; z: number; type: 'chest' | 'spawner' | 'trial' | 'vault' | 'mob' | 'frame' | 'hut' | 'cushion' | 'pot'; items: (ItemStack | null)[]; mob?: string; face?: number; yaw?: number; sh?: number[] }
 export interface GeneratedChunk { blocks: Uint32Array; entities: GenBlockEntity[]; special?: boolean; }
 export interface GenOptions { secret?: number | null; climate?: number; studio?: boolean; realistic?: boolean; earth?: EarthData | null; era?: Era; continuum?: boolean; heritage?: boolean; }
 export const STUDIO_FLOOR = 6, STUDIO_PLOT = 64;
@@ -156,17 +158,56 @@ export class WorldGenerator {
     return out;
   }
 
+  private mansionCache = new Map<string, MansionPlan | null>();
+  mansionIn(rx: number, rz: number): MansionPlan | null {
+    const k = `${rx},${rz}`;
+    if (!this.mansionCache.has(k)) {
+      if (this.mansionCache.size > 32) this.mansionCache.clear();
+      let plan = planMansion(this.seed, rx, rz, (x, z) => this.column(x, z).height, (x, z) => this.biomeAt(x, z, MANSION_LEVEL).id);
+      if (plan && this.villagesNear(plan.x0 + (plan.w >> 1), plan.z0 + (plan.d >> 1), 64).length) plan = null;
+      this.mansionCache.set(k, plan);
+    }
+    return this.mansionCache.get(k)!;
+  }
+  locateMansion(x: number, z: number, rings = 4): { x: number; y: number; z: number } | null {
+    const crx = Math.floor(x / 16 / MANSION_REGION), crz = Math.floor(z / 16 / MANSION_REGION);
+    let best: { x: number; y: number; z: number } | null = null, bd = Infinity;
+    for (let ring = 0; ring <= rings && !best; ring++) for (let rz = crz - ring; rz <= crz + ring; rz++) for (let rx = crx - ring; rx <= crx + ring; rx++) {
+      if (Math.max(Math.abs(rx - crx), Math.abs(rz - crz)) !== ring) continue;
+      const a = mansionAnchor(this.seed, rx, rz);
+      if (Math.hypot(a.cx * 16 - x, a.cz * 16 - z) >= bd) continue;
+      const m = this.mansionIn(rx, rz);
+      if (!m) continue;
+      const mx = m.x0 + (m.w >> 1), mz = m.z0 + (m.d >> 1), d = Math.hypot(mx - x, mz - z);
+      if (d < bd) { bd = d; best = { x: mx, y: m.y0, z: mz }; }
+    }
+    return best;
+  }
+  private ruinTrailCache = new Map<string, TrailPlan | null>();
+  trailRuinIn(cx: number, cz: number): TrailPlan | null {
+    const rx = Math.floor(cx / TRAIL_REGION), rz = Math.floor(cz / TRAIL_REGION), k = `${rx},${rz}`;
+    if (!this.ruinTrailCache.has(k)) {
+      if (this.ruinTrailCache.size > 64) this.ruinTrailCache.clear();
+      let plan = planTrail(this.seed, rx, rz, (x, z) => this.column(x, z).height, (x, z) => this.biomeAt(x, z, TRAIL_LEVEL).id);
+      if (plan && this.villagesNear(plan.x, plan.z, 48).length) plan = null;
+      this.ruinTrailCache.set(k, plan);
+    }
+    return this.ruinTrailCache.get(k)!;
+  }
+
   readonly oreSeed: number | null;
   private structCache = new Map<string, StructurePlan | null>();
+  levelAt: ((cx: number, cz: number) => number) | null = null;
 
   private structure(type: 'stronghold' | 'trial', rx: number, rz: number): StructurePlan | null {
     if (this.arena || this.studio || this.oreSeed === null) return null;
-    const v3 = this.lv >= STRUCT3_LEVEL, v2 = !v3 && this.lv >= STRUCT_LEVEL;
-    const k = `${type[0]}${v3 ? 3 : v2 ? 2 : 1}${rx},${rz}`;
+    const v3 = this.lv >= STRUCT3_LEVEL, v2 = !v3 && this.lv >= STRUCT_LEVEL, v4 = v3 && this.lv >= TRAIL_LEVEL;
+    const java = type === 'stronghold' && v3 && this.lv >= STRONGHOLD4_LEVEL;
+    const k = `${type[0]}${java ? 5 : v4 ? 4 : v3 ? 3 : v2 ? 2 : 1}${rx},${rz}`;
     if (!this.structCache.has(k)) {
       if (this.structCache.size > 96) this.structCache.clear();
       const sec = this.oreSeed;
-      this.structCache.set(k, type === 'stronghold' ? planStronghold(sec, rx, rz, (x, z) => this.planHeight(x, z), v2, v3) : planTrial(sec, rx, rz, v2, v3));
+      this.structCache.set(k, type === 'stronghold' ? planStronghold(sec, rx, rz, (x, z) => this.planHeight(x, z), v2, v3, java) : planTrial(sec, rx, rz, v2, v3, v4));
     }
     return this.structCache.get(k)!;
   }
@@ -198,12 +239,22 @@ export class WorldGenerator {
     let best: StructurePlan | null = null, bd = Infinity;
     for (let ring = 0; ring <= 4 && !best; ring++) for (let rz = crz - ring; rz <= crz + ring; rz++) for (let rx = crx - ring; rx <= crx + ring; rx++) {
       if (Math.max(Math.abs(rx - crx), Math.abs(rz - crz)) !== ring) continue;
-      const p = this.structure(type, rx, rz);
+      const p = this.builtPlan(type, rx, rz);
       if (!p) continue;
       const d = Math.hypot(p.x - x, p.z - z);
       if (d < bd) { bd = d; best = p; }
     }
     return best;
+  }
+
+  private builtPlan(type: 'stronghold' | 'trial', rx: number, rz: number): StructurePlan | null {
+    const p = this.structure(type, rx, rz);
+    if (!p?.java || !this.levelAt) return p;
+    const c = portalRoomCenter(p);
+    if (!c || this.levelAt(c.x >> 4, c.z >> 4) >= STRONGHOLD4_LEVEL) return p;
+    const lv = this.lv;
+    this.lv = STRONGHOLD4_LEVEL - 1;
+    try { return this.structure(type, rx, rz); } finally { this.lv = lv; }
   }
 
   private planHeight(x: number, z: number): number {
@@ -1363,6 +1414,8 @@ export class WorldGenerator {
     if (this.lv >= TIDE_LEVEL && !this.earth) placeTide(this.seed, cx, cz, set, get, entities, structs.length > 0, (x, z) => this.biomeAt(x, z, this.lv).id);
     if (this.lv >= KARST2_LEVEL && !this.earth && !structs.length && wreckChunk(this.seed, cx, cz) && !templeChunk(this.seed, cx, cz)) placeWreck(this.seed, cx, cz, set, get, entities, (x, z) => this.biomeAt(x, z, this.lv).id);
     if (this.lv >= RUIN_LEVEL && !this.earth && !structs.length && ruinChunk(this.seed, cx, cz) && !templeChunk(this.seed, cx, cz)) placeRuin(this.seed, cx, cz, set, get, entities, (x, z) => this.biomeAt(x, z, this.lv).id);
+    if (this.lv >= TRAIL_LEVEL && !this.earth && !this.studio && !this.arena && !structs.length && !isNether(bx) && !isEnd(bx)) { const tp = this.trailRuinIn(cx, cz); if (tp) stampTrail(tp, cx, cz, set, get, (lx, lz) => colAt(lx, lz).height); }
+    if (this.lv >= MANSION_LEVEL && !this.earth && !this.studio && !this.arena && !structs.length && !isNether(bx) && !isEnd(bx)) { const mp = this.mansionIn(Math.floor(cx / MANSION_REGION), Math.floor(cz / MANSION_REGION)); if (mp) stampMansion(mp, cx, cz, set, get, entities); }
     if (this.lv >= WILD_LEVEL && !this.earth) placeWild(this.seed, cx, cz, set, get, entities, structs.length > 0 || this.villagesNear(bx + 8, bz + 8, 28).length > 0, (x, z) => this.biomeAt(x, z, this.lv).id, GH.top - 1);
     if (this.lv >= ECHO_LEVEL && !this.earth && !this.studio && !this.arena && !isNether(bx) && !isEnd(bx)) { placeGeodes(this.seed, cx, cz, set); placeCities(this.seed, cx, cz, set, get, entities); }
     if (this.lv >= CAMP_LEVEL && !isNether(bx) && !isEnd(bx)) for (const p of this.campsNear(bx, bz, bx + S - 1, bz + S - 1)) stampCamp(p, bx, bz, set, get, entities, GH.top, this.lv >= STATUE_LEVEL);

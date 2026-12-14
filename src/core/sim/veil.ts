@@ -1,8 +1,11 @@
-import { B, VB, bid, blockMeta, makeBlock, X, XV, getBlock, logAxis, AXIS_X, AXIS_Z, heartState, HEART_AWAKE, HEART_DORMANT, HEART_UPROOTED, HEART_NATURAL, heartMeta, isSoulSand, STAINED_PANE_BASE, EB } from '../blocks';
+import { isPaleLog, B, VB, bid, blockMeta, makeBlock, X, XV, getBlock, logAxis, AXIS_X, AXIS_Z, heartState, HEART_AWAKE, HEART_DORMANT, HEART_UPROOTED, HEART_NATURAL, heartMeta, isSoulSand, STAINED_PANE_BASE, EB } from '../blocks';
 import { I } from '../items';
 
 export const CREAK_RANGE = 32, CREAK_LEASH = 34, CREAK_SPAWN_R = 16, CREAK_LOOK = 0.42;
-export const CK_FROZEN = 1, CK_SHAKE = 2, CK_BOUND = 4;
+export const CREAK_SPAWN_Y = 8, CREAK_SPAWN_TRIES = 5, CREAK_WAKE = 12, CREAK_ATTACK_CD = 40, CREAK_INVULN = 8, CREAK_TWITCH = 45, CREAK_EYE = 2.3, CREAK_GAZE = 0.5;
+export const HEART_EMIT = 100, HEART_STUCK = 4, HEART_EVERY = 20, HEART_EVERY_VAR = 5;
+export function heartSignal(dist: number): number { return dist > CREAK_RANGE ? 0 : 15 - Math.floor((Math.max(0, Math.min(CREAK_RANGE, dist)) / CREAK_RANGE) * 15); }
+export const CK_FROZEN = 1, CK_SHAKE = 2, CK_BOUND = 4, CK_TWITCH = 8;
 export const GHASTLING_GROW = 24000, SNOWBALL_GROW = 0.1;
 export const HG_HARNESS_SHIFT = 0, HG_RIDDEN = 32, HG_BABY = 64, HG_RIDE_SPEED = 3.6;
 export const WITHER_HP = 300, WITHER_SPAWN = 220, WITHER_BLAST = 7;
@@ -80,22 +83,21 @@ export function heartAxisOk(get: Get, x: number, y: number, z: number, v: number
   const ax = logAxis(v);
   const [dx, dy, dz] = ax === AXIS_X ? [1, 0, 0] : ax === AXIS_Z ? [0, 0, 1] : [0, 1, 0];
   const a = get(x + dx, y + dy, z + dz), b = get(x - dx, y - dy, z - dz);
-  const ok = (n: number) => bid(n) === VB.PALE_OAK_LOG && logAxis(n) === ax;
+  const ok = (n: number) => isPaleLog(bid(n)) && logAxis(n) === ax;
   return ok(a) && ok(b);
 }
 
-export function heartTarget(v: number, valid: boolean, night: boolean): number {
-  const m = blockMeta(v), st = !valid ? HEART_UPROOTED : night ? HEART_AWAKE : HEART_DORMANT;
+export function heartTarget(v: number, valid: boolean, night: boolean, bound = false): number {
+  const m = blockMeta(v), st = !valid && !bound ? HEART_UPROOTED : night ? HEART_AWAKE : HEART_DORMANT;
   return heartState(v) === st ? v : makeBlock(VB.CREAKING_HEART, heartMeta(m & 3, st, (m & HEART_NATURAL) !== 0));
 }
 
-export function looksAt(yaw: number, pitch: number, ex: number, ey: number, ez: number, tx: number, ty: number, tz: number, hw: number, h: number): boolean {
+export function looksAt(yaw: number, pitch: number, ex: number, ey: number, ez: number, tx: number, ty: number, tz: number, _hw: number, h: number): boolean {
   const cp = Math.cos(pitch), lx = -Math.sin(yaw) * cp, ly = Math.sin(pitch), lz = -Math.cos(yaw) * cp;
-  for (const fy of [0.15, 0.5, 0.9]) {
-    const dx = tx - ex, dy = ty + h * fy - ey, dz = tz - ez, d = Math.hypot(dx, dy, dz) || 1;
-    const dot = (lx * dx + ly * dy + lz * dz) / d;
-    const allow = Math.cos(Math.max(CREAK_LOOK, Math.atan2(hw * 1.5, d)));
-    if (dot >= allow) return true;
+  const eye = ty + h * (CREAK_EYE / 2.7);
+  for (const gy of [eye, ty + 0.5, (eye + ty) / 2]) {
+    const dx = tx - ex, dy = gy - ey, dz = tz - ez, d = Math.hypot(dx, dy, dz) || 1;
+    if ((lx * dx + ly * dy + lz * dz) / d > 1 - CREAK_GAZE) return true;
   }
   return false;
 }

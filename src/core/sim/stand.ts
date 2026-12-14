@@ -1,4 +1,4 @@
-import type { ItemStack } from '../inventory';
+import { shines, type ItemStack } from '../inventory';
 import { validTrim } from '../trims';
 
 export const STAND_HP = 20;
@@ -13,7 +13,7 @@ export function standExtra(gear: (ItemStack | null)[] | undefined): number {
   for (let s = 3; s >= 0; s--) {
     const g = gear?.[s];
     ids = ids * SLOT + (g && g.id < SLOT ? g.id : 0);
-    if (g?.en && Object.keys(g.en).length) glint |= 1 << s;
+    if (shines(g)) glint |= 1 << s;
   }
   return ids + glint * GLINT;
 }

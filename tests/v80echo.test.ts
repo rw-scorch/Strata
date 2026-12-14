@@ -281,7 +281,7 @@ describe('generation level 35', () => {
   });
 
   it('bumps the game, protocol and generation level for Hollow Echo', () => {
-    expect(GAME_VERSION >= '0.80.0').toBe(true);
+    expect(GAME_VERSION.localeCompare('0.80.0', undefined, { numeric: true }) >= 0).toBe(true);
     expect(PROTOCOL_VERSION).toBeGreaterThanOrEqual(66);
     expect(MIN_PROTOCOL_VERSION).toBeGreaterThanOrEqual(66);
     expect(GEN_LEVEL).toBeGreaterThanOrEqual(ECHO_LEVEL);

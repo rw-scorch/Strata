@@ -26,7 +26,7 @@ import { maxDurability } from '../core/items';
 import { xpLevel } from '../core/sim/WorldSim';
 import { sellValue, money } from '../core/economy';
 import { wanderOffers } from '../core/sim/wild';
-import { villagerOffers, PROFESSIONS, PROF_TITLE, LEVEL_NAMES, LEVEL_XP, levelFor, unlocked, canAfford } from '../core/trades';
+import { villagerOffers, withDemand, type TradeOffer, PROFESSIONS, PROF_TITLE, LEVEL_NAMES, LEVEL_XP, levelFor, unlocked, canAfford } from '../core/trades';
 
 let sharedPreview: SkinPreview | null = null;
 let previewKey = '';
@@ -1076,6 +1076,7 @@ export class InventoryUI {
   heroLevel = 0;
   private heroed<T extends { cost: ItemStack[] }>(list: T[]): T[] {
     const cut = this.trade?.cut ?? 0;
+    list = withDemand(list as unknown as TradeOffer[], this.trade?.dem) as unknown as T[];
     if (!this.heroLevel && !cut) return list;
     return list.map((o) => ({ ...o, cost: o.cost.map((c, i) => (i === 0 ? { ...c, count: curedCost(this.heroLevel ? heroCost(c.count, this.heroLevel) : c.count, cut) } : c)) }));
   }

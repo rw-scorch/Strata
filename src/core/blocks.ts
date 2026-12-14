@@ -270,6 +270,18 @@ def(175, 'copper_ore', 'Copper Ore', 'Green-flecked stone with copper inside. Sm
 def(176, 'spawner', 'Monster Cage', 'A cage of black iron that calls creatures out of the dark.', { faces: ALL('spawner'), render: 'glass', opaque: false, lightFilter: 0, hardness: 5, tool: 'pickaxe', tier: 1, drops: [], xp: [15, 43], sound: 'metal', category: 'functional' });
 def(177, 'trial_spawner', 'Trial Cage', 'Wakes when players come near, releases a wave, and rewards whoever clears it.', { faces: COL('trial_spawner_side', 'trial_spawner_top', 'trial_spawner_bottom'), render: 'glass', opaque: false, lightFilter: 0, lightEmit: 4, hardness: 50, tool: 'pickaxe', tier: 1, drops: [], sound: 'metal', category: 'functional' });
 def(178, 'vault', 'Vault', 'Opens once for each player who brings a Trial Key.', { faces: COL('vault_side', 'vault_top', 'vault_bottom'), front: 'vault_front', orientable: true, interactive: true, render: 'glass', opaque: false, lightFilter: 0, lightEmit: 6, hardness: 50, tool: 'pickaxe', tier: 1, drops: [], sound: 'metal', category: 'functional' });
+export const HEAVY_CORE = 1629;
+export const TRIAL_ACTIVE = 1, TRIAL_EJECT = 2, TRIAL_OMINOUS = 3, VAULT_ON = 1, VAULT_OMINOUS = 2;
+export function trialState(v: number): number { return (v >>> 12) & 15; }
+species(1630, 177, 1, 'trial_spawner_active', 'Trial Cage', '', { faces: COL('trial_spawner_side_active', 'trial_spawner_top_active', 'trial_spawner_bottom'), lightEmit: 8, drops: [], category: 'hidden' });
+species(1631, 177, 2, 'trial_spawner_ejecting', 'Trial Cage', '', { faces: COL('trial_spawner_side_active', 'trial_spawner_top_ejecting_reward', 'trial_spawner_bottom'), lightEmit: 8, drops: [], category: 'hidden' });
+species(1632, 177, 3, 'trial_spawner_ominous', 'Ominous Trial Cage', '', { faces: COL('trial_spawner_side_inactive_ominous', 'trial_spawner_top_inactive_ominous', 'trial_spawner_bottom'), drops: [], category: 'hidden' });
+species(1633, 177, 4, 'trial_spawner_active_ominous', 'Ominous Trial Cage', '', { faces: COL('trial_spawner_side_active_ominous', 'trial_spawner_top_active_ominous', 'trial_spawner_bottom'), lightEmit: 8, drops: [], category: 'hidden' });
+species(1634, 177, 5, 'trial_spawner_ejecting_ominous', 'Ominous Trial Cage', '', { faces: COL('trial_spawner_side_active_ominous', 'trial_spawner_top_ejecting_reward_ominous', 'trial_spawner_bottom'), lightEmit: 8, drops: [], category: 'hidden' });
+species(1635, 178, 1, 'vault_active', 'Vault', '', { faces: COL('vault_side_on', 'vault_top', 'vault_bottom'), front: 'vault_front_on', lightEmit: 12, drops: [], category: 'hidden' });
+species(1636, 178, 2, 'vault_ominous', 'Ominous Vault', 'Opens once for each player who brings an Ominous Trial Key.', { faces: COL('vault_side_off_ominous', 'vault_top_ominous', 'vault_bottom_ominous'), front: 'vault_front_off_ominous', drops: [], category: 'hidden' });
+species(1637, 178, 3, 'vault_active_ominous', 'Ominous Vault', '', { faces: COL('vault_side_on_ominous', 'vault_top_ominous', 'vault_bottom_ominous'), front: 'vault_front_on_ominous', lightEmit: 12, drops: [], category: 'hidden' });
+def(HEAVY_CORE, 'heavy_core', 'Heavy Core', 'A dense lump from an ominous vault. Craft it with a breeze rod into a mace.', { faces: ALL('heavy_core'), render: 'boxes', solid: false, opaque: false, lightFilter: 0, hardness: 10, tool: 'pickaxe', sound: 'metal', category: 'functional' });
 
 def(179, 'kelp', 'Kelp', 'Grows up from the sea floor towards the light.', { faces: ALL('kelp'), ...PLANT, needsSupport: 'water-plant', sound: 'grass', drops: [{ item: 'self' }] });
 def(180, 'kelp_plant', 'Kelp Stem', 'The long body of a kelp plant.', { faces: ALL('kelp_plant'), ...PLANT, needsSupport: 'water-plant', drops: [{ item: 179 }], category: 'hidden' });
@@ -356,7 +368,7 @@ ext(24, 'cracked_polished_blackstone_bricks', 'Cracked Polished Blackstone Brick
 ext(25, 'chiseled_polished_blackstone', 'Chiseled Polished Blackstone', 'Blackstone carved with a piglin face.', { faces: ALL('chiseled_polished_blackstone'), hardness: 1.5, tool: 'pickaxe', tier: 1 });
 const JOB = { interactive: true, category: 'functional' as const };
 def(236, 'composter', 'Composter', 'Drop in plant scraps to make bone meal. Farmers work here.', { faces: { ...ALL('composter_side'), py: 'composter_top', ny: 'composter_bottom' }, render: 'boxes', opaque: false, lightFilter: 0, hardness: 0.6, tool: 'axe', sound: 'wood', ...JOB });
-def(237, 'lectern', 'Lectern', 'A reading stand. Librarians work here.', { faces: { ...ALL('lectern_sides'), py: 'lectern_top', ny: 'lectern_base', nz: 'lectern_front', pz: 'lectern_front' }, render: 'boxes', opaque: false, lightFilter: 0, hardness: 2.5, tool: 'axe', sound: 'wood', ...JOB });
+def(237, 'lectern', 'Lectern', 'A reading stand. Set a Book and Quill or a written book on it to read it together; turning a page sends a redstone pulse. Librarians work here.', { faces: { ...ALL('lectern_sides'), py: 'lectern_top', ny: 'lectern_base', nz: 'lectern_front', pz: 'lectern_front' }, render: 'boxes', opaque: false, lightFilter: 0, hardness: 2.5, tool: 'axe', sound: 'wood', ...JOB });
 def(238, 'blast_furnace', 'Blast Furnace', 'Smelts ores and metal twice as fast as a furnace. Armorers work here.', { faces: COL('blast_furnace_side', 'blast_furnace_top'), front: 'blast_furnace_front', orientable: true, hardness: 3.5, tool: 'pickaxe', tier: 1, ...JOB });
 def(239, 'smoker', 'Smoker', 'Cooks food twice as fast as a furnace. Butchers work here.', { faces: { ...ALL('smoker_side'), py: 'smoker_top', ny: 'smoker_bottom' }, front: 'smoker_front', orientable: true, hardness: 3.5, tool: 'pickaxe', tier: 1, ...JOB });
 def(240, 'fletching_table', 'Fletching Table', 'A bench strewn with feathers and flint. Fletchers work here.', { faces: { px: 'fletching_table_side', nx: 'fletching_table_side', py: 'fletching_table_top', ny: 'birch_planks', pz: 'fletching_table_front', nz: 'fletching_table_front' }, hardness: 2.5, tool: 'axe', sound: 'wood', ...JOB });
@@ -1125,6 +1137,33 @@ def(IB.CALCITE_PILLAR, 'calcite_pillar', 'Calcite Pillar', 'A fluted column of c
 def(IB.POLISHED_CALCITE, 'polished_calcite', 'Polished Calcite', 'Calcite ground smooth.', { faces: ALL('polished_calcite'), hardness: 0.75, tool: 'pickaxe', tier: 1, category: 'building' });
 def(IB.POLISHED_CALCITE_BRICKS, 'polished_calcite_bricks', 'Polished Calcite Bricks', 'Neat white bricks of polished calcite.', { faces: ALL('polished_calcite_bricks'), hardness: 0.75, tool: 'pickaxe', tier: 1, category: 'building' });
 def(IB.CHISELED_SOULSHALE, 'chiseled_soulshale', 'Chiseled Soulshale', 'A dark green stone carved with a face, found in Ancient City chests.', { faces: ALL('chiseled_soulshale'), hardness: 1.5, tool: 'pickaxe', tier: 1, category: 'building' });
+export const KB = {
+  SPRUCE_BUTTON: 1600, BIRCH_BUTTON: 1601, JUNGLE_BUTTON: 1602, ACACIA_BUTTON: 1603, DARK_OAK_BUTTON: 1604, CHERRY_BUTTON: 1605, MANGROVE_BUTTON: 1606,
+  CRIMSON_BUTTON: 1607, WARPED_BUTTON: 1608, BAMBOO_BUTTON: 1609, PALE_OAK_BUTTON: 1610, POLISHED_BLACKSTONE_BUTTON: 1611,
+  SPRUCE_PRESSURE_PLATE: 1612, BIRCH_PRESSURE_PLATE: 1613, JUNGLE_PRESSURE_PLATE: 1614, ACACIA_PRESSURE_PLATE: 1615, DARK_OAK_PRESSURE_PLATE: 1616, CHERRY_PRESSURE_PLATE: 1617,
+  MANGROVE_PRESSURE_PLATE: 1618, CRIMSON_PRESSURE_PLATE: 1619, WARPED_PRESSURE_PLATE: 1620, BAMBOO_PRESSURE_PLATE: 1621, PALE_OAK_PRESSURE_PLATE: 1622, POLISHED_BLACKSTONE_PRESSURE_PLATE: 1623,
+  LIGHT_WEIGHTED_PRESSURE_PLATE: 1624, HEAVY_WEIGHTED_PRESSURE_PLATE: 1625, TRIPWIRE_HOOK: 1626, TRIPWIRE: 1627, CALIBRATED_SCULK_SENSOR: 1628,
+} as const;
+export function isWoodButton(id: number): boolean { return id === B.OAK_BUTTON || (id >= KB.SPRUCE_BUTTON && id <= KB.PALE_OAK_BUTTON); }
+export function isButtonBlock(id: number): boolean { return id === B.STONE_BUTTON || id === B.OAK_BUTTON || (id >= KB.SPRUCE_BUTTON && id <= KB.POLISHED_BLACKSTONE_BUTTON); }
+export function isWeightedPlate(id: number): boolean { return id === KB.LIGHT_WEIGHTED_PRESSURE_PLATE || id === KB.HEAVY_WEIGHTED_PRESSURE_PLATE; }
+export function isPlateBlock(id: number): boolean { return id === B.STONE_PRESSURE_PLATE || id === B.OAK_PRESSURE_PLATE || (id >= KB.SPRUCE_PRESSURE_PLATE && id <= KB.HEAVY_WEIGHTED_PRESSURE_PLATE); }
+export function plateSensesAll(id: number): boolean { return id === B.OAK_PRESSURE_PLATE || (id >= KB.SPRUCE_PRESSURE_PLATE && id <= KB.PALE_OAK_PRESSURE_PLATE) || isWeightedPlate(id); }
+export function plateLevel(id: number, m: number): number { return isWeightedPlate(id) ? m & 15 : m & 1 ? 15 : 0; }
+export function weightLevel(id: number, n: number): number { return n <= 0 ? 0 : id === KB.LIGHT_WEIGHTED_PRESSURE_PLATE ? Math.min(15, n) : Math.min(15, Math.ceil(n / 10)); }
+export const KIT_WOODS = ['spruce', 'birch', 'jungle', 'acacia', 'dark_oak', 'cherry', 'mangrove', 'crimson', 'warped', 'bamboo', 'pale_oak'] as const;
+const kitTitle = (w: string) => w.split('_').map((s) => s[0].toUpperCase() + s.slice(1)).join(' ');
+KIT_WOODS.forEach((w, i) => {
+  def(KB.SPRUCE_BUTTON + i, `${w}_button`, `${kitTitle(w)} Button`, 'A pulse of power, one and a half seconds long. Arrows press it too.', { faces: ALL(`${w}_planks`), ...RS, sound: 'wood', interactive: true });
+  def(KB.SPRUCE_PRESSURE_PLATE + i, `${w}_pressure_plate`, `${kitTitle(w)} Pressure Plate`, 'Powers while anything at all rests on it, even dropped items.', { faces: ALL(`${w}_planks`), ...RS, hardness: 0.5, sound: 'wood', tool: 'axe' });
+});
+def(KB.POLISHED_BLACKSTONE_BUTTON, 'polished_blackstone_button', 'Polished Blackstone Button', 'A short pulse of power, one second long.', { faces: ALL('polished_blackstone'), ...RS, interactive: true });
+def(KB.POLISHED_BLACKSTONE_PRESSURE_PLATE, 'polished_blackstone_pressure_plate', 'Polished Blackstone Pressure Plate', 'Powers while a player or creature stands on it.', { faces: ALL('polished_blackstone'), ...RS, hardness: 0.5, tool: 'pickaxe' });
+def(KB.LIGHT_WEIGHTED_PRESSURE_PLATE, 'light_weighted_pressure_plate', 'Light Weighted Pressure Plate', 'Gives one level of power for every thing resting on it, up to 15.', { faces: ALL('gold_block'), ...RS, hardness: 0.5, tool: 'pickaxe', sound: 'metal' });
+def(KB.HEAVY_WEIGHTED_PRESSURE_PLATE, 'heavy_weighted_pressure_plate', 'Heavy Weighted Pressure Plate', 'Gives one level of power for every ten things resting on it, up to 15.', { faces: ALL('iron_block'), ...RS, hardness: 0.5, tool: 'pickaxe', sound: 'metal' });
+def(KB.TRIPWIRE_HOOK, 'tripwire_hook', 'Tripwire Hook', 'Hang two on walls facing each other and string thread between them. Anything that touches the thread powers both hooks.', { faces: { px: 'oak_planks', nx: 'oak_planks', py: 'tripwire_hook', ny: 'oak_planks', pz: 'tripwire', nz: 'oak_planks' }, ...RS, sound: 'wood', drops: [{ item: 'self' }] });
+def(KB.TRIPWIRE, 'tripwire', 'Tripwire', '', { faces: ALL('tripwire'), ...RS, needsSupport: undefined, sound: 'cloth', drops: [{ item: 267 }], category: 'hidden' });
+def(KB.CALIBRATED_SCULK_SENSOR, 'calibrated_sculk_sensor', 'Calibrated Sculk Sensor', 'Hears vibrations up to 16 blocks away. A signal into its amethyst side makes it listen for one kind of vibration only.', { faces: HALF_SIDES('sculk_sensor_side', 'calibrated_sculk_sensor_top', 'sculk_sensor_bottom'), front: 'calibrated_sculk_sensor_input_side', render: 'boxes', opaque: false, lightFilter: 0, lightEmit: 1, hardness: 1.5, tool: 'hoe', sound: 'cloth', xp: [5, 5], category: 'functional' });
 WALL_MATS.push(['packed_ice_brick', 'Packed Ice Brick', IB.PACKED_ICE_BRICKS], ['snow_brick', 'Snow Brick', IB.SNOW_BRICKS], ['calcite', 'Calcite', EB.CALCITE], ['polished_calcite', 'Polished Calcite', IB.POLISHED_CALCITE], ['polished_calcite_brick', 'Polished Calcite Brick', IB.POLISHED_CALCITE_BRICKS]);
 for (let i = 32; i < WALL_MATS.length; i++) defWall(i);
 {
@@ -1311,6 +1350,8 @@ export function doorFacing(meta: number): number { return (meta >> 2) & 3; }
 
 export const FACING_DIRS: [number, number][] = [[0, -1], [1, 0], [0, 1], [-1, 0]];
 
+export const LECTERN_BOOK = 4, LECTERN_POWERED = 8;
+
 export function facingFromYaw(yaw: number): number {
   const a = ((yaw % (Math.PI * 2)) + Math.PI * 2) % (Math.PI * 2);
   const q = Math.round(a / (Math.PI / 2)) & 3;
@@ -1456,6 +1497,7 @@ export function customBoxes(v: number): Box[] {
   const id = bid(v);
   if (id === B.ENCHANTING_TABLE) return [[0, 0, 0, 1, 0.75, 1]];
   if (isCarpet(id)) return [[0, 0, 0, 1, 1 / 16, 1]];
+  if (id === HEAVY_CORE) return [[0.25, 0, 0.25, 0.75, 0.5, 0.75]];
   if (id === STRAW_BED) return [[0, 0, 0, 1, 5 / 16, 1]];
   if (id === FLOWER_POT) return [[5 / 16, 0, 5 / 16, 11 / 16, 6 / 16, 11 / 16]];
   if (isShelf(id)) return SHELF_BOXES.map((b) => shelfTurn(b, (v >>> 8) & 3));
@@ -1489,7 +1531,7 @@ export function customBoxes(v: number): Box[] {
     case B.CAKE: { const b = Math.min(6, (v >>> 8) & 7); return [p(1 + b * 2, 0, 1, 15, 8, 15)]; }
     case CB.MOSS_CARPET: return [p(0, 0, 0, 16, 1, 16)];
     case DIRT_PATH: return [p(0, 0, 0, 16, 15, 16)];
-    case CB.SCULK_SENSOR: case CB.SCULK_SHRIEKER: return [p(0, 0, 0, 16, 8, 16)];
+    case CB.SCULK_SENSOR: case CB.SCULK_SHRIEKER: case KB.CALIBRATED_SCULK_SENSOR: return [p(0, 0, 0, 16, 8, 16)];
     case CB.BIG_DRIPLEAF: return ((v >>> 8) & 15) >> DL_TILT_SHIFT >= 2 ? [] : [p(0, 11, 0, 16, 15, 16)];
     case CB.END_ROD: return [p(6, 0, 6, 10, 1, 10), p(7, 1, 7, 9, 16, 9)];
     case CB.CHORUS_PLANT: { const m = (v >>> 8) & 63; const out = [p(4, 4, 4, 12, 12, 12)]; if (m & 1) out.push(p(12, 4, 4, 16, 12, 12)); if (m & 2) out.push(p(0, 4, 4, 4, 12, 12)); if (m & 4) out.push(p(4, 12, 4, 12, 16, 12)); if (m & 8) out.push(p(4, 0, 4, 12, 4, 12)); if (m & 16) out.push(p(4, 4, 12, 12, 12, 16)); if (m & 32) out.push(p(4, 4, 0, 12, 12, 4)); return out; }
@@ -1538,6 +1580,7 @@ export function blockBox(v: number): [number, number, number, number, number, nu
     if (m & DOOR_OPEN) f = (f + 1) & 3;
     return edgeBox(f, 3 / 16);
   }
+  if (id === B.MOVING_PISTON) return [0, 0, 0, 1, 1, 1];
   if (id === B.CACTUS) return [1 / 16, 0, 1 / 16, 15 / 16, 1, 15 / 16];
   if (id === B.CHEST || id === 1328) return [1 / 16, 0, 1 / 16, 15 / 16, 14 / 16, 15 / 16];
   if (id === B.SLAB || id === SLAB2 || id === 1460) return shapeBoxes(v)[0];
@@ -1601,7 +1644,7 @@ export function selectionBox(v: number): [number, number, number, number, number
   }
 }
 
-for (const id of [B.ENCHANTING_TABLE, B.ANVIL, B.COMPOSTER, B.LECTERN, B.BREWING_STAND, B.STONECUTTER, B.CAULDRON, B.GRINDSTONE, B.BELL, B.LANTERN, B.CAKE, CB.MOSS_CARPET, CB.SCULK_SENSOR, CB.SCULK_SHRIEKER, CB.BIG_DRIPLEAF, CB.POINTED_DRIPSTONE, CB.END_ROD, CB.CHORUS_PLANT, CB.CHORUS_FLOWER, CB.END_PORTAL_FRAME, CB.END_PORTAL, CB.DRAGON_EGG, CB.DRAGON_HEAD, CB.SOUL_LANTERN, CB.CAMPFIRE, CB.SOUL_CAMPFIRE, CB.RESPAWN_ANCHOR, NB.ENDER_CHEST, CHAIN, 1267, DIRT_PATH, ...COLORS.map((c) => carpetId(c)), ...COLORS.map((c) => bedId(c)), 1329, 1330, 1347, 1361, 1400, ...Array.from({ length: 34 }, (_, i) => 1364 + i), 1411, 1412, 1413, 1414, 1417, 1444, VB.WITHER_SKELETON_SKULL, VB.DRIED_GHAST, VB.PALE_MOSS_CARPET, VB.CREAKING_HEART, VB.BEACON, STRAW_BED, FLOWER_POT, ...SHELF_WOODS.map((_, i) => SHELF_BASE + i)]) CUSTOM_BOX[id] = 1;
+for (const id of [HEAVY_CORE, B.ENCHANTING_TABLE, B.ANVIL, B.COMPOSTER, B.LECTERN, B.BREWING_STAND, B.STONECUTTER, B.CAULDRON, B.GRINDSTONE, B.BELL, B.LANTERN, B.CAKE, CB.MOSS_CARPET, CB.SCULK_SENSOR, KB.CALIBRATED_SCULK_SENSOR, CB.SCULK_SHRIEKER, CB.BIG_DRIPLEAF, CB.POINTED_DRIPSTONE, CB.END_ROD, CB.CHORUS_PLANT, CB.CHORUS_FLOWER, CB.END_PORTAL_FRAME, CB.END_PORTAL, CB.DRAGON_EGG, CB.DRAGON_HEAD, CB.SOUL_LANTERN, CB.CAMPFIRE, CB.SOUL_CAMPFIRE, CB.RESPAWN_ANCHOR, NB.ENDER_CHEST, CHAIN, 1267, DIRT_PATH, ...COLORS.map((c) => carpetId(c)), ...COLORS.map((c) => bedId(c)), 1329, 1330, 1347, 1361, 1400, ...Array.from({ length: 34 }, (_, i) => 1364 + i), 1411, 1412, 1413, 1414, 1417, 1444, VB.WITHER_SKELETON_SKULL, VB.DRIED_GHAST, VB.PALE_MOSS_CARPET, VB.CREAKING_HEART, VB.BEACON, STRAW_BED, FLOWER_POT, ...SHELF_WOODS.map((_, i) => SHELF_BASE + i)]) CUSTOM_BOX[id] = 1;
 export const CROPS: Record<number, { max: number; tex: string; stages: number[] }> = {
   [B.WHEAT]: { max: 7, tex: 'wheat', stages: [0, 1, 2, 3, 4, 5, 6, 7] },
   [B.CARROTS]: { max: 7, tex: 'carrots', stages: [0, 0, 1, 1, 2, 2, 2, 3] },

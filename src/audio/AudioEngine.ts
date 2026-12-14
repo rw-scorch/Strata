@@ -50,7 +50,11 @@ const NOTE_VOICE: Record<string, { f: number; type: OscillatorType | 'noise'; d:
   didgeridoo: { f: 46.25, type: 'sawtooth', d: 0.8, v: 0.16 }, bit: { f: 185, type: 'square', d: 0.35, v: 0.08 }, banjo: { f: 185, type: 'sawtooth', d: 0.5, v: 0.1 },
   pling: { f: 185, type: 'triangle', d: 1.1, v: 0.24 }, basedrum: { f: 70, type: 'noise', d: 0.25, v: 0.6, q: 0.7 }, snare: { f: 1800, type: 'noise', d: 0.18, v: 0.45, q: 0.9 },
   hat: { f: 6500, type: 'noise', d: 0.07, v: 0.35, q: 1.5 },
+  trumpet: { f: 370, type: 'sawtooth', d: 0.55, v: 0.1 }, trumpet_exposed: { f: 370, type: 'sawtooth', d: 0.5, v: 0.09 },
+  trumpet_weathered: { f: 370, type: 'sawtooth', d: 0.45, v: 0.08 }, trumpet_oxidized: { f: 370, type: 'sawtooth', d: 0.4, v: 0.07 },
 };
+
+const NOTE_MOB: Record<string, string> = { zombie: 'hollowed', skeleton: 'rattlebone', creeper: 'hollowed', dragon: 'hollowed', wither_skeleton: 'rattlebone', piglin: 'cinderhusk' };
 
 const DISC_VOICE: Record<string, { type: OscillatorType; a: number; d: number; v: number; oct?: number }> = {
   bell: { type: 'sine', a: 0.005, d: 1.4, v: 0.16 }, pluck: { type: 'triangle', a: 0.004, d: 0.5, v: 0.2 }, reed: { type: 'sawtooth', a: 0.05, d: 0.6, v: 0.06 },
@@ -69,6 +73,8 @@ export class AudioEngine {
   private reverb!: ConvolverNode;
   private rainNode: { src: AudioBufferSourceNode; gain: GainNode } | null = null;
   private packBuffers = new Map<string, AudioBuffer[]>();
+  private packLazy = new Map<string, Uint8Array[]>();
+  private packWait = new Map<string, number>();
   private listener = { x: 0, y: 0, z: 0, yaw: 0 };
   private nextMusic = 30;
   private musicT = 0;
@@ -153,8 +159,11 @@ export class AudioEngine {
     const map = this.pendingPack;
     this.pendingPack = null;
     this.packBuffers.clear();
+    this.packLazy.clear();
+    this.packWait.clear();
     let ok = 0;
     for (const [ev, list] of map) {
+      if (/^(mob|enderman|shulker)\./.test(ev)) { this.packLazy.set(ev, list); ok += list.length; continue; }
       const bufs: AudioBuffer[] = [];
       for (const b of list) {
         try { bufs.push(await this.ctx.decodeAudioData(b.slice().buffer)); ok++; } catch { /* format not supported by this browser */ }
@@ -162,6 +171,21 @@ export class AudioEngine {
       if (bufs.length) this.packBuffers.set(ev, bufs);
     }
     return ok;
+  }
+
+  private decodeLater(key: string, name: string, x?: number, y?: number, z?: number, vol = 1, pitch = 1): void {
+    if (this.packWait.has(key)) return;
+    const raw = this.packLazy.get(key)!, ctx = this.ctx!, asked = performance.now();
+    this.packWait.set(key, asked);
+    void (async () => {
+      const bufs: AudioBuffer[] = [];
+      for (const b of raw) { try { bufs.push(await ctx.decodeAudioData(b.slice().buffer)); } catch { /* format not supported by this browser */ } }
+      if (this.packLazy.get(key) !== raw) return;
+      this.packLazy.delete(key);
+      this.packWait.delete(key);
+      if (bufs.length) this.packBuffers.set(key, bufs);
+      if (performance.now() - asked < 400) this.play(name, x, y, z, vol, pitch);
+    })();
   }
 
   setListener(x: number, y: number, z: number, yaw: number): void {
@@ -309,6 +333,14 @@ export class AudioEngine {
   }
 
   private note(dest: AudioNode, t: number, inst: string, pitch: number): void {
+    if (NOTE_MOB[inst]) {
+      if (inst === 'creeper') { this.noiseHit(dest, t, 1600, 0.8, 'highpass', { a: 0.15, d: 0.9, v: 0.3 }); return; }
+      if (inst === 'dragon') { this.tone(dest, t, 70, 'sawtooth', { a: 0.08, d: 1.4, v: 0.18 }, 45); this.noiseHit(dest, t, 300, 0.7, 'lowpass', { a: 0.1, d: 1.2, v: 0.4 }, 0.5); return; }
+      const v = MOB_VOICE[NOTE_MOB[inst]];
+      if (v?.kind === 'rattle') { for (let i = 0; i < 4; i++) this.noiseHit(dest, t + i * 0.05, inst === 'wither_skeleton' ? 1400 : 2400, 4, 'bandpass', { a: 0.002, d: 0.04, v: 0.3 }); return; }
+      this.tone(dest, t, (v?.base || 100) * (inst === 'piglin' ? 1.6 : 1), 'sawtooth', { a: 0.05, d: 0.6, v: 0.14 }, (v?.base || 100) * 0.8);
+      return;
+    }
     const nv = NOTE_VOICE[inst] ?? NOTE_VOICE.harp;
     if (nv.type === 'noise') {
       this.noiseHit(dest, t, nv.f * (inst === 'basedrum' ? 1 : pitch), nv.q ?? 1, inst === 'hat' ? 'highpass' : inst === 'basedrum' ? 'lowpass' : 'bandpass', { a: 0.002, d: nv.d, v: nv.v }, pitch);
@@ -331,17 +363,19 @@ export class AudioEngine {
       else this.startDisc(Number(sub) | 0, x, y, z);
       return;
     }
-    const { gain, pan } = this.spatial(x, y, z, name.startsWith('mob.') || name === 'thunder' ? 40 : 24);
+    const { gain, pan } = this.spatial(x, y, z, name.startsWith('note.') ? 48 : name.startsWith('mob.') || name === 'thunder' ? 40 : 24);
     if (gain <= 0.01) return;
     this.curOcc = this.soundPhysics && this.occlusion && x !== undefined && y !== undefined && z !== undefined && name !== 'thunder' ? Math.min(4, this.occlusion(x, y, z)) : 0;
     const t = ctx.currentTime + 0.005;
     const [cat, sub] = name.split('.');
     const packKey = cat === 'dig' ? `break.${sub}` : name;
     const pb = this.packBuffers.get(packKey);
-    if (pb && (cat === 'break' || cat === 'place' || cat === 'step' || cat === 'dig' || cat === 'item' || cat === 'player')) {
+    const creature = cat === 'mob' || cat === 'enderman' || cat === 'shulker';
+    if (!pb && creature && this.packLazy.has(packKey)) { this.decodeLater(packKey, name, x, y, z, vol, pitch); return; }
+    if (pb && (cat === 'break' || cat === 'place' || cat === 'step' || cat === 'dig' || cat === 'item' || cat === 'player' || cat === 'note' || creature)) {
       const s = ctx.createBufferSource();
       s.buffer = pb[Math.floor(Math.random() * pb.length)];
-      s.playbackRate.value = pitch * (0.9 + Math.random() * 0.2) * (cat === 'dig' ? 1.3 : 1);
+      s.playbackRate.value = cat === 'note' ? pitch : pitch * (0.9 + Math.random() * 0.2) * (cat === 'dig' ? 1.3 : 1);
       s.connect(this.out(gain * vol * (cat === 'step' ? 0.35 : cat === 'dig' ? 0.4 : 0.9), pan));
       s.start(t);
       return;
@@ -370,6 +404,8 @@ export class AudioEngine {
         break;
       case 'item':
         if (sub === 'pickup') this.tone(dest, t, 700 * rnd(), 'sine', { a: 0.002, d: 0.08, v: 0.22 }, 1400);
+        else if (sub === 'book_page') { this.noiseHit(dest, t, 3200 * rnd(), 1.2, 'bandpass', { a: 0.01, d: 0.12, v: 0.22 }, 1.6); this.noiseHit(dest, t + 0.05, 2200, 1, 'highpass', { a: 0.005, d: 0.06, v: 0.1 }); }
+        else if (sub === 'book_put') { this.noiseHit(dest, t, 500, 1.5, 'lowpass', { a: 0.003, d: 0.12, v: 0.45 }, 0.8); this.noiseHit(dest, t + 0.03, 2600, 1, 'bandpass', { a: 0.01, d: 0.1, v: 0.12 }); }
         break;
       case 'ui':
         if (sub === 'click') this.tone(dest, t, 900, 'square', { a: 0.001, d: 0.04, v: 0.06 });
@@ -447,6 +483,8 @@ export class AudioEngine {
         if (kind === 'armor') { this.noiseHit(dest, t, 3000, 3, 'bandpass', { a: 0.002, d: 0.12, v: 0.3 }, 1.4); break; }
         if (kind === 'eat' || kind === 'harness' || kind === 'unharness' || kind === 'ride' || kind === 'hatch' || kind === 'grow') { for (let i = 0; i < 3; i++) this.tone(dest, t + i * 0.08, (mob === 'driftling' ? 900 : 420) * (1 + i * 0.2), 'sine', { a: 0.01, d: 0.18, v: 0.12 }, 0); if (kind !== 'eat') this.noiseHit(dest, t, 1400, 2, 'bandpass', { a: 0.01, d: 0.2, v: 0.2 }); break; }
         if (kind === 'heartbeat') { for (let i = 0; i < 2; i++) this.tone(dest, t + i * 0.22, 52, 'sine', { a: 0.01, d: 0.18, v: 0.5 - i * 0.15 }, 38); break; }
+        if (kind.startsWith('nearby_') || kind === 'listening_angry') { const n = kind === 'nearby_close' ? 1 : kind === 'nearby_closer' ? 2 : 3; for (let i = 0; i < n; i++) this.tone(dest, t + i * 0.35, 58 - i * 4, 'sawtooth', { a: 0.15, d: 0.9, v: 0.12 + n * 0.04 }, 44, 3); this.noiseHit(dest, t, 160, 1, 'lowpass', { a: 0.2, d: 1.4, v: 0.25 + n * 0.08 }, 0.5); break; }
+        if (kind === 'tendril_clicks') { for (let i = 0; i < 4; i++) this.noiseHit(dest, t + i * 0.05, 2200, 4, 'bandpass', { a: 0.002, d: 0.03, v: 0.25 }, 1.2); break; }
         if (kind === 'listening' || kind === 'emerge') { this.tone(dest, t, kind === 'emerge' ? 46 : 70, 'sawtooth', { a: 0.3, d: kind === 'emerge' ? 3 : 1.2, v: 0.22 }, 40, 3); this.noiseHit(dest, t, 220, 1, 'lowpass', { a: 0.4, d: kind === 'emerge' ? 3.2 : 1, v: 0.35 }); break; }
         if (kind === 'sonic_charge') { this.tone(dest, t, 90, 'sawtooth', { a: 1.2, d: 0.6, v: 0.2 }, 480, 4); this.noiseHit(dest, t, 1800, 2, 'bandpass', { a: 1.4, d: 0.3, v: 0.2 }, 1.5); break; }
         if (kind === 'sonic_boom') { this.tone(dest, t, 140, 'square', { a: 0.005, d: 0.9, v: 0.35 }, 35); this.noiseHit(dest, t, 700, 0.7, 'lowpass', { a: 0.005, d: 1.2, v: 0.7 }, 0.4); this.tone(dest, t, 1900, 'sine', { a: 0.005, d: 0.5, v: 0.12 }, 600); break; }
@@ -462,6 +500,7 @@ export class AudioEngine {
         if (kind === 'sting' || kind === 'spit' || kind === 'sneeze' || kind === 'sniff') { this.noiseHit(dest, t, kind === 'sting' ? 2600 : kind === 'sniff' ? 1400 : 1000, 2, 'bandpass', { a: 0.004, d: kind === 'sniff' ? 0.4 : 0.14, v: 0.32 }, kind === 'sneeze' ? 0.6 : 1.2); if (kind === 'sneeze') this.tone(dest, t + 0.08, voice.base * 2, 'square', { a: 0.005, d: 0.1, v: 0.1 }, voice.base); break; }
         if (kind === 'ram' || kind === 'horn_break' || kind === 'dash' || kind === 'armor_hit' || kind === 'armor_break' || kind === 'roll' || kind === 'scute') { this.noiseHit(dest, t, kind === 'scute' || kind === 'roll' ? 1800 : 420, 1.4, kind === 'dash' ? 'bandpass' : 'lowpass', { a: 0.003, d: kind === 'armor_break' || kind === 'horn_break' ? 0.4 : 0.2, v: 0.5 }, 0.8); if (kind === 'armor_break' || kind === 'horn_break') this.tone(dest, t, 300, 'triangle', { a: 0.002, d: 0.2, v: 0.15 }, 120); break; }
         if (kind === 'dig' || kind === 'lay') { this.noiseHit(dest, t, kind === 'lay' ? 300 : 600, 1, 'lowpass', { a: 0.02, d: 0.35, v: 0.35 }); break; }
+        if (kind === 'take_none' || kind === 'give_none') { this.tone(dest, t, kind === 'take_none' ? 760 : 620, 'sine', { a: 0.004, d: 0.16, v: 0.08 }, 420); break; }
         if (kind === 'collect' || kind === 'give' || kind === 'take') { for (let i = 0; i < 3; i++) this.tone(dest, t + i * 0.06, (kind === 'take' ? 1200 : 1600) * (1 + i * (kind === 'give' ? -0.12 : 0.15)), 'sine', { a: 0.004, d: 0.12, v: 0.1 }, 2000); break; }
         if (kind === 'roar') { this.tone(dest, t, voice.base * rnd(), 'sawtooth', { a: 0.08, d: 1.4, v: 0.3 }, voice.base * 0.6, 40); this.noiseHit(dest, t, 260, 1, 'lowpass', { a: 0.05, d: 1.2, v: 0.4 }); break; }
         if (kind === 'cast' || kind === 'summon') { this.tone(dest, t, kind === 'summon' ? 330 : 440, 'triangle', { a: 0.15, d: 0.9, v: 0.12 }, kind === 'summon' ? 660 : 880, 8); this.noiseHit(dest, t, 3000, 2, 'bandpass', { a: 0.2, d: 0.6, v: 0.1 }); break; }

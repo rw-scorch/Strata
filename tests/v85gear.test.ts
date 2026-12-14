@@ -98,7 +98,7 @@ describe('give by Java item name', () => {
 
 describe('v85 release', () => {
   it('bumps the version, protocol and importer', () => {
-    expect(GAME_VERSION >= '0.85.0').toBe(true);
+    expect(GAME_VERSION.localeCompare('0.85.0', undefined, { numeric: true }) >= 0).toBe(true);
     expect(PROTOCOL_VERSION).toBeGreaterThanOrEqual(71);
     expect(MIN_PROTOCOL_VERSION).toBeGreaterThanOrEqual(71);
     expect(IMPORTER_VERSION).toBeGreaterThanOrEqual(37);

@@ -43,7 +43,7 @@ function same(a: MeshResult, b: MeshResult): boolean {
 
 describe('v76 version', () => {
   it('bumps the game version and keeps the protocol so old and new builds can meet', () => {
-    expect(GAME_VERSION >= '0.76.0').toBe(true);
+    expect(GAME_VERSION.localeCompare('0.76.0', undefined, { numeric: true }) >= 0).toBe(true);
     expect(PROTOCOL_VERSION).toBeGreaterThanOrEqual(62);
     expect(MIN_PROTOCOL_VERSION).toBeGreaterThanOrEqual(62);
     expect(GEN_LEVEL).toBeGreaterThanOrEqual(31);
@@ -108,7 +108,7 @@ describe('v76 mesher kernel', () => {
 });
 
 describe('v76 random ticks', () => {
-  it('read blocks straight from the chunk and follow the pinned random sequence (re-pinned in v86 for copper slabs and in v87 for cactus flowers)', { timeout: 60000 }, () => {
+  it('read blocks straight from the chunk and follow the pinned random sequence (re-pinned in v86 for copper slabs, in v87 for cactus flowers and in v117 for Java shape updates)', { timeout: 60000 }, () => {
     const run = (raw: boolean) => {
       const gen = new WorldGenerator(76, null);
       const chunks = new Map<string, ChunkData>();
@@ -127,7 +127,7 @@ describe('v76 random ticks', () => {
       for (let i = 0; i < 60; i++) sim.tick();
       return { sets, h };
     };
-    expect(run(true)).toEqual({ sets: 398, h: 3556816675 });
-    expect(run(false)).toEqual({ sets: 190, h: 3618445367 });
+    expect(run(true)).toEqual({ sets: 400, h: 197330739 });
+    expect(run(false)).toEqual({ sets: 183, h: 2215028167 });
   });
 });

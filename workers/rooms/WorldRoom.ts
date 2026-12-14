@@ -15,12 +15,14 @@ import { DurableObject } from 'cloudflare:workers';
 import { parseBanSpan } from '../../src/core/bans';
 import { CHUNK_SIZE, PROTOCOL_VERSION, GAME_VERSION, MIN_PROTOCOL_VERSION, CONTINUUM_PROTOCOL, HERITAGE_PROTOCOL, DEFAULT_MAX_PLAYERS, MAX_PLAYERS_LIMIT, DIFFICULTIES, Difficulty, GameMode, SAVE_VERSION } from '../../src/core/constants';
 import { ChunkData, chunkKey, encodeRLE, decodeRLE, u16ToBase64 } from '../../src/core/chunk';
+import { ChunkStats, ChunkPlayerStats, ChunkSource } from '../../src/core/chunkStats';
+import { dimOf, localX } from '../../src/core/dimension';
 import { WorldGenerator, type GeneratedChunk } from '../../src/core/worldgen/WorldGenerator';
 import { GenRegistry, GEN_LEVEL, LEGACY_LEVEL } from '../../src/core/worldgen/genLevel';
 import { REFRESH_KEEP_MS, type RefreshHost } from '../../src/core/refresh';
 import { SUPPORTER_WELCOME_SHARDS } from '../../src/core/supporter';
 import { sanitizeWard } from '../../src/core/sim/anticheat';
-import { WorldSim, SimPlayer, SimEvent, WorldStore, newPlayer, posKey, Entity, BlockEntity, RuleSet, ruleSnapshot, entTypeCode, entExtra, INVIS_BIT, EndState, freshEndState } from '../../src/core/sim/WorldSim';
+import { WorldSim, SimPlayer, SimEvent, WorldStore, newPlayer, posKey, Entity, BlockEntity, RuleSet, ruleSnapshot, entTypeCode, entExtra, INVIS_BIT, EndState, freshEndState, type PearlSave } from '../../src/core/sim/WorldSim';
 import { MOBS, MobType, PASTURE_TYPES, TIDE_TYPES, WILD_TYPES } from '../../src/core/sim/mobs';
 import type { PastureTag } from '../../src/core/sim/pasture';
 import { Minigame } from '../../src/core/labs/minigames/Minigame';
@@ -61,7 +63,7 @@ export interface Env {
   OWNER_ACCOUNTS?: string;
 }
 
-interface StoredMeta extends RoomMeta { borderFit?: boolean; end?: EndState; peak?: number; genBase?: number; pvpV6?: boolean; capV10?: boolean; rules?: RuleSet; ops?: { id: string; hash: string }[]; ownerHash: string; time: number; weather: string; dayCycle: boolean; muted: string[]; bans: Record<string, number>; banInfo?: Record<string, BanInfo>; host?: HostState; official?: 'smp' | 'pvp'; staffOwned?: boolean; }
+interface StoredMeta extends RoomMeta { awake?: boolean; borderFit?: boolean; end?: EndState; peak?: number; genBase?: number; pvpV6?: boolean; capV10?: boolean; rules?: RuleSet; ops?: { id: string; hash: string }[]; ownerHash: string; time: number; weather: string; dayCycle: boolean; muted: string[]; bans: Record<string, number>; banInfo?: Record<string, BanInfo>; host?: HostState; official?: 'smp' | 'pvp'; staffOwned?: boolean; }
 
 interface Session {
   ws: WebSocket;
@@ -89,6 +91,7 @@ interface Session {
   oreSent?: Set<string>;
   oreQueue?: string[];
   chunkReq?: string[];
+  cs?: ChunkStats;
   bpParts?: string[];
   queuedAt?: number;
   invAck?: number;
@@ -259,6 +262,7 @@ export class WorldRoom extends DurableObject<Env> {
     if (m.arena) { this.sql.exec('DELETE FROM chunks'); this.cache.clear(); }
     this.gen = new WorldGenerator(m.seed, m.arena ?? null, { secret: this.oreSeed(), climate: m.climate, ...(m.realistic ? { realistic: true } : {}), ...(m.continuum ? { continuum: true } : {}), ...(this.earthData ? { earth: this.earthData } : {}), ...(m.era ? { era: m.era } : {}), ...(m.heritage ? { heritage: true } : {}) });
     this.levels = this.loadLevels(m);
+    this.gen.levelAt = (cx, cz) => this.levels?.level(cx, cz, false) ?? GEN_LEVEL;
     const store: WorldStore = {
       getBlock: (x, y, z) => {
         const c = this.peekChunk(x >> 4, z >> 4);
@@ -326,6 +330,7 @@ export class WorldRoom extends DurableObject<Env> {
       this.loadClaims();
       this.loaded = true;
       this.sim.starfallOn = m.official === 'smp';
+      if (this.sim.starfallOn && this.sim.settings.starfall === undefined) this.sim.settings.starfall = true;
     }
     const cx = Math.floor(spawn.x / 16), cz = Math.floor(spawn.z / 16);
     for (let dz = -1; dz <= 1; dz++) for (let dx = -1; dx <= 1; dx++) this.getChunk(cx + dx, cz + dz);
@@ -418,6 +423,18 @@ export class WorldRoom extends DurableObject<Env> {
     return true;
   }
 
+  private chunkPlayers(): ChunkPlayerStats[] {
+    const now = Date.now(), out: ChunkPlayerStats[] = [];
+    for (const s of this.sessions.values()) {
+      if (!s.pid) continue;
+      const p = this.sim?.players.get(s.pid);
+      if (!p) continue;
+      const v = (s.cs ??= new ChunkStats(s.joinedAt || now)).view(now);
+      out.push({ name: p.name, cx: Math.floor(localX(p.x) / 16), cz: Math.floor(p.z / 16), dim: dimOf(p.x), queued: s.chunkReq?.length ?? 0, ...v });
+    }
+    return out.sort((a, b) => b.perMin - a.perMin || b.sent - a.sent);
+  }
+
   private sendChunk(s: Session, p: SimPlayer, cx: number, cz: number): boolean {
     const ok = this.sendChunkBlocks(s, p, cx, cz);
     if (ok && this.sim) { const l = this.sim.signsIn(cx, cz); if (l.length) this.send(s, { t: 'signs', l }); const dl = this.sim.decorIn(cx, cz); if (dl.length) this.send(s, { t: 'decor', l: dl }); }
@@ -431,6 +448,7 @@ export class WorldRoom extends DurableObject<Env> {
     const world = near ? this.forceGet : this.peekGet;
     let blocks: BlockArray | null = null;
     let modified = false;
+    let src: ChunkSource = 'cache';
     const e = this.cache.get(k);
     if (e) { blocks = e.c.blocks; modified = e.c.modified; e.used = this.ticks; }
     else {
@@ -439,19 +457,23 @@ export class WorldRoom extends DurableObject<Env> {
         const bytes = new Uint8Array(row.d as ArrayBuffer);
         blocks = decodeRLE(new Uint16Array(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength)));
         modified = true;
+        src = 'stored';
         this.cost += 0.15;
-      } else if (near) blocks = this.getChunk(cx, cz).blocks;
+      } else if (near) { blocks = this.getChunk(cx, cz).blocks; src = 'generated'; }
     }
     if (!modified && this.gen?.hasStructure(cx, cz)) {
-      blocks ??= this.getChunk(cx, cz).blocks;
+      if (!blocks) { blocks = this.getChunk(cx, cz).blocks; src = 'generated'; }
       modified = true;
     }
+    const cs = (s.cs ??= new ChunkStats(Date.now()));
     const so = (s.oreSent ??= new Set());
     const lv = this.chunkLevel(cx, cz);
     const lvOut = lv < GEN_LEVEL ? lv : undefined;
     if (modified && blocks) {
       this.cost += 0.6;
-      this.send(s, { t: 'chunk', cx, cz, d: u16ToBase64(encodeRLE(maskChunk(blocks, cx, cz, world))), lv: lvOut });
+      const d = u16ToBase64(encodeRLE(maskChunk(blocks, cx, cz, world)));
+      this.send(s, { t: 'chunk', cx, cz, d, lv: lvOut });
+      cs.sent(src, d.length, Date.now());
       if (near) so.add(k); else so.delete(k);
       return true;
     }
@@ -461,11 +483,13 @@ export class WorldRoom extends DurableObject<Env> {
       this.cost += 0.05;
       const o = exposedOres(blocks, cx, cz, world);
       this.send(s, { t: 'chunk', cx, cz, d: null, o: o.length ? o : undefined, lv: lvOut, om: omOut });
+      cs.sent('seed', 32 + o.length * 4, Date.now());
       so.add(k);
       return true;
     }
     so.delete(k);
     this.send(s, { t: 'chunk', cx, cz, d: null, lv: lvOut, om: omOut });
+    cs.sent('seed', 32, Date.now());
     return true;
   }
 
@@ -602,7 +626,7 @@ export class WorldRoom extends DurableObject<Env> {
         const g = this.gen!.generate(cx, cz, this.chunkLevel(cx, cz), this.levels?.oldMask(cx, cz) ?? null);
         for (const e of g.entities) {
           const wx = cx * 16 + e.x, wz = cz * 16 + e.z;
-          this.sim.addGeneratedChest(wx, e.y, wz, e.items, e.type, e.mob, e.face, e.yaw);
+          this.sim.addGeneratedChest(wx, e.y, wz, e.items, e.type, e.mob, e.face, e.yaw, e.sh);
           if (e.type !== 'mob' && e.type !== 'frame' && e.type !== 'cushion') this.dirtyBE.add(posKey(wx, e.y, wz));
         }
         this.sql.exec(`INSERT OR REPLACE INTO genbe (k) VALUES (?)`, k);
@@ -627,7 +651,7 @@ export class WorldRoom extends DurableObject<Env> {
         if (!done) {
           for (const e of g.entities) {
             const wx = cx * 16 + e.x, wz = cz * 16 + e.z;
-            this.sim.addGeneratedChest(wx, e.y, wz, e.items, e.type, e.mob, e.face, e.yaw);
+            this.sim.addGeneratedChest(wx, e.y, wz, e.items, e.type, e.mob, e.face, e.yaw, e.sh);
             if (e.type !== 'mob' && e.type !== 'frame' && e.type !== 'cushion') this.dirtyBE.add(posKey(wx, e.y, wz));
           }
           this.sql.exec(`INSERT OR REPLACE INTO genbe (k) VALUES (?)`, k);
@@ -653,6 +677,7 @@ export class WorldRoom extends DurableObject<Env> {
       for (let dz = -R; dz <= R; dz++) for (let dx = -R; dx <= R; dx++) needed.add(chunkKey(pcx + dx, pcz + dz));
     }
     if (this.meta?.arena) for (let cz = -5; cz <= 4; cz++) for (let cx = -5; cx <= 4; cx++) needed.add(chunkKey(cx, cz));
+    for (const n of this.sim?.ticketChunks() ?? []) needed.add(chunkKey(Math.floor(n / 65536) - 32768, (n % 65536) - 32768));
     const entries = [...this.cache.entries()].filter(([k]) => !needed.has(k)).sort((a, b) => a[1].used - b[1].used);
     for (const [k, e] of entries) {
       if (this.cache.size <= MAX_CACHE * 0.8) break;
@@ -769,7 +794,7 @@ export class WorldRoom extends DurableObject<Env> {
     if (this.sim) {
       for (const k of this.dirtyBE) {
         const be = this.sim.blockEntities.get(k);
-        if (be) this.sql.exec(`INSERT OR REPLACE INTO be (k, data) VALUES (?, ?)`, k, JSON.stringify(be));
+        if (be) { try { this.sql.exec(`INSERT OR REPLACE INTO be (k, data) VALUES (?, ?)`, k, JSON.stringify(be)); } catch (err) { console.error('be save', k, err); } }
         else this.sql.exec(`DELETE FROM be WHERE k = ?`, k);
         const [bx, , bz] = k.split(',').map(Number);
         if (Number.isFinite(bx) && Number.isFinite(bz)) this.unjudge(chunkKey(bx >> 4, bz >> 4));
@@ -859,8 +884,9 @@ export class WorldRoom extends DurableObject<Env> {
       name: p.name, appearance: p.appearance, x: st?.x ?? p.x, y: st?.y ?? p.y, z: st?.z ?? p.z, yaw: p.yaw, pitch: p.pitch, mode: st?.mode ?? p.mode, inv: st?.inv ?? p.inv,
       health: p.health, food: p.food, sat: p.sat, air: p.air, xp: p.xp, dead: p.dead, spawn: p.spawn, anchor: p.anchor, bedAt: p.bedAt, awake: p.awake ?? 0, homes: p.homes, back: p.back,
       kills: p.kills ?? 0, deaths: p.deaths ?? 0, playtime: Math.floor((p.playtime ?? 0) + (Date.now() - (this.playStart.get(p.id) ?? Date.now())) / 1000),
+      pearls: p.pearls ?? (this.sim?.players.get(p.id) === p ? this.sim.pearlsOf(p.id) : []),
     };
-    this.sql.exec(`UPDATE players SET data = ? WHERE id = ?`, JSON.stringify(data), p.id);
+    try { this.sql.exec(`UPDATE players SET data = ? WHERE id = ?`, JSON.stringify(data), p.id); } catch (err) { console.error('player save', p.id, err); }
   }
 
   private handingOver = false;
@@ -1013,17 +1039,36 @@ export class WorldRoom extends DurableObject<Env> {
   }
 
   private armHostAlarm(): void {
-    const h = this.meta?.host;
-    if (!h) return;
-    const v = hostView(h, Date.now());
-    const at = v.phase === 'active' ? v.lockAt + 60000 : v.purgeAt + 60000;
-    this.ctx.waitUntil(this.ctx.storage.setAlarm(Math.max(Date.now() + 60000, at)).catch(() => undefined));
+    const h = this.meta?.host, now = Date.now();
+    let at = Infinity;
+    if (h) { const v = hostView(h, now); at = Math.max(now + 60000, v.phase === 'active' ? v.lockAt + 60000 : v.purgeAt + 60000); }
+    if (this.keepAwake()) at = Math.min(at, now + 60000);
+    if (at === Infinity) return;
+    this.ctx.waitUntil(this.ctx.storage.setAlarm(at).catch(() => undefined));
+  }
+
+  private keepAwake(): boolean {
+    const m = this.meta;
+    if (!m?.awake || m.arena) return false;
+    const ph = this.hostNow().phase;
+    return ph === 'active' || ph === 'comp' || ph === 'off';
+  }
+
+  private setAwake(on: boolean): void {
+    const m = this.loadMeta();
+    if (!m) return;
+    m.awake = on || undefined;
+    this.saveMeta();
+    if (this.keepAwake()) { this.ensureSim(); this.startLoop(); } else this.stopLoopIfIdle();
+    this.armHostAlarm();
   }
 
   async alarm(): Promise<void> {
     const m = this.loadMeta();
-    if (!m?.host) return;
-    if (!m.host.comp && hostView(m.host, Date.now()).phase !== 'active' && (m.official || m.staffOwned)) { m.host.comp = true; this.saveMeta(); return; }
+    if (!m) return;
+    if (this.keepAwake()) { this.ensureSim(); this.startLoop(); }
+    if (!m.host) { this.armHostAlarm(); return; }
+    if (!m.host.comp && hostView(m.host, Date.now()).phase !== 'active' && (m.official || m.staffOwned)) { m.host.comp = true; this.saveMeta(); this.armHostAlarm(); return; }
     let v = this.hostNow();
     if (v.phase !== 'active' && v.phase !== 'comp' && (await this.supporterCover())) v = this.hostNow();
     if (v.phase === 'purge') { await this.purge(); return; }
@@ -1122,7 +1167,7 @@ export class WorldRoom extends DurableObject<Env> {
     if (ownerRow) {
       try {
         const d = JSON.parse(ownerRow.data as string) as Record<string, unknown>;
-        player = { x: d.x, y: d.y, z: d.z, yaw: d.yaw ?? 0, pitch: d.pitch ?? 0, mode: d.mode ?? m.mode, flying: false, inv: d.inv, health: d.health ?? 20, food: d.food ?? 20, sat: d.sat ?? 5, air: d.air ?? 300, xp: d.xp ?? 0, dead: !!d.dead, spawn: d.spawn, anchor: d.anchor, homes: d.homes, back: d.back };
+        player = { x: d.x, y: d.y, z: d.z, yaw: d.yaw ?? 0, pitch: d.pitch ?? 0, mode: d.mode ?? m.mode, flying: false, inv: d.inv, health: d.health ?? 20, food: d.food ?? 20, sat: d.sat ?? 5, air: d.air ?? 300, xp: d.xp ?? 0, dead: !!d.dead, spawn: d.spawn, anchor: d.anchor, homes: d.homes, back: d.back, ...(Array.isArray(d.pearls) && d.pearls.length ? { pearls: d.pearls } : {}) };
         if (!player.inv || !player.spawn) player = null;
       } catch { player = null; }
     }
@@ -1199,6 +1244,12 @@ export class WorldRoom extends DurableObject<Env> {
         this.armHostAlarm();
       }
       return Response.json({ ok: true, on: this.hostingOn(), host: m.host ? { ...hostView(m.host, Date.now()), comp: !!m.host.comp, sub: m.host.sub, status: m.host.status, start: m.host.start } : null });
+    }
+    if (act === 'chunks' || act === 'awake') {
+      if (act === 'awake' && typeof b.on === 'boolean') this.setAwake(b.on);
+      const sim = this.sim ?? (act === 'awake' && this.keepAwake() ? this.ensureSim() : null);
+      if (b.clearForce === true && sim) sim.forceloadClear();
+      return Response.json({ ok: true, awake: !!m.awake, running: this.keepAwake(), live: !!this.loop, cached: this.cache.size, report: sim?.ticketReport() ?? null, players: this.chunkPlayers() });
     }
     if (act === 'say') {
       const text = cleanText(b.text, 200);
@@ -1301,6 +1352,7 @@ export class WorldRoom extends DurableObject<Env> {
   }
 
   private stopLoopIfIdle(): void {
+    if (this.keepAwake()) return;
     const active = [...this.sessions.values()].some((s) => s.pid);
     if (!active && this.sessions.size === 0 && this.loop) {
       clearTimeout(this.loop);
@@ -1361,7 +1413,7 @@ export class WorldRoom extends DurableObject<Env> {
     if (!this.earthData && this.loadMeta()?.earth) { try { await this.prepareEarth(); } catch (err) { console.error('earth data', err); } }
     let s = this.sessions.get(ws);
     if (!s) { s = this.newSession(ws, ws.deserializeAttachment() as Attachment | null); this.sessions.set(ws, s); }
-    if (typeof raw !== 'string' || (raw.length > 65536 && !(raw.length <= 140000 && raw.startsWith('{"t":"datapacks"')))) { s.strikes++; return; }
+    if (typeof raw !== 'string' || (raw.length > 65536 && !(raw.length <= 140000 && raw.startsWith('{"t":"datapacks"')) && !(raw.length <= 220000 && raw.startsWith('{"t":"book"')))) { s.strikes++; return; }
     const now = Date.now();
     s.lastSeen = now;
     s.bucket = Math.min(200, s.bucket + ((now - s.bucketT) / 1000) * 90);
@@ -1432,6 +1484,10 @@ export class WorldRoom extends DurableObject<Env> {
       if (isInt(d.kills, 0, 1e9)) p.kills = d.kills;
       if (isInt(d.deaths, 0, 1e9)) p.deaths = d.deaths;
       if (isInt(d.playtime, 0, 1e10)) p.playtime = d.playtime;
+      if (Array.isArray(d.pearls)) {
+        const ok = (d.pearls as unknown[]).slice(0, 64).filter((q): q is PearlSave => { const o = q as Record<string, unknown>; return !!o && [o.x, o.y, o.z, o.vx, o.vy, o.vz].every((n) => isNum(n)); });
+        if (ok.length) p.pearls = ok.map((q) => ({ x: q.x, y: q.y, z: q.z, vx: q.vx, vy: q.vy, vz: q.vz }));
+      }
     }
     return p;
   }
@@ -1583,6 +1639,17 @@ export class WorldRoom extends DurableObject<Env> {
     this.report(true);
   }
 
+  private pinTickets(sim: WorldSim): void {
+    let added = false;
+    for (const n of sim.ticketChunks()) {
+      const k = chunkKey(Math.floor(n / 65536) - 32768, (n % 65536) - 32768);
+      if (this.cache.has(k) || this.loadQueue.includes(k)) continue;
+      this.loadQueue.push(k);
+      added = true;
+    }
+    if (added) this.schedulePump();
+  }
+
   private queueChunks(s: Session, p: SimPlayer): void {
     const cx = Math.floor(p.x / 16), cz = Math.floor(p.z / 16);
     if (cx === s.chunkCX && cz === s.chunkCZ) return;
@@ -1612,13 +1679,15 @@ export class WorldRoom extends DurableObject<Env> {
       case 'chunks': {
         if (!Array.isArray(msg.want) || msg.want.length > 64) { s.strikes++; return; }
         const q = (s.chunkReq ??= []);
+        let refused = 0;
         for (const w of msg.want) {
-          if (!Array.isArray(w) || !isInt(w[0], -2e6, 2e6) || !isInt(w[1], -2e6, 2e6)) continue;
+          if (!Array.isArray(w) || !isInt(w[0], -2e6, 2e6) || !isInt(w[1], -2e6, 2e6)) { refused++; continue; }
           const [cx, cz] = w;
-          if (Math.max(Math.abs(cx - Math.floor(p.x / 16)), Math.abs(cz - Math.floor(p.z / 16))) > 20) continue;
+          if (Math.max(Math.abs(cx - Math.floor(p.x / 16)), Math.abs(cz - Math.floor(p.z / 16))) > 20) { refused++; continue; }
           const k = chunkKey(cx, cz);
           if (!q.includes(k)) q.push(k);
         }
+        (s.cs ??= new ChunkStats(Date.now())).request(msg.want.length, refused);
         if (q.length > 1500) q.splice(0, q.length - 1500);
         this.schedulePump();
         return;
@@ -1662,6 +1731,9 @@ export class WorldRoom extends DurableObject<Env> {
       case 'sign': if (isInt(msg.x, -3e7, 3e7) && isInt(msg.y, -64, 512) && isInt(msg.z, -3e7, 3e7) && Array.isArray(msg.l) && msg.l.length <= 4) sim.editSign(p, msg.x, msg.y, msg.z, msg.l); return;
       case 'mapq': if (Number.isInteger(msg.id) && msg.id >= 0) sim.subscribeMap(p, msg.id); return;
       case 'anvil': if (msg.n === null || (typeof msg.n === 'string' && msg.n.length <= 50)) sim.anvil(p, msg.n); return;
+      case 'book': if (isInt(msg.s, 0, 40) && Array.isArray(msg.p) && msg.p.length <= 100 && msg.p.every((t) => typeof t === 'string' && t.length <= 1024) && (msg.ti === undefined || (typeof msg.ti === 'string' && msg.ti.length <= 32))) sim.editBook(p, msg.s, msg.p, msg.ti); return;
+      case 'lpage': if (isInt(msg.x, -3e7, 3e7) && isInt(msg.y, -64, 512) && isInt(msg.z, -3e7, 3e7) && isInt(msg.pg, 0, 99)) sim.lecternPage(p, msg.x, msg.y, msg.z, msg.pg); return;
+      case 'ltake': if (isInt(msg.x, -3e7, 3e7) && isInt(msg.y, -64, 512) && isInt(msg.z, -3e7, 3e7)) sim.lecternTake(p, msg.x, msg.y, msg.z); return;
       case 'trd': if (isInt(msg.id, 0, 1e9) && isInt(msg.i, 0, 64) && isInt(msg.n, 1, 64)) sim.trade(p, msg.id, msg.i, msg.n); return;
       case 'pvp': if (typeof msg.pid === 'string') sim.attackPlayer(p, msg.pid); return;
       case 'inv': {
@@ -1750,6 +1822,14 @@ export class WorldRoom extends DurableObject<Env> {
       if (lc === 'rank' || lc === 'ranks') { void this.rankCommand(s, p, text.slice(1 + cmd.length).trim().split(/\s+/).filter(Boolean), sim); return; }
       if (lc === 'official') { void this.officialCommand(s, p, (arg ?? '').toLowerCase()); return; }
       if (lc === 'keepalive') { this.keepAlive(s, p, (arg ?? '').toLowerCase() !== 'off'); return; }
+      if (lc === 'alwaysrunning') {
+        if (p.staff !== 'owner' && p.staff !== 'admin') { this.systemChat('Only server staff can keep a world running with nobody online, because it costs more to run.', 'error', s); return; }
+        const want = (arg ?? '').toLowerCase();
+        if (want !== 'on' && want !== 'off') { this.systemChat(`Always running is ${this.meta?.awake ? 'on' : 'off'}. Use /alwaysrunning on or /alwaysrunning off.`, 'info', s); return; }
+        this.setAwake(want === 'on');
+        this.systemChat(want === 'on' ? 'This world now keeps running with nobody online, so chunk loaders keep working. It costs more to run.' : 'This world sleeps again when nobody is online.', 'info', s);
+        return;
+      }
       if (lc === 'op' || lc === 'deop') { this.setOp(s, p, arg ?? '', lc === 'op', sim); return; }
       if (lc === 'list') { this.systemChat(`Online: ${[...sim.players.values()].map((x) => x.name).join(', ')}`, 'info', s); return; }
       if (lc === 'kick' || lc === 'mute' || lc === 'unmute') {
@@ -1820,7 +1900,7 @@ export class WorldRoom extends DurableObject<Env> {
   }
 
   private applyOfficial(broadcast = false): void {
-    if (this.sim) this.sim.starfallOn = this.meta?.official === 'smp';
+    if (this.sim) { this.sim.starfallOn = this.meta?.official === 'smp'; if (this.sim.starfallOn && this.sim.settings.starfall === undefined) this.sim.settings.starfall = true; }
     if (broadcast && this.sim) { this.eco.broadcastPrices(); for (const pid of this.sim.players.keys()) void this.sendShards(pid); }
   }
 
@@ -2244,6 +2324,11 @@ export class WorldRoom extends DurableObject<Env> {
         if (s) this.send(s, { t: 'signEdit', x: ev.x, y: ev.y, z: ev.z, b: ev.b });
         return;
       }
+      case 'lectern': {
+        const s = this.sessionFor(ev.to);
+        if (s) this.send(s, { t: 'lect', x: ev.x, y: ev.y, z: ev.z, b: ev.book, pg: ev.page });
+        return;
+      }
       case 'chestLid':
         this.sendNear(ev.x + 0.5, ev.z + 0.5, 64, { t: 'lid', x: ev.x, y: ev.y, z: ev.z, n: ev.n });
         return;
@@ -2289,6 +2374,7 @@ export class WorldRoom extends DurableObject<Env> {
         return;
       case 'lightning': this.broadcast({ t: 'bolt', x: q2(ev.x), y: q2(ev.y), z: q2(ev.z) }); return;
       case 'dark': { const s = this.sessionFor(ev.p.id); if (s) this.send(s, { t: 'dark', d: ev.t }); return; }
+      case 'rsdebug': { const s = this.sessionFor(ev.p.id); if (s) this.send(s, { t: 'rsl', k: ev.t, o: ev.order, ...(ev.power ? { w: ev.power } : {}), ...(ev.off ? { x: 1 as const } : {}) }); return; }
       case 'sleep': { const s = this.sessionFor(ev.p.id); if (s) this.send(s, { t: 'slp', o: ev.on ? 1 : 0, x: ev.x, y: ev.y, z: ev.z, f: ev.f }); return; }
       case 'travel': { const s = this.sessionFor(ev.p.id); if (s) this.send(s, { t: 'trv', s: ev.phase === 'end' ? 1 : 0, n: ev.end ? 2 : ev.nether ? 1 : 0 }); return; }
       case 'effect': { const s = this.sessionFor(ev.p.id); if (s) this.send(s, { t: 'eff', k: ev.k, d: ev.t }); return; }
@@ -2312,7 +2398,7 @@ export class WorldRoom extends DurableObject<Env> {
       case 'crafted': { const s = this.sessionFor(ev.p.id); if (s) this.send(s, { t: 'crafted', r: ev.recipe.id, n: ev.times }); return; }
       case 'game': this.broadcast({ t: 'game', s: ev.state as never }); return;
       case 'mobname': this.broadcast({ t: 'mn', id: ev.id, n: ev.name }); return;
-      case 'trade': { const s = this.sessionFor(ev.p.id); if (s) this.send(s, { t: 'trade', id: ev.v.id, prof: ev.v.prof ?? 0, xp: ev.v.vxp ?? 0, uses: [...(ev.v.uses ?? [])].map((u) => u ?? 0), seed: ev.v.tseed ?? 0, vt: ev.v.vt ?? 0, cut: this.sim!.tradeCut(ev.p, ev.v) || undefined }); return; }
+      case 'trade': { const s = this.sessionFor(ev.p.id); if (s) this.send(s, { t: 'trade', id: ev.v.id, prof: ev.v.prof ?? 0, xp: ev.v.vxp ?? 0, uses: [...(ev.v.uses ?? [])].map((u) => u ?? 0), seed: ev.v.tseed ?? 0, vt: ev.v.vt ?? 0, cut: this.sim!.tradeCut(ev.p, ev.v) || undefined, ...(ev.v.dem?.length ? { dem: ev.v.dem.slice(0, 32) } : {}) }); return; }
       case 'crucible': this.broadcast({ t: 'cru', s: ev.v }); return;
       case 'title': {
         const msg: S2C = { t: 'title', text: ev.text, sub: ev.sub };
@@ -2343,11 +2429,12 @@ export class WorldRoom extends DurableObject<Env> {
       if (!s.pid && (s.queuedAt ? now - s.queuedAt > 45000 : now - s.joinedAt > 15000)) { this.sendErr(s, 'invalid', s.queuedAt ? 'World is busy, please retry.' : 'Handshake timed out.'); this.sessions.delete(s.ws); }
       else if (s.pid && now - s.lastSeen > 30000) { try { s.ws.close(4010, 'Connection timed out'); } catch { /* ignore */ } this.handleLeave(s); }
     }
-    if (!this.sessions.size) { this.stopLoopIfIdle(); return; }
+    if (!this.sessions.size && !this.keepAwake()) { this.stopLoopIfIdle(); return; }
     if (this.joinQueue.length) this.drainJoins(now);
     if (this.ticks % 10 === 3) { this.tickCountdown(now); if (!this.sim && !this.sessions.size) { this.stopLoopIfIdle(); return; } }
     const sim = this.ensureSim();
     if (this.ticks % 20 === 7) this.sendSharedPositions(sim);
+    if (this.ticks % 10 === 4) this.pinTickets(sim);
     if (this.hasWork()) this.schedulePump();
     if (this.ticks % 200 === 0) this.eco.tick(now);
     if (this.ticks % 1200 === 300) this.shardTick(sim);

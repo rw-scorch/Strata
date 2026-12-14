@@ -128,7 +128,7 @@ describe('v68 bridges', () => {
 
 describe('v68 release', () => {
   it('bumps the version and protocol', () => {
-    expect(GAME_VERSION >= '0.68.0').toBe(true);
+    expect(GAME_VERSION.localeCompare('0.68.0', undefined, { numeric: true }) >= 0).toBe(true);
     expect(PROTOCOL_VERSION).toBeGreaterThanOrEqual(55);
     expect(MIN_PROTOCOL_VERSION).toBeGreaterThanOrEqual(55);
   });

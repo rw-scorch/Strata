@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { cubesGeometry, type VCube } from './VanillaModels';
 import { createEntityMaterial, type WorldUniforms } from './ChunkMaterial';
-import { bid, RB, bannerColor, STRAW_BED, BED_HEAD, isShelf, isStatue, statueStage, statuePose } from '../core/blocks';
+import { bid, B, RB, bannerColor, STRAW_BED, BED_HEAD, isShelf, isStatue, statueStage, statuePose, LECTERN_BOOK } from '../core/blocks';
 import { getItem } from '../core/items';
 import { fromJson, defaultStrawBed, strawBedCanvas, bedGeometry } from './strawBed';
 import type { TextureAtlas } from '../resources/TextureAtlas';
@@ -21,6 +21,27 @@ const POLE: VCube[] = [{ o: [-1, -30, -1], s: [2, 42, 2], uv: [44, 0] }];
 const BAR: VCube[] = [{ o: [-10, -32, -1], s: [20, 2, 2], uv: [0, 42] }];
 const NECK: VCube[] = [{ o: [5, -17, 5], s: [6, 1, 6], uv: [0, 5] }, { o: [4.1, -19.9, 4.1], s: [7.8, 2.8, 7.8], uv: [0, 0] }];
 const LIDS: VCube[] = [{ o: [1, -16, 1], s: [14, 0, 14], uv: [-14, 13] }];
+
+const BOOK_LID_L: VCube[] = [{ o: [-6, -5, -0.005], s: [6, 10, 0.005], uv: [0, 0] }];
+const BOOK_LID_R: VCube[] = [{ o: [0, -5, -0.005], s: [6, 10, 0.005], uv: [16, 0] }];
+const BOOK_SEAM: VCube[] = [{ o: [-1, -5, 0], s: [2, 10, 0.005], uv: [12, 0] }];
+const BOOK_PAGES_L: VCube[] = [{ o: [0, -4, -0.99], s: [5, 8, 1], uv: [0, 10] }];
+const BOOK_PAGES_R: VCube[] = [{ o: [0, -4, -0.01], s: [5, 8, 1], uv: [12, 10] }];
+const BOOK_FLIP: VCube[] = [{ o: [0, -4, 0], s: [5, 8, 0.005], uv: [24, 10] }];
+
+function bookCanvas(): HTMLCanvasElement {
+  const c = document.createElement('canvas');
+  c.width = 64; c.height = 32;
+  const g = c.getContext('2d')!;
+  g.fillStyle = '#6b3f22'; g.fillRect(0, 0, 30, 10);
+  g.fillStyle = '#4e2c17'; g.fillRect(0, 0, 30, 1); g.fillRect(0, 9, 30, 1); g.fillRect(12, 0, 4, 10);
+  g.fillStyle = '#8a5a34'; g.fillRect(2, 2, 8, 6); g.fillRect(18, 2, 8, 6);
+  g.fillStyle = '#c9a04a'; g.fillRect(5, 4, 2, 2); g.fillRect(21, 4, 2, 2);
+  g.fillStyle = '#efe6cc'; g.fillRect(0, 10, 36, 9);
+  g.fillStyle = '#d8cba8'; for (let y = 12; y < 18; y += 2) { g.fillRect(1, y, 4, 1); g.fillRect(13, y, 4, 1); g.fillRect(25, y, 4, 1); }
+  g.fillStyle = '#cbbd98'; g.fillRect(0, 10, 36, 1); g.fillRect(5, 11, 1, 8); g.fillRect(17, 11, 1, 8);
+  return c;
+}
 
 const tex = (c: HTMLCanvasElement): THREE.Texture => {
   const t = new THREE.CanvasTexture(c);
@@ -63,7 +84,7 @@ export class DecorRenderer {
     this.packCanvases = new Map();
     this.packTex = new Map();
     for (const [k, c] of atlas.entityCanvases) if (k.startsWith('banner_') || k.startsWith('pot')) this.packCanvases.set(k, c);
-    for (const [k, t] of atlas.entityTextures) if (k.startsWith('banner_') || k.startsWith('pot') || k === 'straw_bed') this.packTex.set(k, t);
+    for (const [k, t] of atlas.entityTextures) if (k.startsWith('banner_') || k.startsWith('pot') || k === 'straw_bed' || k === 'lectern_book') this.packTex.set(k, t);
     for (const g of [...this.geo.keys()].filter((k) => k.startsWith('straw:'))) { this.geo.get(g)!.dispose(); this.geo.delete(g); }
     const head = atlas.packModel('straw_bed_head'), foot = atlas.packModel('straw_bed_foot');
     this.strawModels = this.packTex.has('straw_bed') && head && foot ? [fromJson(foot), fromJson(head)] : null;
@@ -97,7 +118,7 @@ export class DecorRenderer {
     const found: [string, number, number, number, number][] = [];
     if (list) for (let i = 0; i + 3 < list.length; i += 4) {
       const id = bid(list[i + 3]);
-      if (id !== RB.BANNER && id !== RB.WALL_BANNER && id !== RB.DECORATED_POT && id !== STRAW_BED && !isShelf(id) && !isStatue(id)) continue;
+      if (id !== RB.BANNER && id !== RB.WALL_BANNER && id !== RB.DECORATED_POT && id !== STRAW_BED && !isShelf(id) && !isStatue(id) && !(id === B.LECTERN && ((list[i + 3] >>> 8) & LECTERN_BOOK))) continue;
       const x = cx * 16 + list[i], y = list[i + 1], z = cz * 16 + list[i + 2];
       const k = `${x},${y},${z}`;
       next.add(k);
@@ -137,7 +158,30 @@ export class DecorRenderer {
     };
     let flag: THREE.Object3D | null = null;
     const meta = (v >>> 8) & 0xff;
-    if (isStatue(id)) {
+    if (id === B.LECTERN) {
+      const t = this.packTex.get('lectern_book') ?? this.cached('lectern_book', bookCanvas);
+      const f = 1.5, sf = Math.sin(f);
+      const model = new THREE.Group();
+      model.scale.setScalar(1 / 16);
+      const part = (name: string, cubes: VCube[], px: number, pz: number, ry: number) => {
+        const gr = new THREE.Group();
+        gr.position.set(px, 0, pz);
+        gr.rotation.y = ry;
+        mesh(this.geometry(name, cubes, 64, 32), t, gr).side = THREE.DoubleSide;
+        model.add(gr);
+      };
+      part('book_lid_l', BOOK_LID_L, 0, -1, Math.PI + f);
+      part('book_lid_r', BOOK_LID_R, 0, 1, -f);
+      part('book_seam', BOOK_SEAM, 0, 0, Math.PI / 2);
+      part('book_pages_l', BOOK_PAGES_L, sf, 0, f);
+      part('book_pages_r', BOOK_PAGES_R, sf, 0, -f);
+      part('book_flip', BOOK_FLIP, sf, 0, f - f * 2 * 0.1);
+      part('book_flip', BOOK_FLIP, sf, 0, f - f * 2 * 0.9);
+      const lift = new THREE.Group(); lift.position.y = -0.125; lift.add(model);
+      const tilt = new THREE.Group(); tilt.rotation.z = 67.5 * Math.PI / 180; tilt.add(lift);
+      const turn = new THREE.Group(); turn.position.y = 1.0625; turn.rotation.y = -(((meta & 3) + 3) & 3) * Math.PI / 2; turn.add(tilt);
+      obj.add(turn);
+    } else if (isStatue(id)) {
       const m = this.statueModel?.(statueStage(id), statuePose(v));
       if (m) { obj.add(m.obj); mats.push(...m.mats); }
       obj.rotation.y = -(meta & 3) * Math.PI / 2;
