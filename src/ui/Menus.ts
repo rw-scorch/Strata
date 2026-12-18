@@ -602,6 +602,30 @@ export class Menus {
       try { data = (await api(`/api/admin/rooms/${code}`, { action: 'chunks' })) as CR; } catch (e) { toast(`Failed: ${(e as Error).message}`, 'error'); return; }
       const body = h('div', { class: 'stack' });
       const send = async (patch: Record<string, unknown>, done: string) => { try { data = (await api(`/api/admin/rooms/${code}`, patch)) as CR; draw(); toast(done, 'success'); } catch (e) { toast(`Failed: ${(e as Error).message}`, 'error'); } };
+      type RP = { chunks: number; x: number; z: number; from: string; players: string[]; x0: number; z0: number; x1: number; z1: number; reset?: number; moved?: string[] };
+      const who = h('input', { class: 'input', placeholder: 'Player name', title: 'Centres the reset on where this player last stood', maxlength: 24, style: 'flex:2;min-width:180px' }) as HTMLInputElement;
+      const xIn = h('input', { class: 'input', placeholder: 'or x', inputmode: 'numeric', style: 'flex:1;min-width:70px' }) as HTMLInputElement;
+      const zIn = h('input', { class: 'input', placeholder: 'z', inputmode: 'numeric', style: 'flex:1;min-width:70px' }) as HTMLInputElement;
+      const rIn = h('select', { class: 'input', style: 'flex:1;min-width:110px' }, h('option', { value: '0' }, '1 chunk'), h('option', { value: '1' }, '3 x 3 chunks'), h('option', { value: '2' }, '5 x 5 chunks')) as HTMLSelectElement;
+      const resetFlow = async () => {
+        const num = (el: HTMLInputElement) => (el.value.trim() === '' ? undefined : Number(el.value.trim()));
+        const ask = { action: 'resetchunk', name: who.value.trim() || undefined, x: num(xIn), z: num(zIn), r: Number(rIn.value) };
+        let p: RP;
+        try { p = (await api(`/api/admin/rooms/${code}`, ask)) as RP; } catch (e) { toast(`Failed: ${(e as Error).message}`, 'error'); return; }
+        const where = p.from ? `around where ${p.from} last stood (${p.x}, ${p.z})` : `around ${p.x}, ${p.z}`;
+        const msg = `Reset ${p.chunks} chunk${p.chunks === 1 ? '' : 's'} ${where}: x ${p.x0} to ${p.x1}, z ${p.z0} to ${p.z1}, from bedrock to the sky. Everything built there, every chest and every creature goes back to fresh terrain.${p.players.length ? ` Saved there: ${p.players.join(', ')}. They rejoin at their spawn point instead.` : ''} A backup of these chunks is kept until the next reset.`;
+        if (!(await confirmDialog('Reset chunks', msg, 'Reset', true))) return;
+        try {
+          const d = (await api(`/api/admin/rooms/${code}`, { ...ask, confirm: true })) as RP;
+          toast(`Reset ${d.reset ?? 0} chunk${d.reset === 1 ? '' : 's'}.${d.moved?.length ? ` ${d.moved.join(', ')} will rejoin at spawn.` : ''}`, 'success');
+        } catch (e) { toast(`Failed: ${(e as Error).message}`, 'error'); }
+      };
+      const backupFlow = async () => {
+        try {
+          const j = await api(`/api/admin/rooms/${code}`, { action: 'resetbackup' });
+          download(new Blob([JSON.stringify(j)], { type: 'application/json' }), `strata-${code}-chunk-backup.json`);
+        } catch (e) { toast(`Failed: ${(e as Error).message}`, 'error'); }
+      };
       const draw = () => {
         clear(body);
         const r = data.report;
@@ -617,6 +641,12 @@ export class Menus {
             h('button', { class: `btn small ${data.awake ? 'gold' : ''}`, onclick: () => void send({ action: 'awake', on: !data.awake }, data.awake ? 'The world will sleep when empty.' : 'The world now keeps running.') }, data.awake ? 'Always running: on' : 'Always running: off'),
             r && r.forced.length ? h('button', { class: 'btn small danger', onclick: async () => { if (await confirmDialog('Clear force loads', `Stop force loading all ${r.forced.length} chunks in ${name}?`, 'Clear', true)) void send({ action: 'chunks', clearForce: true }, 'Force loads cleared.'); } }, 'Clear force loads') : null,
             h('button', { class: 'btn small ghost', onclick: () => void send({ action: 'chunks' }, 'Refreshed.') }, 'Refresh')),
+          h('div', { class: 'section-title' }, 'Reset chunks'),
+          h('div', { class: 'small muted' }, 'Puts chunks back to fresh terrain without anyone joining. Use it when something built there crashes players who go near it.'),
+          h('div', { class: 'row', style: 'gap:6px;flex-wrap:wrap' }, who, xIn, zIn, rIn),
+          h('div', { class: 'row', style: 'gap:6px;flex-wrap:wrap' },
+            h('button', { class: 'btn small danger', onclick: () => void resetFlow() }, 'Reset chunks'),
+            h('button', { class: 'btn small ghost', onclick: () => void backupFlow() }, 'Download last backup')),
         ].filter((x) => !!x) as HTMLElement[]);
       };
       draw();

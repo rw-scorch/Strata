@@ -20,6 +20,7 @@ import { dimOf, localX } from '../../src/core/dimension';
 import { WorldGenerator, type GeneratedChunk } from '../../src/core/worldgen/WorldGenerator';
 import { GenRegistry, GEN_LEVEL, LEGACY_LEVEL } from '../../src/core/worldgen/genLevel';
 import { REFRESH_KEEP_MS, type RefreshHost } from '../../src/core/refresh';
+import { RESET_MAX_RADIUS, resetArea, areaKeys, inResetArea, clearSavedSpot, bytesToBase64 } from '../../src/core/chunkReset';
 import { SUPPORTER_WELCOME_SHARDS } from '../../src/core/supporter';
 import { sanitizeWard } from '../../src/core/sim/anticheat';
 import { WorldSim, SimPlayer, SimEvent, WorldStore, newPlayer, posKey, Entity, BlockEntity, RuleSet, ruleSnapshot, entTypeCode, entExtra, INVIS_BIT, EndState, freshEndState, type PearlSave } from '../../src/core/sim/WorldSim';
@@ -1319,6 +1320,12 @@ export class WorldRoom extends DurableObject<Env> {
       this.saveMeta();
       return Response.json({ ok: true, economy: m.settings.economy });
     }
+    if (act === 'resetchunk') return this.adminResetChunk(b);
+    if (act === 'resetbackup') {
+      const row = this.sql.exec(`SELECT v FROM kv WHERE k = 'resetbak'`).toArray()[0];
+      if (!row) return Response.json({ error: 'No chunk reset backup is stored for this world.' }, { status: 404 });
+      return new Response(String(row.v), { headers: { 'content-type': 'application/json' } });
+    }
     if (act === 'delete') {
       for (const s of this.sessions.values()) this.sendErr(s, 'unavailable', 'This world was deleted by a server admin.');
       await this.wipe();
@@ -1327,6 +1334,77 @@ export class WorldRoom extends DurableObject<Env> {
       return Response.json({ ok: true });
     }
     return Response.json({ error: 'Unknown action' }, { status: 400 });
+  }
+
+  private savedXZ(id: string): { x: number; z: number } | null {
+    const row = this.sql.exec(`SELECT data FROM players WHERE id = ?`, id).toArray()[0];
+    if (!row?.data) return null;
+    try {
+      const d = JSON.parse(String(row.data)) as { x?: unknown; z?: unknown };
+      return typeof d.x === 'number' && typeof d.z === 'number' && Number.isFinite(d.x) && Number.isFinite(d.z) ? { x: d.x, z: d.z } : null;
+    } catch { return null; }
+  }
+
+  /** Puts chunks back to fresh terrain from the admin console, for a spot nobody can reach in game. Backs the chunks up first. */
+  private adminResetChunk(b: Record<string, unknown>): Response {
+    const m = this.meta!;
+    if (m.arena) return Response.json({ error: 'Game mode worlds cannot reset chunks.' }, { status: 400 });
+    const r = b.r === undefined || b.r === '' ? 0 : Number(b.r);
+    let x = Number(b.x), z = Number(b.z), from = '';
+    const name = typeof b.name === 'string' ? b.name.trim() : '';
+    if (name) {
+      const who = this.findKnown(name);
+      if (!who) return Response.json({ error: 'No player by that name has joined this world.' }, { status: 404 });
+      const live = this.sim?.players.get(who.id);
+      const pos = live ? { x: live.x, z: live.z } : this.savedXZ(who.id);
+      if (!pos) return Response.json({ error: `${who.name} has no saved position in this world.` }, { status: 400 });
+      x = pos.x; z = pos.z; from = who.name;
+    }
+    const a = resetArea(x, z, r);
+    if (!a) return Response.json({ error: `Enter a player name, or x and z, and a radius from 0 to ${RESET_MAX_RADIUS}.` }, { status: 400 });
+    const keys = areaKeys(a);
+    const inside = new Set<string>();
+    for (const p of this.sim?.players.values() ?? []) if (inResetArea(a, p.x, p.z)) inside.add(p.name);
+    const rows = this.sql.exec(`SELECT id, data FROM players`).toArray();
+    for (const row of rows) {
+      if (this.sim?.players.has(String(row.id))) continue;
+      try { const d = JSON.parse(String(row.data || '{}')) as { name?: string; x?: number; z?: number }; if (typeof d.x === 'number' && typeof d.z === 'number' && inResetArea(a, d.x, d.z)) inside.add(d.name || String(row.id)); } catch { /* skip */ }
+    }
+    const span = { x0: (a.cx - a.r) * 16, z0: (a.cz - a.r) * 16, x1: (a.cx + a.r) * 16 + 15, z1: (a.cz + a.r) * 16 + 15 };
+    const summary = { cx: a.cx, cz: a.cz, r: a.r, chunks: keys.length, x: Math.floor(x), z: Math.floor(z), from, players: [...inside], ...span };
+    if (b.confirm !== true) return Response.json({ ok: true, preview: true, ...summary });
+
+    const sim = this.ensureSim();
+    this.flush(true);
+    const chunks = keys.map((k) => {
+      const c = this.sql.exec(`SELECT d FROM chunks WHERE k = ?`, k).toArray()[0];
+      const lv = this.sql.exec(`SELECT v FROM genlv WHERE k = ?`, k).toArray()[0];
+      return { k, lv: lv ? Number(lv.v) : null, d: c ? bytesToBase64(new Uint8Array(c.d as ArrayBuffer)) : null };
+    });
+    const be: [string, unknown][] = [];
+    for (const row of this.sql.exec(`SELECT k, data FROM be`).toArray()) {
+      const [bx, , bz] = String(row.k).split(',').map(Number);
+      if (inResetArea(a, bx, bz)) { try { be.push([String(row.k), JSON.parse(String(row.data))]); } catch { /* skip */ } }
+    }
+    const backup = JSON.stringify({ at: Date.now(), code: m.code, ...summary, chunkData: chunks, be });
+    this.sql.exec(`INSERT OR REPLACE INTO kv (k, v) VALUES ('resetbak', ?)`, backup);
+
+    const admin = newPlayer('admin-console', 'Admin', 'creative', { x: a.cx * 16 + 8, y: 64, z: a.cz * 16 + 8 });
+    admin.op = true;
+    admin.x = a.cx * 16 + 8; admin.z = a.cz * 16 + 8;
+    const n = sim.resetChunks(admin, a.r);
+    const moved: string[] = [];
+    for (const row of rows) {
+      if (sim.players.has(String(row.id)) || !row.data) continue;
+      let d: Record<string, unknown>;
+      try { d = JSON.parse(String(row.data)); } catch { continue; }
+      if (!clearSavedSpot(d, a)) continue;
+      this.sql.exec(`UPDATE players SET data = ? WHERE id = ?`, JSON.stringify(d), String(row.id));
+      moved.push(String(d.name ?? row.id));
+    }
+    this.flush(true);
+    console.log('admin chunk reset', JSON.stringify({ code: m.code, ...summary, reset: n, moved }));
+    return Response.json({ ok: true, ...summary, reset: n, moved, backupKB: Math.ceil(backup.length / 1024) });
   }
 
   private nextTick = 0;
@@ -2221,7 +2299,7 @@ export class WorldRoom extends DurableObject<Env> {
     this.pumpT = null;
     this.joinQueue = [];
     for (const t of ['chunks', 'be', 'genbe', 'genlv', 'gcache', 'built', 'scan', 'rbak', 'rkeys', 'regen']) this.sql.exec(`DELETE FROM ${t}`);
-    for (const k of ['spawn', 'genpts', 'oreSeed', 'countdown', 'pmobs', 'pets', 'villagers', 'fixtures', 'claims', 'mapnext', 'refresh']) this.sql.exec(`DELETE FROM kv WHERE k = ?`, k);
+    for (const k of ['spawn', 'genpts', 'oreSeed', 'countdown', 'pmobs', 'pets', 'villagers', 'fixtures', 'claims', 'mapnext', 'refresh', 'resetbak']) this.sql.exec(`DELETE FROM kv WHERE k = ?`, k);
     this.sql.exec(`DELETE FROM kv WHERE k LIKE 'map:%'`);
     m.end = undefined;
     for (const row of this.sql.exec(`SELECT id, data FROM players`).toArray()) {
