@@ -117,10 +117,11 @@ export class LightVolume {
         let nr = r * k, ng = g * k, nb = b * k;
         const t = glass[n];
         if (t) { nr = (nr * ((t >> 16) & 255)) / 255; ng = (ng * ((t >> 8) & 255)) / 255; nb = (nb * (t & 255)) / 255; }
+        const ir = nr | 0, ig = ng | 0, ib = nb | 0;
         let ch = false;
-        if (nr > lr[n] + 0.5) { lr[n] = nr; ch = true; }
-        if (ng > lg[n] + 0.5) { lg[n] = ng; ch = true; }
-        if (nb > lb[n] + 0.5) { lb[n] = nb; ch = true; }
+        if (ir > lr[n]) { lr[n] = ir; ch = true; }
+        if (ig > lg[n]) { lg[n] = ig; ch = true; }
+        if (ib > lb[n]) { lb[n] = ib; ch = true; }
         if (ch) push(n);
       }
     }

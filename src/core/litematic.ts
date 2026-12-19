@@ -1,5 +1,5 @@
 import { isSlabId, isStairsId, isGate, shapeOffset, GATE_OPEN, isLogLike, AXIS_X, AXIS_Z } from './blocks';
-import { B, BLOCKS, makeBlock, SHAPE_MATS, SLAB_TOP, STAIRS_UP, doorMeta, trapdoorMeta, TD_SPECIES_MIN, CB, isDoorId, isTrapdoorId } from './blocks';
+import { B, BLOCKS, makeBlock, SHAPE_MATS, SLAB_TOP, STAIRS_UP, doorMeta, trapdoorMeta, TD_SPECIES_MIN, CB, KB, EB, isDoorId, isTrapdoorId, isButtonBlock, FACING_DIRS } from './blocks';
 import { getItem, ITEMS } from './items';
 import { BP_MAX, Blueprint, bpItem } from './blueprint';
 import { JAVA_BLOCK_NAMES } from '../resources/javaNames';
@@ -80,12 +80,37 @@ function nameMap(): Map<string, number> {
     if (j && !j.state?.includes('snowy=true') && !j.state?.includes('lit=true')) m.set(j.name, b.id);
   }
   for (const it of ITEMS) if (it && it.places !== undefined) { if (!m.has(it.key)) m.set(it.key, it.id); }
-  m.set('grass_block', B.GRASS); m.set('short_grass', B.TALL_GRASS); m.set('wall_torch', B.TORCH); m.set('soul_wall_torch', CB.SOUL_TORCH);
+  m.set('grass_block', B.GRASS); m.set('short_grass', B.TALL_GRASS); m.set('wall_torch', B.TORCH); m.set('soul_wall_torch', CB.SOUL_TORCH); m.set('redstone_wall_torch', B.REDSTONE_TORCH);
   NAMES = m;
   return m;
 }
 
 const FACE: Record<string, number> = { north: 0, east: 1, south: 2, west: 3 };
+const DIR6: Record<string, number> = { west: 0, east: 1, down: 2, up: 3, north: 4, south: 5 };
+const OPP: Record<string, string> = { north: 'south', south: 'north', east: 'west', west: 'east' };
+const STEP: Record<string, [number, number]> = { north: [0, -1], east: [1, 0], south: [0, 1], west: [-1, 0] };
+const SIX = new Set<number>([B.PISTON, B.STICKY_PISTON, B.OBSERVER, B.DISPENSER, B.DROPPER, B.HOPPER, EB.CRAFTER, EB.LIGHTNING_ROD]);
+const WALL_HUNG = new Set<number>([B.TORCH, B.REDSTONE_TORCH, CB.SOUL_TORCH, KB.TRIPWIRE_HOOK]);
+
+function wallMetaOf(facing: string): number {
+  const [dx, dz] = STEP[facing] ?? [0, -1];
+  return FACING_DIRS.findIndex(([a, b]) => a === -dx && b === -dz) + 1;
+}
+
+function redstoneMeta(blockId: number, key: string, props: Record<string, string>): number | null {
+  if (SIX.has(blockId)) return DIR6[(props.facing ?? props.orientation?.split('_')[0]) ?? 'up'] ?? DIR6.up;
+  if (blockId === B.REPEATER) return (FACE[OPP[props.facing] ?? 'north'] ?? 0) | ((Math.min(4, Math.max(1, Number(props.delay) || 1)) - 1) << 2);
+  if (blockId === B.COMPARATOR) return (FACE[OPP[props.facing] ?? 'north'] ?? 0) | (props.mode === 'subtract' ? 4 : 0);
+  if (WALL_HUNG.has(blockId)) return key.includes('wall_torch') || blockId === KB.TRIPWIRE_HOOK ? wallMetaOf(props.facing) : 0;
+  if (blockId === B.LEVER || isButtonBlock(blockId)) {
+    const axis = props.facing === 'east' || props.facing === 'west' ? 16 : 0;
+    const on = blockId === B.LEVER && props.powered === 'true' ? 8 : 0;
+    if (props.face === 'floor') return (blockId === B.LEVER ? axis : 0) | on;
+    if (props.face === 'ceiling') return 5 | (blockId === B.LEVER ? axis : 0) | on;
+    return wallMetaOf(props.facing) | on;
+  }
+  return null;
+}
 const AIR = new Set(['air', 'cave_air', 'void_air', 'structure_void']);
 
 export function blockFromState(name: string, props: Record<string, string>): number | null {
@@ -97,6 +122,8 @@ export function blockFromState(name: string, props: Record<string, string>): num
   const blockId = it?.places ?? (it?.kind === 'block' ? id : undefined);
   if (blockId === undefined) return null;
   const pm = it?.placeMeta ?? 0;
+  const rm = redstoneMeta(blockId, key, props);
+  if (rm !== null) return makeBlock(blockId, rm);
   const f = FACE[props.facing ?? ''] ?? 0;
   const def = BLOCKS[blockId];
   if (isSlabId(blockId)) return props.type === 'double' ? makeBlock(SHAPE_MATS[(pm & 31) + shapeOffset(blockId)]?.id ?? B.OAK_PLANKS) : makeBlock(blockId, pm | (props.type === 'top' ? SLAB_TOP : 0));

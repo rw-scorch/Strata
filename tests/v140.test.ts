@@ -161,5 +161,5 @@ describe('v140 Java Nether fortresses', () => {
     expect(priv.spawnJavaFortress(f.x1 + 400, f.z1 + 400)).toBe(-1);
   });
 
-  it('is Strata 1.40.0', () => { expect(GAME_VERSION).toBe('1.40.0'); });
+  it('is Strata 1.40.0 or later', () => { expect(GAME_VERSION.localeCompare('1.40.0', undefined, { numeric: true })).toBeGreaterThanOrEqual(0); });
 });
