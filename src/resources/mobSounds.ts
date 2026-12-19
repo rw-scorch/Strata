@@ -50,7 +50,7 @@ const SPECIAL: Record<string, Record<string, string[]>> = {
   shellback: { lay: ['lay_egg'], shed: ['@entity.turtle.shamble'] },
   shellroller: { roll: [], scute: ['scute_drop'] },
   silverfin: { flop: [] },
-  spinepuff: { puff: ['blow_up', 'blow_out'] },
+  spinepuff: { puff: ['blow_up'], deflate: ['blow_out'], sting: [] },
   spinewarden: { charge: ['@entity.guardian.attack'], zap: ['attack'] },
   spitwool: { spit: [] },
   sulfur_cube: { absorb: [], bounce: [], eject: [], grow: ['squish'], hit: ['regular.hit'] },

@@ -140,19 +140,21 @@ describe('v77 fish', { timeout: 60000 }, () => {
     for (const [id] of MOB_BUCKETS) expect(getItem(id)?.kind).toBe('bucket');
   });
 
-  it('puffs up a pufferfish near a player and stings and poisons on touch, but not on peaceful', () => {
+  it('puffs up a pufferfish near a player and stings and poisons on touch, but only puffs on peaceful', () => {
     const w = sea();
     const p = w.add('ann', 5.5, 49.2, 1.3);
     const f = w.mob('spinepuff', 5.5, 50, 0.5);
     w.ticks(12, () => { f.x = 5.5; f.y = 50; f.z = 0.5; });
-    expect(puffLevel(f.puff ?? 0)).toBe(2);
+    expect(puffLevel(f.puff ?? 0)).toBe(1);
     expect(p.health).toBeLessThan(20);
     expect(p.poisonT ?? 0).toBeGreaterThan(0);
+    w.ticks(40, () => { f.x = 5.5; f.y = 50; f.z = 0.5; });
+    expect(puffLevel(f.puff ?? 0)).toBe(2);
     const calm = sea('peaceful');
     const q = calm.add('bob', 5.5, 49.2, 1.3);
     const g = calm.mob('spinepuff', 5.5, 50, 0.5);
     calm.ticks(12, () => { g.x = 5.5; g.y = 50; g.z = 0.5; });
-    expect(g.puff ?? 0).toBe(0);
+    expect(puffLevel(g.puff ?? 0)).toBe(1);
     expect(q.health).toBe(20);
   });
 

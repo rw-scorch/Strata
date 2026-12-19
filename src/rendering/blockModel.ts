@@ -191,6 +191,15 @@ function pottedPlant(kind: string): ModelElement[] {
   }
 }
 
+const azaleaBush: ModelElement[] = [
+  { from: [0, 15.9, 0], to: [16, 16, 16], faces: { down: bf('top', [0, 16, 16, 0]), up: bf('top', [0, 0, 16, 16]) } },
+  { from: [0, 0, 0.1], to: [16, 16, 0.1], faces: { north: bf('side', [0, 0, 16, 16]), south: bf('side', [16, 0, 0, 16]) } },
+  { from: [0, 0, 15.9], to: [16, 16, 15.9], faces: { north: bf('side', [16, 0, 0, 16]), south: bf('side', [0, 0, 16, 16]) } },
+  { from: [0.1, 0, 0], to: [0.1, 16, 16], faces: { west: bf('side', [0, 0, 16, 16]), east: bf('side', [16, 0, 0, 16]) } },
+  { from: [15.9, 0, 0], to: [15.9, 16, 16], faces: { west: bf('side', [16, 0, 0, 16]), east: bf('side', [0, 0, 16, 16]) } },
+  ...xPlanes('plant', 7.2, 0, 15.9, [0, 0, 16, 16]),
+];
+
 const SHELF_PANEL: Record<string, Uv> = { unpowered: [0, 2, 8, 6], unconnected: [8, 12, 16, 16], left: [0, 8, 8, 12], center: [0, 12, 8, 16], right: [8, 8, 16, 12] };
 function shelf(panel: string): ModelElement[] {
   const t = (uv: Uv, cull = false) => bf('t', uv, cull);
@@ -223,6 +232,7 @@ export const MODELS = {
   orientableVertical: cube(all({ down: 'side', up: 'front', north: 'side', south: 'side', west: 'side', east: 'side' })),
   piston: cube(all({ down: 'side', up: 'side', north: 'platform', south: 'bottom', west: 'side', east: 'side' }, { down: { rot: 180 }, west: { rot: 270 }, east: { rot: 90 } })),
   pottedPlant,
+  azaleaBush,
   potGlow: xPlanes('emit', 5.4, 4, 16, [0, 0, 16, 16]),
   shelf,
   pistonBase: [{ from: [0, 0, 4], to: [16, 16, 16], faces: { down: { tex: 'side', uv: [0, 4, 16, 16], rot: 180, cull: true }, up: { tex: 'side', uv: [0, 4, 16, 16], cull: true }, north: { tex: 'inside' }, south: { tex: 'bottom', cull: true }, west: { tex: 'side', uv: [0, 4, 16, 16], rot: 270, cull: true }, east: { tex: 'side', uv: [0, 4, 16, 16], rot: 90, cull: true } } }] as ModelElement[],

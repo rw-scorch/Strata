@@ -5,6 +5,29 @@ import type { MobType } from './mobs';
 export const SWELL_MAX = 30;
 export const NB_CHARGED = 32, NB_BARE = 64, NB_DRINK = 128;
 export const AWAKE_PHANTOMS = 72000;
+export const PHANTOM_SKY_DARK = 5;
+export const INHABITED_MAX = 3600000;
+
+type Diff = 'peaceful' | 'easy' | 'normal' | 'hard';
+const DIFF_ID: Record<Diff, number> = { peaceful: 0, easy: 1, normal: 2, hard: 3 };
+
+/** Java's regional difficulty from world day time, how long players have spent near the chunk, and the moon. */
+export function localDifficulty(diff: Diff, dayTime: number, inhabited: number, moon: number): number {
+  if (diff === 'peaceful') return 0;
+  const clamp = (v: number, a: number, b: number) => Math.min(b, Math.max(a, v));
+  const world = clamp((dayTime - 72000) / 1440000, 0, 1) * 0.25;
+  let local = clamp(inhabited / INHABITED_MAX, 0, 1) * (diff === 'hard' ? 1 : 0.75) + clamp(moon * 0.25, 0, world);
+  if (diff === 'easy') local *= 0.5;
+  return DIFF_ID[diff] * (0.75 + world + local);
+}
+
+export function phantomDelay(rng: { int(n: number): number }): number {
+  return (60 + rng.int(60)) * 20;
+}
+
+export function phantomGroupMax(diff: Diff): number {
+  return DIFF_ID[diff] + 1;
+}
 export const SLIME_CHUNK_Y = 40;
 
 export type Brew = 'harm' | 'poison' | 'slow' | 'weak';

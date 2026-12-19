@@ -16,6 +16,7 @@ const opp = (d: number) => d ^ 1;
 const NEIGHBOR_TORCH_ORDER = [D, U, N, S, W, E];
 export const FACE_TO_DIR6 = [N, E, S, W];
 export const DIR6_TO_FACE = [3, 1, -1, -1, 0, 2];
+const JAVA_DIR_ORDER = [2, 3, 4, 5, 0, 1];
 
 export const DOOR_POWERED = 16;
 export const LEVER_ON = 8;
@@ -66,7 +67,7 @@ export interface RsHost {
 
 const AT_START = 0, AT_SIDE = 1, AT_BACK = 2, AT_FRONT = 3;
 
-export interface MoveCell { x: number; y: number; z: number; sticky: boolean; slime?: boolean }
+export interface MoveCell { x: number; y: number; z: number; sticky: boolean; slime?: boolean; ghost?: boolean }
 
 export function isSticky(v: number): boolean { const id = bid(v); return id === B.SLIME_BLOCK || id === B.HONEY_BLOCK; }
 export function stickTogether(a: number, b: number): boolean {
@@ -122,6 +123,7 @@ function buildReactions(): Uint8Array {
     if (!b) continue;
     const k = b.key;
     if (b.hardness < 0 || FIXED.test(k)) t[b.id] = R_BLOCK;
+    else if (/^dead_\w+_coral(_fan)?$/.test(k)) t[b.id] = R_NORMAL;
     else if (BREAKS.test(k)) t[b.id] = R_DESTROY;
     else if (k.endsWith('_glazed_terracotta')) t[b.id] = R_PUSH_ONLY;
     else if (k.endsWith('trapdoor') || k === 'copper_lamp' || k.endsWith('copper_bulb')) t[b.id] = R_NORMAL;
@@ -862,7 +864,7 @@ export class Redstone {
           const head = push.slice(0, j1), mid = push.slice(push.length - l), tail = push.slice(j1, push.length - l);
           push.length = 0;
           push.push(...head, ...mid, ...tail);
-          for (let k = 0; k <= j1 + l - 1 && k < push.length; k++) if (isSticky(this.g(...push[k])) && !branch(...push[k])) return false;
+          for (let k = 0; k <= j1 + l && k < push.length; k++) if (isSticky(this.g(...push[k])) && !branch(...push[k])) return false;
           return true;
         }
         if (empty(nx, ny, nz)) return true;
@@ -876,7 +878,7 @@ export class Redstone {
     const riders: [number, number, number][] = [];
     const branch = (bx: number, by: number, bz: number): boolean => {
       const st = this.g(bx, by, bz);
-      for (let d = 0; d < 6; d++) {
+      for (const d of JAVA_DIR_ORDER) {
         const [dx, dy, dz] = DIR6[d];
         const nx = bx + dx, ny = by + dy, nz = bz + dz;
         const nv = this.g(nx, ny, nz);
@@ -983,7 +985,7 @@ export class Redstone {
       left.delete(key(tx, ty, tz));
       this.h.setState(tx, ty, tz, B.MOVING_PISTON);
       this.moving.push({ x: tx, y: ty, z: tz, v: states[k], due, pid });
-      cells.push({ x: tx, y: ty, z: tz, sticky: isSticky(states[k]), slime: blockId(states[k]) === B.SLIME_BLOCK });
+      cells.push({ x: tx, y: ty, z: tz, sticky: isSticky(states[k]), slime: blockId(states[k]) === B.SLIME_BLOCK, ghost: !getBlock(states[k]).solid });
       anim.push(a, b, c, tx, ty, tz, states[k]);
     }
     if (head) {
@@ -1041,8 +1043,14 @@ export class Redstone {
     const done: typeof this.moving = [];
     for (const mv of this.moving) (mv.due <= now ? done : keep).push(mv);
     this.moving = keep;
-    for (const mv of done) this.place(mv);
+    this.arriving = new Set(done.map((mv) => key(mv.x, mv.y, mv.z)));
+    try { for (const mv of done) { this.place(mv); this.arriving.delete(key(mv.x, mv.y, mv.z)); } } finally { this.arriving = null; }
+    this.afterArrivals();
   }
+
+  /** Positions still holding a moving block that finishes this tick; Java treats these as solid support while the batch lands. */
+  arriving: Set<string> | null = null;
+  afterArrivals: () => void = () => {};
 
   get movingCount(): number { return this.moving.length; }
 
@@ -1157,6 +1165,8 @@ export class Redstone {
   }
 
   private tdPow = new Map<string, boolean>();
+  trapdoorPowered(x: number, y: number, z: number): boolean { return this.tdPow.get(key(x, y, z)) === true; }
+
   private trapdoorCheck(x: number, y: number, z: number, v: number): void {
     const powered = this.hasNeighborSignal(x, y, z);
     const k = key(x, y, z), prev = this.tdPow.get(k);

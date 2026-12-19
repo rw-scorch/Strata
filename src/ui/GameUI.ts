@@ -362,7 +362,7 @@ export function showDeath(root: HTMLElement, msg: string, onRespawn: () => void,
 
 export interface SovereignHeld { id: number; name: string; en?: Record<string, number>; dmg?: number }
 
-export function showSovereign(run: (cmd: string) => void, held: () => SovereignHeld | null, rules: () => { tpDelay?: number; combatTime?: number; lootdrop?: unknown; anticheat?: unknown; crucible?: unknown; kits?: unknown; starfall?: boolean }, atlas?: TextureAtlas): void {
+export function showSovereign(run: (cmd: string) => void, held: () => SovereignHeld | null, rules: () => { tpDelay?: number; combatTime?: number; lootdrop?: unknown; anticheat?: unknown; crucible?: unknown; kits?: unknown; starfall?: boolean; hopperCooldown?: number; hopperItems?: number }, atlas?: TextureAtlas): void {
   const tabs = h('div', { class: 'tabs sov-tabs' });
   const pane = h('div', { class: 'stack sov-pane' });
   let tab = 'item';
@@ -589,6 +589,8 @@ export function showSovereign(run: (cmd: string) => void, held: () => SovereignH
     return h('div', { class: 'stack' },
       pickRow('Teleport warm-up', 'teleportdelay', r.tpDelay ?? 3, [[0, 'Instant'], [3, '3s'], [5, '5s'], [10, '10s']]),
       pickRow('Combat timer (blocks teleports, logging out kills)', 'combattimer', r.combatTime ?? 15, [[0, 'Off'], [10, '10s'], [15, '15s'], [30, '30s']]),
+      pickRow('Hopper speed (ticks between moves, 8 is normal)', 'hopperCooldown', r.hopperCooldown ?? 8, [[16, 'Slow'], [8, 'Normal'], [4, '2x'], [2, '4x'], [1, '8x']]),
+      pickRow('Items per hopper move', 'hopperItems', r.hopperItems ?? 1, [[1, '1'], [4, '4'], [16, '16'], [64, '64']]),
       toggle('Starfall', r.starfall ?? false, (v) => run(`/starfall ${v ? 'on' : 'off'}`), 'A star falls near a player every 35 to 60 minutes and leaves Starfall Ore. Same as /starfall on and /starfall off.'),
       wardBox());
   };

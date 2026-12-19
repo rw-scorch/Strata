@@ -1085,6 +1085,11 @@ function special(ctx: MesherContext, code: number, id: number, v: number, x: num
       return;
     }
     case 6: case 7: {
+      if ((id === CB.AZALEA || id === CB.FLOWERING_AZALEA) && ctx.atlas.special.azalea_top !== undefined) {
+        const sx = ctx.atlas.special, fl = id === CB.FLOWERING_AZALEA;
+        modelMesh(fl ? 'azalea_bush_fl' : 'azalea_bush', () => MODELS.azaleaBush, { x: 0, y: 0 }, { top: (fl ? sx.flowering_azalea_top : sx.azalea_top) ?? sx.azalea_top, side: tiles[id * FS], plant: sx.azalea_plant ?? tiles[id * FS] }, x, y, z, sk, bl, 0, 0);
+        return;
+      }
       let ox = 0, oz = 0;
       if (OFFSET_PLANT[id]) {
         const hh = hash2(x + 7919 * 0, z, (isDoublePlant(id) && meta & DOUBLE_UPPER ? y - 1 : y) * 31 + 17);

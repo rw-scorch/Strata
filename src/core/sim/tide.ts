@@ -34,7 +34,7 @@ const HUMID = new Set(['jungle', 'swamp', 'mangrove_swamp', 'tower_karst', 'pill
 export interface WaterPick { type: MobType; min: number; max: number }
 type Row = [MobType, number, number, number];
 const OPEN: Row[] = [['silverfin', 10, 3, 6], ['redrunner', 5, 1, 4], ['inkjet', 4, 1, 3], ['wavedancer', 2, 2, 4], ['coilshell', 1, 1, 1]];
-const WARM: Row[] = [['reefdart', 22, 4, 8], ['spinepuff', 5, 1, 3], ['inkjet', 3, 1, 3], ['wavedancer', 2, 2, 4], ['silverfin', 3, 2, 4], ['coilshell', 1, 1, 1]];
+const WARM: Row[] = [['reefdart', 22, 4, 8], ['spinepuff', 15, 1, 3], ['inkjet', 3, 1, 3], ['wavedancer', 2, 2, 4], ['silverfin', 3, 2, 4], ['coilshell', 1, 1, 1]];
 const RIVER: Row[] = [['redrunner', 6, 1, 4], ['inkjet', 2, 1, 2]];
 const MANGROVE: Row[] = [['reefdart', 6, 3, 6]];
 const DEEP: Row[] = [['glimmerjet', 10, 2, 4]];
@@ -58,7 +58,12 @@ export function pickWaterMob(biome: string | null, y: number, sea: number, sky: 
 
 export const PUFF_TICKS = 100, PUFF_HALF = 50;
 export function puffLevel(t: number): number { return t <= 0 ? 0 : t > PUFF_HALF ? 2 : 1; }
-export function puffDamage(level: number, difficulty: string): number { return level <= 0 ? 0 : (level === 2 ? 3 : 2) + (difficulty === 'hard' ? 1 : difficulty === 'easy' ? -1 : 0); }
+export function puffDamage(level: number, difficulty: string): number {
+  if (level <= 0 || difficulty === 'peaceful') return 0;
+  const d = 1 + level;
+  return difficulty === 'easy' ? Math.min(d / 2 + 1, d) : difficulty === 'hard' ? d * 1.5 : d;
+}
+export const PUFF_CALM = new Set<MobType>(['shellback', 'spinewarden', 'elderwarden', 'silverfin', 'spinepuff', 'redrunner', 'reefdart', 'wavedancer', 'inkjet', 'glimmerjet', 'wriggler', 'coilshell', 'rotshell', 'sulfur_cube']);
 
 export const LASER_TICKS = 40, LASER_TICKS_ELDER = 60, LASER_RANGE = 15, LASER_REST = 60;
 export function laserDamage(elder: boolean, difficulty: string): number {

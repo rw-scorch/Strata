@@ -244,9 +244,13 @@ export class InventoryUI {
   onClose: (() => void) | null = null;
   private pointer = { x: 0, y: 0 };
   private drag: { from: HTMLElement; startX: number; startY: number; active: boolean; pid: number; lp: number | null; long: boolean } | null = null;
-  private cscroll: { startY: number; startRow: number; moved: boolean; entry: SlotEntry; pid: number } | null = null;
+  private cscroll: { startY: number; startRow: number; moved: boolean; entry: SlotEntry; pid: number; lastY: number; lastT: number; vel: number } | null = null;
   private lastTap = { el: null as HTMLElement | null, t: 0 };
   private creativeRow = 0;
+  private creativeScroll = 0;
+  private creativeTarget = 0;
+  private creativeAnim = 0;
+  private creativeGrid: HTMLElement | null = null;
   private s = 2;
   private litEl: HTMLElement | null = null;
   private brewEls: { prog: HTMLElement; bub: HTMLElement; fuel: HTMLElement } | null = null;
@@ -286,7 +290,11 @@ export class InventoryUI {
     });
     this.root.addEventListener('contextmenu', (e) => e.preventDefault());
     this.root.addEventListener('wheel', (e) => {
-      if (this.screen === 'creative' && this.tab !== 'inventory') { this.scrollCreative(this.creativeRow + Math.sign(e.deltaY)); e.preventDefault(); }
+      if (this.screen === 'creative' && this.tab !== 'inventory') {
+        const notch = e.deltaMode !== 0 || Math.abs(e.deltaY) >= 50;
+        this.scrollCreative(this.creativeTarget + (notch ? Math.sign(e.deltaY) : e.deltaY / (18 * this.s)));
+        e.preventDefault();
+      }
       else if (this.screen === 'trade') { this.tradeScroll = Math.max(0, this.tradeScroll + Math.sign(e.deltaY)); this.render(); e.preventDefault(); }
     }, { passive: false });
     window.addEventListener('resize', () => { if (this.isOpen) this.render(); });
@@ -429,7 +437,7 @@ export class InventoryUI {
     const touch = e.pointerType !== 'mouse';
     this.touchy = touch;
     if (s.action) {
-      if (touch && this.screen === 'creative') { this.cscroll = { startY: e.clientY, startRow: this.creativeRow, moved: false, entry: s, pid: e.pointerId }; return; }
+      if (touch && this.screen === 'creative') { this.cscroll = { startY: e.clientY, startRow: this.creativeScroll, moved: false, entry: s, pid: e.pointerId, lastY: e.clientY, lastT: performance.now(), vel: 0 }; return; }
       s.action(e);
       return;
     }
@@ -457,7 +465,12 @@ export class InventoryUI {
     if (cs && cs.pid === e.pointerId) {
       const dy = cs.startY - e.clientY;
       if (Math.abs(dy) > 10) cs.moved = true;
-      if (cs.moved) this.scrollCreative(cs.startRow + Math.round(dy / (18 * this.s)));
+      if (cs.moved) {
+        const now = performance.now(), dt = Math.max(1, now - cs.lastT);
+        cs.vel = cs.vel * 0.6 + ((cs.lastY - e.clientY) / (18 * this.s) / dt) * 0.4;
+        cs.lastY = e.clientY; cs.lastT = now;
+        this.scrollCreative(cs.startRow + dy / (18 * this.s), true);
+      }
       return;
     }
     const d = this.drag;
@@ -485,7 +498,7 @@ export class InventoryUI {
 
   private onPointerUp(e: PointerEvent): void {
     const cs = this.cscroll;
-    if (cs && cs.pid === e.pointerId) { this.cscroll = null; if (!cs.moved) cs.entry.action?.(e); return; }
+    if (cs && cs.pid === e.pointerId) { this.cscroll = null; if (!cs.moved) cs.entry.action?.(e); else if (performance.now() - cs.lastT < 80) this.scrollCreative(this.creativeScroll + cs.vel * 300); return; }
     const d = this.drag;
     this.drag = null;
     if (!d || d.pid !== e.pointerId) return;
@@ -604,7 +617,7 @@ export class InventoryUI {
     const sess = this.session!;
     this.slotEls = [];
     this.cursorSig = '';
-    this.litEl = this.burnEl = this.bookEl = this.thumb = null;
+    this.litEl = this.burnEl = this.bookEl = this.thumb = this.creativeGrid = null;
     this.brewEls = null;
     this.enchEls = []; this.anvilInput = null; this.anvilCost = null; this.anvilErr = null; this.smithErr = null;
     this.previewBox = null;
@@ -918,7 +931,7 @@ export class InventoryUI {
       const el = sprite(A, key, 26, 32, s, x, y, 'mc-sprite mc-tab');
       el.appendChild(h('div', { class: 'ico', style: `position:absolute;left:${5 * s}px;top:${(t.top ? 9 : 7) * s}px;width:${16 * s}px;height:${16 * s}px;${A.iconStyle(t.icon)}` }));
       el.title = t.name;
-      el.addEventListener('pointerdown', (e) => { e.stopPropagation(); this.tab = t.id; this.creativeRow = 0; this.render(); });
+      el.addEventListener('pointerdown', (e) => { e.stopPropagation(); this.tab = t.id; this.creativeRow = 0; this.creativeScroll = this.creativeTarget = 0; this.render(); });
       el.addEventListener('pointerenter', (e) => { if (e.pointerType === 'mouse') tooltip().show(A, [{ text: t.name, color: '#ffffff' }], e.clientX, e.clientY); });
       el.addEventListener('pointerleave', () => tooltip().hide());
       (sel ? tabsFront : tabsBack).appendChild(el);
@@ -943,7 +956,7 @@ export class InventoryUI {
     body.appendChild(label(CTABS.find((t) => t.id === this.tab)?.name ?? '', 8, 6, s));
     if (isSearch) {
       const input = h('input', { class: 'mc-input', value: this.search, spellcheck: 'false', style: `left:${82 * s}px;top:${6 * s}px;width:${89 * s}px;height:${10 * s}px;font-size:${8 * s}px` }) as HTMLInputElement;
-      input.addEventListener('input', () => { this.search = input.value; this.creativeRow = 0; this.gridRefill?.(); });
+      input.addEventListener('input', () => { this.search = input.value; this.creativeRow = 0; this.creativeScroll = this.creativeTarget = 0; this.gridRefill?.(); });
       input.addEventListener('keydown', (e) => { e.stopPropagation(); if (e.key === 'Escape') this.close(); });
       body.appendChild(input);
       requestAnimationFrame(() => { if (!('ontouchstart' in window)) input.focus(); });
@@ -952,12 +965,21 @@ export class InventoryUI {
     const items = ITEM_LIST.filter((it) => !CREATIVE_HIDDEN.has(it.id) && (isSearch ? (!q || it.name.toLowerCase().includes(q) || it.key.includes(q)) : it.tab === this.tab));
     const rows = Math.ceil(items.length / 9);
     const maxRow = Math.max(0, rows - 5);
-    this.creativeRow = Math.min(this.creativeRow, maxRow);
+    this.creativeScroll = Math.min(this.creativeScroll, maxRow);
+    this.creativeTarget = Math.min(this.creativeTarget, maxRow);
+    this.creativeRow = Math.floor(this.creativeScroll);
+    const tex = isSearch ? 'gt:container/creative_inventory/tab_item_search' : 'gt:container/creative_inventory/tab_items';
+    const clip = h('div', { class: 'mc-layer', style: `left:${8 * s}px;top:${17 * s}px;width:${162 * s}px;height:${90 * s}px;overflow:hidden;pointer-events:auto` });
+    const grid = h('div', { class: 'mc-layer', style: `left:0;top:0;width:${162 * s}px;height:${108 * s}px;will-change:transform;pointer-events:auto` });
+    clip.appendChild(grid);
+    body.appendChild(clip);
+    this.creativeGrid = grid;
     const cells: SlotEntry[] = [];
-    for (let i = 0; i < 45; i++) {
-      const x = 9 + (i % 9) * 18, y = 18 + Math.floor(i / 9) * 18;
+    for (let r = 0; r < 6; r++) grid.appendChild(crop(A, tex, 256, 256, 8, 17, 162, 18, s, 0, r * 18));
+    for (let i = 0; i < 54; i++) {
+      const x = 1 + (i % 9) * 18, y = 1 + Math.floor(i / 9) * 18;
       const getIt = () => items[this.creativeRow * 9 + i] ?? null;
-      this.slot(body, null, () => { const it = getIt(); return it ? { id: it.id, count: 1 } : null; }, x, y, {
+      this.slot(grid, null, () => { const it = getIt(); return it ? { id: it.id, count: 1 } : null; }, x, y, {
         action: (e) => {
           const it = getIt();
           const cur = inv.cursor;
@@ -973,11 +995,12 @@ export class InventoryUI {
     const thumb = sprite(A, maxRow > 0 ? 'gs:container/creative_inventory/scroller' : 'gs:container/creative_inventory/scroller_disabled', 12, 15, s, 175, 18, 'mc-sprite mc-thumb');
     body.appendChild(thumb);
     this.thumb = thumb;
-    const setThumb = () => { thumb.style.top = `${(18 + (maxRow ? (this.creativeRow / maxRow) * 97 : 0)) * s}px`; };
+    this.maxCreativeRow = maxRow;
+    const setThumb = () => this.placeCreative();
     setThumb();
     const track = h('div', { class: 'mc-layer', style: `left:${175 * s}px;top:${18 * s}px;width:${12 * s}px;height:${112 * s}px;cursor:pointer` });
     body.appendChild(track);
-    const dragTo = (cy: number) => { const r = track.getBoundingClientRect(); const t = Math.max(0, Math.min(1, (cy - r.top - 7 * s) / (97 * s))); this.scrollCreative(Math.round(t * maxRow)); };
+    const dragTo = (cy: number) => { const r = track.getBoundingClientRect(); const t = Math.max(0, Math.min(1, (cy - r.top - 7 * s) / (97 * s))); this.scrollCreative(t * maxRow, true); };
     track.addEventListener('pointerdown', (e) => {
       e.stopPropagation();
       track.setPointerCapture(e.pointerId);
@@ -994,12 +1017,35 @@ export class InventoryUI {
 
   private maxCreativeRow = 0;
 
-  private scrollCreative(row: number): void {
-    const r = Math.max(0, Math.min(this.maxCreativeRow, row));
-    if (r === this.creativeRow) return;
-    this.creativeRow = r;
-    if (this.thumb) this.thumb.style.top = `${(18 + (this.maxCreativeRow ? (r / this.maxCreativeRow) * 97 : 0)) * this.s}px`;
-    this.refresh();
+  private placeCreative(): void {
+    const m = this.maxCreativeRow, v = this.creativeScroll;
+    if (this.thumb) this.thumb.style.top = `${(18 + (m ? (v / m) * 97 : 0)) * this.s}px`;
+    if (this.creativeGrid) this.creativeGrid.style.transform = `translateY(${-(v - Math.floor(v)) * 18 * this.s}px)`;
+  }
+
+  private setCreativeScroll(v: number): void {
+    this.creativeScroll = Math.max(0, Math.min(this.maxCreativeRow, v));
+    const row = Math.floor(this.creativeScroll);
+    this.placeCreative();
+    if (row !== this.creativeRow) { this.creativeRow = row; this.refresh(); }
+  }
+
+  /** Scrolls the creative grid smoothly towards a row (fractions allowed); drags jump straight there. */
+  private scrollCreative(row: number, immediate = false): void {
+    this.creativeTarget = Math.max(0, Math.min(this.maxCreativeRow, row));
+    tooltip().hide();
+    if (immediate) { cancelAnimationFrame(this.creativeAnim); this.creativeAnim = 0; this.setCreativeScroll(this.creativeTarget); return; }
+    if (this.creativeAnim) return;
+    let last = performance.now();
+    const step = (now: number) => {
+      const k = 1 - Math.pow(0.0005, Math.min(0.1, (now - last) / 1000));
+      last = now;
+      const d = this.creativeTarget - this.creativeScroll;
+      if (!this.isOpen || Math.abs(d) < 0.002) { this.creativeAnim = 0; this.setCreativeScroll(this.creativeTarget); return; }
+      this.setCreativeScroll(this.creativeScroll + d * k);
+      this.creativeAnim = requestAnimationFrame(step);
+    };
+    this.creativeAnim = requestAnimationFrame(step);
   }
 
   private tradeAffordEls: { el: HTMLElement; i: number }[] = [];

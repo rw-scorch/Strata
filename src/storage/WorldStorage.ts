@@ -58,6 +58,7 @@ export interface WorldState {
   beChunks: string[];
   mobs: { type: MobType; x: number; y: number; z: number; health: number; att?: number; size?: number; cube?: number; name?: string; tag?: PastureTag; vg?: string; hm?: [number, number]; ln?: [number, number, number] }[];
   fixtures?: unknown[];
+  inhabited?: Record<string, number>;
   claims?: unknown;
   end?: EndState;
   dayCycle: boolean;

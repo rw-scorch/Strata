@@ -1190,7 +1190,7 @@ function cage(key: string, bar: RGBA, glow: RGBA | null): Px {
   T.moss_block = () => speckle(noise('moss', moss, 0.12), 'moss', [mossD, hex(0x76963a)], 40);
   T.azalea_leaves = () => blob('azl', leaf, hex(0x4a6e26));
   T.flowering_azalea_leaves = () => dots(blob('fazl', leaf, hex(0x4a6e26)), 'fazl', pink, 9);
-  const bush = (key: string, flowers: boolean) => { const p = new Px(); const r = rngFor(key); for (let y = 0; y < 10; y++) for (let x = 1; x < 15; x++) { const dx = (x - 7.5) / 7, dy = (y - 5) / 5.5; if (dx * dx + dy * dy < 1 && r.next() > 0.1) p.set(x, y, shade(leaf, 0.75 + r.next() * 0.35)); } for (let y = 9; y < 16; y++) { p.set(7, y, hex(0x6a5030)); p.set(8, y, hex(0x55402a)); } if (flowers) dots(p, key, pink, 6); return p; };
+  const bush = (key: string, flowers: boolean) => { const p = new Px(); const r = rngFor(key); for (let x = 0; x < 16; x++) { const h = 6 + r.int(5); for (let y = 0; y < h; y++) if (y < h - 1 || r.next() > 0.4) p.set(x, y, shade(leaf, 0.75 + r.next() * 0.35)); } if (flowers) for (let i = 0; i < 6; i++) { const x = r.int(15), y = r.int(6); p.set(x, y, pink); p.set(x + 1, y, shade(pink, 0.85)); } return p; };
   T.azalea_side = () => bush('azs', false); T.flowering_azalea_side = () => bush('fazs', true);
   T.azalea_top = () => blob('azt', leaf, hex(0x4a6e26), 0.05); T.flowering_azalea_top = () => dots(blob('fazt', leaf, hex(0x4a6e26), 0.05), 'fazt', pink, 8);
   T.azalea_plant = () => { const p = new Px(); for (let y = 4; y < 16; y++) { p.set(7, y, hex(0x6a5030)); p.set(8, y, hex(0x55402a)); } return p; };

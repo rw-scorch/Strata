@@ -11,6 +11,7 @@ import { SkinPreview } from './SkinEditor';
 import { loadCustomSkin, canvas64, skinImage, skinFromAppearance, opaqueBaseLayer } from '../resources/skins';
 import { apiURL } from '../multiplayer/RemoteSession';
 import { describeChunkStats, type ChunkPlayerStats } from '../core/chunkStats';
+import { RESTORE_MAX_BYTES } from '../core/chunkReset';
 import { REGIONS } from './SettingsUI';
 import type { RoomInfo, RoomMeta } from '../core/protocol';
 import { ResourcePackManager } from '../resources/ResourcePackManager';
@@ -613,7 +614,7 @@ export class Menus {
         let p: RP;
         try { p = (await api(`/api/admin/rooms/${code}`, ask)) as RP; } catch (e) { toast(`Failed: ${(e as Error).message}`, 'error'); return; }
         const where = p.from ? `around where ${p.from} last stood (${p.x}, ${p.z})` : `around ${p.x}, ${p.z}`;
-        const msg = `Reset ${p.chunks} chunk${p.chunks === 1 ? '' : 's'} ${where}: x ${p.x0} to ${p.x1}, z ${p.z0} to ${p.z1}, from bedrock to the sky. Everything built there, every chest and every creature goes back to fresh terrain.${p.players.length ? ` Saved there: ${p.players.join(', ')}. They rejoin at their spawn point instead.` : ''} A backup of these chunks is kept until the next reset.`;
+        const msg = `Reset ${p.chunks} chunk${p.chunks === 1 ? '' : 's'} ${where}: x ${p.x0} to ${p.x1}, z ${p.z0} to ${p.z1}, from bedrock to the sky. Everything built there, every chest and every creature goes back to fresh terrain.${p.players.length ? ` Saved there: ${p.players.join(', ')}. They rejoin at their spawn point instead.` : ''} A backup of these chunks is kept until the next reset or restore.`;
         if (!(await confirmDialog('Reset chunks', msg, 'Reset', true))) return;
         try {
           const d = (await api(`/api/admin/rooms/${code}`, { ...ask, confirm: true })) as RP;
@@ -625,6 +626,29 @@ export class Menus {
           const j = await api(`/api/admin/rooms/${code}`, { action: 'resetbackup' });
           download(new Blob([JSON.stringify(j)], { type: 'application/json' }), `strata-${code}-chunk-backup.json`);
         } catch (e) { toast(`Failed: ${(e as Error).message}`, 'error'); }
+      };
+      const restoreFlow = () => {
+        const inp = h('input', { type: 'file', accept: '.json,application/json', style: 'display:none' }) as HTMLInputElement;
+        inp.onchange = async () => {
+          const f = inp.files?.[0];
+          inp.remove();
+          if (!f) return;
+          if (f.size > RESTORE_MAX_BYTES) { toast('That backup file is too large.', 'error'); return; }
+          let backup: unknown;
+          try { backup = JSON.parse(await f.text()); } catch { toast('That file is not a chunk backup.', 'error'); return; }
+          type RS = { chunks: number; at: number; built: number; blockEntities: number; players: string[]; x0: number; z0: number; x1: number; z1: number; restored?: number };
+          let p: RS;
+          try { p = (await api(`/api/admin/rooms/${code}/restore`, { backup })) as RS; } catch (e) { toast(`Failed: ${(e as Error).message}`, 'error'); return; }
+          const when = p.at ? new Date(p.at).toLocaleString() : 'an unknown time';
+          const msg = `Restore ${p.chunks} chunk${p.chunks === 1 ? '' : 's'} at x ${p.x0} to ${p.x1}, z ${p.z0} to ${p.z1} from the backup made ${when}. Everything there now is replaced: ${p.built} chunk${p.built === 1 ? '' : 's'} with builds and ${p.blockEntities} block${p.blockEntities === 1 ? '' : 's'} with contents (chests, furnaces, signs and the like) come back, and untouched chunks come back as their original terrain. Creatures are not kept in backups.${p.players.length ? ` Saved there now: ${p.players.join(', ')}. Anyone inside a block is lifted to the surface.` : ''} The chunks as they are now are backed up first, so Download last backup can undo this.`;
+          if (!(await confirmDialog('Restore chunks', msg, 'Restore', true))) return;
+          try {
+            const d = (await api(`/api/admin/rooms/${code}/restore`, { backup, confirm: true })) as RS;
+            toast(`Restored ${d.restored ?? 0} chunk${d.restored === 1 ? '' : 's'}.`, 'success');
+          } catch (e) { toast(`Failed: ${(e as Error).message}`, 'error'); }
+        };
+        document.body.appendChild(inp);
+        inp.click();
       };
       const draw = () => {
         clear(body);
@@ -642,11 +666,12 @@ export class Menus {
             r && r.forced.length ? h('button', { class: 'btn small danger', onclick: async () => { if (await confirmDialog('Clear force loads', `Stop force loading all ${r.forced.length} chunks in ${name}?`, 'Clear', true)) void send({ action: 'chunks', clearForce: true }, 'Force loads cleared.'); } }, 'Clear force loads') : null,
             h('button', { class: 'btn small ghost', onclick: () => void send({ action: 'chunks' }, 'Refreshed.') }, 'Refresh')),
           h('div', { class: 'section-title' }, 'Reset chunks'),
-          h('div', { class: 'small muted' }, 'Puts chunks back to fresh terrain without anyone joining. Use it when something built there crashes players who go near it.'),
+          h('div', { class: 'small muted' }, 'Puts chunks back to fresh terrain without anyone joining. Use it when something built there crashes players who go near it. Restore from backup puts a downloaded backup back.'),
           h('div', { class: 'row', style: 'gap:6px;flex-wrap:wrap' }, who, xIn, zIn, rIn),
           h('div', { class: 'row', style: 'gap:6px;flex-wrap:wrap' },
             h('button', { class: 'btn small danger', onclick: () => void resetFlow() }, 'Reset chunks'),
-            h('button', { class: 'btn small ghost', onclick: () => void backupFlow() }, 'Download last backup')),
+            h('button', { class: 'btn small ghost', onclick: () => void backupFlow() }, 'Download last backup'),
+            h('button', { class: 'btn small ghost', title: 'Puts chunks back from a backup file made by Reset chunks', onclick: () => restoreFlow() }, 'Restore from backup')),
         ].filter((x) => !!x) as HTMLElement[]);
       };
       draw();

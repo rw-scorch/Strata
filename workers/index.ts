@@ -1,4 +1,5 @@
 import { tileURL } from '../src/core/earth/loaders';
+import { RESTORE_MAX_BYTES } from '../src/core/chunkReset';
 import { cleanKey, keyHint } from './adminKey';
 import { WorldRoom, Env } from './rooms/WorldRoom';
 import { Accounts } from './accounts/Accounts';
@@ -139,6 +140,19 @@ async function admin(req: Request, env: Env, path: string): Promise<Response> {
     if (!isValidRoomCode(code)) return json({ error: 'Invalid room code' }, 400);
     await env.REGISTRY.get(env.REGISTRY.idFromName('global')).fetch('https://registry/feature', { method: 'POST', body: JSON.stringify({ code, on: b.on !== false, blurb: String(b.blurb ?? '').slice(0, 140) }) });
     return json({ ok: true });
+  }
+  const rs = path.match(/^\/api\/admin\/rooms\/([A-Za-z0-9]+)\/restore$/);
+  if (rs && req.method === 'POST') {
+    const code = rs[1].toUpperCase();
+    if (!isValidRoomCode(code)) return json({ error: 'Invalid room code' }, 400);
+    const target = await resolveCode(env, code);
+    if (!target) return json({ error: 'That code is no longer in use.' }, 404);
+    const text = await req.text();
+    if (text.length > RESTORE_MAX_BYTES) return json({ error: 'That backup file is too large.' }, 413);
+    let body: Record<string, unknown>;
+    try { body = JSON.parse(text); } catch { return json({ error: 'That file is not valid JSON.' }, 400); }
+    const res = await roomStub(env, target).fetch('https://room/admin', { method: 'POST', body: JSON.stringify({ action: 'restorechunks', backup: body.backup, confirm: body.confirm === true }) });
+    return json(await res.json(), res.status);
   }
   const m = path.match(/^\/api\/admin\/rooms\/([A-Za-z0-9]+)$/);
   if (m && req.method === 'POST') {

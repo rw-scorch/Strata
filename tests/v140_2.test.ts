@@ -87,5 +87,5 @@ describe('v140.2 schematics keep which way redstone parts face', () => {
     expect(blockMeta(w.store.getBlock(-1, 10, 0)) & PISTON_EXT).toBe(PISTON_EXT);
   });
 
-  it('is Strata 1.40.2', () => { expect(GAME_VERSION).toBe('1.40.2'); });
+  it('is Strata 1.40.2 or later', () => { expect(GAME_VERSION.localeCompare('1.40.2', undefined, { numeric: true })).toBeGreaterThanOrEqual(0); });
 });

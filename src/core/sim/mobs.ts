@@ -320,8 +320,8 @@ export const MOBS: Record<MobType, MobDef> = {
     desc: 'A small reef fish. Two shapes, six patterns and any pair of colours, so no two shoals look alike.',
   },
   spinepuff: {
-    type: 'spinepuff', code: 50, name: 'Pufferfish', hostile: false, health: 3, speed: 0.9, hw: 0.3, h: 0.5, damage: 2,
-    drops: [{ item: I.PUFFERFISH, min: 1, max: 1 }], xp: 2,
+    type: 'spinepuff', code: 50, name: 'Pufferfish', hostile: false, health: 3, speed: 0.9, hw: 0.175, h: 0.35, damage: 2,
+    drops: [{ item: I.PUFFERFISH, min: 1, max: 1 }, { item: I.BONE_MEAL, min: 1, max: 1, chance: 0.05 }], xp: 2,
     desc: 'A yellow fish that swells into a ball of spines when you come close. Touching it stings and poisons.',
   },
   inkjet: {

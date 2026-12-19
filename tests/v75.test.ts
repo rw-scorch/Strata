@@ -348,7 +348,7 @@ describe('v75 phantoms', { timeout: 60000 }, () => {
     const p = add('a', 0.5, 0.5);
     p.awake = 300000;
     sim.settings.mobSpawning = true;
-    for (let i = 0; i < 6 && ![...sim.entities.values()].some((e) => e.type === 'nightwing'); i++) (sim as unknown as { spawnPhantoms(): void }).spawnPhantoms();
+    for (let i = 0; i < 60 && ![...sim.entities.values()].some((e) => e.type === 'nightwing'); i++) sim.phantomAttempt();
     const ph = [...sim.entities.values()].filter((e) => e.type === 'nightwing');
     expect(ph.length).toBeGreaterThan(0);
     expect(ph[0].y).toBeGreaterThan(p.y + 15);
@@ -359,7 +359,7 @@ describe('v75 phantoms', { timeout: 60000 }, () => {
     sim.settings.mobSpawning = true;
     expect(q.awake).toBeGreaterThan(1000);
     const before = [...sim.entities.values()].filter((e) => e.type === 'nightwing').length;
-    (sim as unknown as { spawnPhantoms(): void }).spawnPhantoms();
+    sim.phantomAttempt();
     expect([...sim.entities.values()].filter((e) => e.type === 'nightwing' && Math.hypot(e.x - q.x, e.z - q.z) < 15).length).toBe(0);
     expect(before).toBeGreaterThan(0);
     for (const e of [...sim.entities.values()]) if (e.kind === 'mob') sim.entities.delete(e.id);

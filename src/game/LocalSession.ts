@@ -93,6 +93,7 @@ export class LocalSession implements GameSession {
     this.pendingMobs = state?.mobs ?? [];
     this.sim.villagersLoad(state?.villagers);
     if (state?.fixtures) this.sim.loadFixtures(state.fixtures);
+    if (state?.inhabited) this.sim.inhabitedLoad(state.inhabited);
     if (state?.maps) this.sim.mapsLoad(state.maps, state.mapNext);
     this.info = { kind: 'local', name: meta.name, seed: meta.seed, climate: meta.climate, realistic: !!meta.realistic, ...(meta.earth ? { earth: meta.earth } : {}), ...(meta.era ? { era: meta.era } : {}), studio: !!meta.studio, mode: p.mode, difficulty: meta.difficulty, spawn: this.sim.spawn, isOwner: true, arena: meta.arena ?? null };
   }
@@ -342,7 +343,7 @@ export class LocalSession implements GameSession {
     await WorldStorage.saveState(this.meta, {
       player: { x: p.x, y: p.y, z: p.z, yaw: p.yaw, pitch: p.pitch, mode: p.mode, flying: this.flying, inv: p.inv, health: p.health, food: p.food, sat: p.sat, air: p.air, xp: p.xp, dead: p.dead, spawn: p.spawn, anchor: p.anchor, bedAt: p.bedAt, awake: p.awake ?? 0, homes: p.homes, back: p.back, pearls: this.sim.pearlsOf(p.id) },
       time: this.sim.time, weather: this.sim.weather, weatherTimer: this.sim.weatherTimer, spawn: this.sim.spawn, end: this.sim.endState,
-      blockEntities: [...this.sim.blockEntities.entries()].filter(([k]) => !k.includes(',-64,')), beChunks: [...this.beChunks], mobs, fixtures: this.sim.fixtures(), claims: this.sim.claims.size ? this.sim.claims.save() : undefined,
+      blockEntities: [...this.sim.blockEntities.entries()].filter(([k]) => !k.includes(',-64,')), beChunks: [...this.beChunks], mobs, fixtures: this.sim.fixtures(), inhabited: this.sim.inhabitedSave(true) ?? undefined, claims: this.sim.claims.size ? this.sim.claims.save() : undefined,
       dayCycle: this.sim.settings.dayCycle, cheats: this.sim.settings.cheats,
       populated: [...this.sim.populated],
       genBase: this.levels.base, genPts: this.levels.points.length ? this.levels.points : undefined, genLv: this.levels.encode(), villagers: this.sim.villagersSave(), built: this.built.size ? [...this.built] : undefined,

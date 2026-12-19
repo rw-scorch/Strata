@@ -5,7 +5,7 @@ import { DRAGON_HEAD_PARTS, DRAGON_HEAD_UV, HEAD_TILE_KEYS, headBox, headLocalFa
 import * as THREE from 'three';
 import { isSlabId, isStairsId, shapeOffset, gateVisual, isShelf, isStatue, statueStage, isPlateBlock, isButtonBlock } from '../core/blocks';
 import { golemTexture } from '../core/sim/echo';
-import { CB, EB, BLOCKS, BlockDef, B, SHAPE_MATS, customBoxes, CUSTOM_BOX, ID_LIMIT, isBaseId, CAVE_TEX, makeBlock, SPRITE_BLOCKS, STRAW_BED } from '../core/blocks';
+import { CB, EB, BLOCKS, BlockDef, B, SHAPE_MATS, customBoxes, CUSTOM_BOX, ID_LIMIT, isBaseId, CAVE_TEX, makeBlock, SPRITE_BLOCKS, STRAW_BED, PB } from '../core/blocks';
 import { ITEMS, ItemDef, ITEM_BY_KEY, I } from '../core/items';
 import { potionColor } from '../core/brewing';
 import { BIOMES } from '../core/worldgen/biomes';
@@ -23,9 +23,9 @@ const SAME_TRIM: Record<string, number> = { iron: 1, gold: 5, aetherite: 7, cind
 
 export const FACE_SLOTS = 8;
 export const ATLAS_COLS = 32;
-export const ICON_SIZE = 32;
+export const ICON_SIZE = 64;
 type IsoBox = { b: number[]; top: number; left: number; right: number; ct?: number[]; cs?: number[]; cr?: number[] };
-export const ICON_COLS = 16;
+export const ICON_COLS = 32;
 
 export interface AnimatedTile {
   tile: number;
@@ -892,6 +892,23 @@ export class TextureAtlas {
       { b: px([6, 0, 6, 10, 1, 10]), top: t[o], left: t[o], right: t[o], ct: px([2, 2, 6, 6]), cs: px([2, 6, 6, 7]) },
       { b: px([7, 1, 7, 9, 16, 9]), top: t[o], left: t[o], right: t[o], ct: px([2, 0, 4, 2]), cs: px([0, 0, 2, 15]) },
     ];
+    if ((id === CB.AZALEA || id === CB.FLOWERING_AZALEA) && sp.azalea_top !== undefined) {
+      const fl = id === CB.FLOWERING_AZALEA;
+      return [{ b: [0, 0, 0, 1, 1, 1], top: (fl ? sp.flowering_azalea_top : sp.azalea_top) ?? sp.azalea_top, left: t[o], right: t[o] }];
+    }
+    if (id === CB.SMALL_DRIPLEAF && sp.small_dripleaf_top !== undefined) {
+      const stem = sp.small_dripleaf_stem_top ?? sp.small_dripleaf_side ?? t[o], leaf = sp.small_dripleaf_top;
+      return [
+        { b: px([7, 0, 7, 9, 12, 9]), top: stem, left: stem, right: stem, ct: px([7, 0, 9, 2]), cs: px([7, 4, 9, 16]) },
+        { b: px([0, 12, 0, 16, 13, 16]), top: leaf, left: leaf, right: leaf, ct: [0, 0, 1, 1], cs: px([0, 15, 16, 16]) },
+      ];
+    }
+    if (id === PB.SHELF_MUSHROOM) {
+      const tile = sp.shelf_mushroom_stage0 ?? t[o], k = 1.5;
+      const m = (v: number, c: number) => ((v - c) * k + 8) / 16;
+      const el = (x1: number, y1: number, z1: number, x2: number, y2: number, z2: number, ct: number[], cs: number[], cr: number[]): IsoBox => ({ b: [m(x1, 8), m(y1, 9.5), m(z1, 3.5), m(x2, 8), m(y2, 9.5), m(z2, 3.5)], top: tile, left: tile, right: tile, ct: px(ct), cs: px(cs), cr: px(cr) });
+      return [el(5, 8, 0, 11, 9, 4, [0, 7, 3, 9], [5, 5, 8, 5.5], [5, 4.5, 7, 5]), el(3, 9, 0, 13, 11, 7, [0, 0, 5, 3.5], [5, 2, 10, 3], [5, 1, 8.5, 2])];
+    }
     if (isShelf(id)) {
       const tile = t[o];
       return [

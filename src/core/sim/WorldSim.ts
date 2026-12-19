@@ -11,7 +11,9 @@ import type { BlockArray } from '../chunk';
 import { chunkKey as ckey, parseChunkKey } from '../chunk';
 import { classify, looksBuilt, RefreshHost, RefreshWhy, SCAN_PER_TICK, REFRESH_KEEP_MS, UNDO_SYNC_MAX } from '../refresh';
 import type { GenBlockEntity } from '../worldgen/WorldGenerator';
-import { GEN_LEVEL, FORTRESS2_LEVEL } from '../worldgen/genLevel';
+import { GEN_LEVEL, FORTRESS2_LEVEL, BASTION2_LEVEL } from '../worldgen/genLevel';
+import { javaBastionFor, type JavaBastion } from '../worldgen/bastionJava';
+import type { BastionPlan } from '../worldgen/bastion';
 import { fortressAt, fortressesNear, bastionsNear, type FortressPlan } from '../worldgen/fortress';
 import { javaFortressFor, javaFortressesNear, fortressPieceAt, type JavaFortress } from '../worldgen/fortressJava';
 import { PORTAL_GRID } from '../worldgen/ruinedPortal';
@@ -26,7 +28,7 @@ import { type MapData, type MapMark, type MapDim, type MapDeco, newMap, updateMa
 import { isSignId, signKind, signAngle, SIGN_BASE, WALL_SIGN_BASE, HANGING_SIGN_BASE, WALL_HANGING_SIGN_BASE, SIGN_ATTACHED, CHAIN, isConnecting } from '../blocks';
 import { blankSign, cleanSide, sideEmpty, signFacesFront, type SignData } from '../signs';
 import { copperState, withCopper, weatheringAge, ageOdds, OXIDIZE_TRY } from '../copper';
-import { COPPER_INFO, COPPER_IDS, SLAB2, STAIRS2, isBulbId, BULB_UNLIT, RF, FAN_WALL, isCoralFan, isLivingCoralBlock, isLivingCoral, OB, COCOA_AGE, isStem, isAttachedStem, isFlowerbed, isJungleLog, matDef, WOOL_SHAPE0, isSlabId, isStairsId, shapeMatIndex, shapeOffset, isGate, isWoodFence, GATE_OPEN, NB, isLogLike, AXIS_X, AXIS_Z, strippedOf, STRIPPED_LOG_BASE, WOOD_BASE, STRIPPED_WOOD_BASE, LOG_VALUES } from '../blocks';
+import { COPPER_INFO, COPPER_IDS, SLAB2, STAIRS2, isBulbId, BULB_UNLIT, RF, FAN_WALL, isCoralFan, isLivingCoralBlock, isLivingCoral, OB, COCOA_AGE, isStem, isAttachedStem, isFlowerbed, isJungleLog, matDef, WOOL_SHAPE0, isSlabId, isStairsId, shapeMatIndex, shapeOffset, isGate, isWoodFence, GATE_OPEN, GATE_POWERED, NB, isLogLike, AXIS_X, AXIS_Z, strippedOf, STRIPPED_LOG_BASE, WOOD_BASE, STRIPPED_WOOD_BASE, LOG_VALUES } from '../blocks';
 import { FRAME_EYE, CHORUS_DEAD, isFluid, CROPS, sp, SPECIES, speciesOf, tix, SB, isTrapdoor, isTrapdoorId, isDoorBlock, isDoorId, TD_OPEN, TD_SPECIES_MIN, trapdoorMeta, ID_LIMIT, CB, DRIP_DOWN, SMALL_UPPER, DL_TILT_SHIFT, SHRIEK_ON, SHRIEK_SUMMON, isLantern, isCampfire, isSoulLight, LANTERN_HANGING, CAMPFIRE_LIT, ANCHOR_LIGHT, isSoulSand, isShulker } from '../blocks';
 import { isRail, railShape, railPowered, railHeight, railLine, RAIL_EXITS, shapeFor, reshapeNeighbor, neighborRails } from '../rails';
 import { CHUNK_SIZE, WORLD_HEIGHT, SEA_LEVEL, TICKS_PER_DAY, timeRate, DEFAULT_DAY_LENGTH, DEFAULT_NIGHT_LENGTH, REACH_CREATIVE, REACH_SURVIVAL, GameMode, Difficulty } from '../constants';
@@ -49,7 +51,7 @@ import { findSmelt, campfireResult, CAMPFIRE_COOK, Recipe, RecipeBook, BASE_BOOK
 import { mergeData } from '../datapack';
 import { trialLoot, vaultLoot, ominousVaultLoot, trialTable, trialReward } from '../worldgen/structures';
 import { GAME_EVENTS, SNEAK_QUIET, dampens, resonancePitch, soundGameEvent, type GameEventName } from './vibrations';
-import { Redstone, isRedstoneId, isConductor, SHAPE_LIMIT, isButton, isPlate, isTorch, isDiode, attachOut, DIR6, LEVER_ON, isPiston, HOPPER_OFF, TW_DISARMED, isSignalSource } from './redstone';
+import { Redstone, isRedstoneId, isConductor, SHAPE_LIMIT, isButton, isPlate, isTorch, isDiode, attachOut, DIR6, LEVER_ON, isPiston, HOPPER_OFF, TW_DISARMED, isSignalSource, DOOR_POWERED } from './redstone';
 import { KB, isWoodButton, isWeightedPlate, plateSensesAll, plateLevel } from '../blocks';
 import { TreeSet, megaJungle, megaSpruce, jungleVines, acacia, darkOak, cherry, mangrove, poplar } from '../worldgen/trees';
 import { enchantBonus, WIND_BURST, attackStats, attackCharge, scaledDamage, armorReduce, armorToughness, knockResist, difficultyDamage, maceBonus, arrowDamage, attackRange, SPEAR_STATS, SPEAR_MIN, SPEAR_MARGIN, CHARGE_HURT_SPEED, CHARGE_KNOCK_SPEED, chargeDamage, SMASH_RANGE, SMASH_PUSH, SMASH_HEAVY, type AttackStats } from './combat';
@@ -99,10 +101,10 @@ export function illagerBits(e: Entity): number {
   if ((e.stunT ?? 0) > 0) b |= IB_STUN;
   return b;
 }
-import { TB_VARIANT, TB_BABY, TB_TAME, TB_SADDLE, TB_STATE, TB_PUFF_SHIFT, tropicalVariant, axolotlCoat, axolotlChild, frogCoat, pickWaterMob, PUFF_TICKS, puffLevel, puffDamage, LASER_TICKS, LASER_TICKS_ELDER, LASER_RANGE, LASER_REST, laserDamage, FATIGUE_TICKS, FATIGUE_EVERY, FATIGUE_RANGE, FATIGUE_SLOW, GRACE_TICKS, GRACE_RANGE, CONDUIT_FULL, CONDUIT_FRAME, conduitRange, spongeSoak, TADPOLE_GROW, TURTLE_GROW, AXOLOTL_DRY, DOLPHIN_DRY, FEIGN_TICKS, eggCrackChance, templesNear } from './tide';
+import { TB_VARIANT, TB_BABY, TB_TAME, TB_SADDLE, TB_STATE, TB_PUFF_SHIFT, tropicalVariant, axolotlCoat, axolotlChild, frogCoat, pickWaterMob, PUFF_TICKS, PUFF_HALF, PUFF_CALM, puffLevel, puffDamage, LASER_TICKS, LASER_TICKS_ELDER, LASER_RANGE, LASER_REST, laserDamage, FATIGUE_TICKS, FATIGUE_EVERY, FATIGUE_RANGE, FATIGUE_SLOW, GRACE_TICKS, GRACE_RANGE, CONDUIT_FULL, CONDUIT_FRAME, conduitRange, spongeSoak, TADPOLE_GROW, TURTLE_GROW, AXOLOTL_DRY, DOLPHIN_DRY, FEIGN_TICKS, eggCrackChance, templesNear } from './tide';
 import { TB, EGG_CRACK_SHIFT, isSeaPickle, eggCount, eggCracks, isPrismarine, FROGLIGHTS } from '../blocks';
 import { MOB_BUCKETS } from '../items';
-import { SWELL_MAX, NB_CHARGED, NB_BARE, NB_DRINK, AWAKE_PHANTOMS, SLIME_CHUNK_Y, slimeChunk, instrumentFor, noteInstrument, MOB_INSTRUMENTS, INSTRUMENTS, notePitch, daylightSignal, nightVariant, pickBrew, effectTicks, type Brew, type Effect } from './night';
+import { SWELL_MAX, NB_CHARGED, NB_BARE, NB_DRINK, AWAKE_PHANTOMS, PHANTOM_SKY_DARK, INHABITED_MAX, localDifficulty, phantomDelay, phantomGroupMax, SLIME_CHUNK_Y, slimeChunk, instrumentFor, noteInstrument, MOB_INSTRUMENTS, INSTRUMENTS, notePitch, daylightSignal, nightVariant, pickBrew, effectTicks, type Brew, type Effect } from './night';
 import { DISCS, DISC_COUNT } from '../discs';
 import { pickVariant, rollEquine, foalStats, foalType, HORSE_FOOD, equineFood, BIT_GEAR, WOLF_FOOD, WOLF_HEAL, PREY, DEFAULT_COLLAR, BIT_TAME, BIT_CHEST, BIT_SADDLE, BIT_BARE, COLLAR_SHIFT, isWarmBiome, type PastureTag } from './pasture';
 import type { BiomeId } from '../worldgen/biomes';
@@ -402,7 +404,7 @@ export interface GameHooks {
 }
 
 export interface Entity extends Body {
-  webbed?: boolean; flown?: number; stepAcc?: number;
+  webbed?: boolean; flown?: number; stepAcc?: number; accel?: number;
   witherHit?: boolean;
   fishT?: number; biteT?: number; hooked?: number; hookedP?: string; snag?: boolean;
   egg?: [number, number, number];
@@ -537,7 +539,7 @@ export interface Entity extends Body {
   thrower?: number;
   swell?: number;
   dry?: number;
-  puff?: number;
+  puff?: number; inflate?: number; deflate?: number;
   feign?: number;
   inkT?: number;
   eggs?: boolean;
@@ -687,7 +689,7 @@ export interface SimSettings {
   simDistance?: number; randomTickSpeed?: number; mobSpawning?: boolean; mobCap?: number;
   maxHomes?: number; tpa?: boolean; allowMinimap?: boolean; allowCoords?: boolean; allowBlueprints?: boolean; fireTick?: boolean; mobGriefing?: boolean; lootdrop?: LootCfg; anticheat?: WardCfg; crucible?: CrucibleCfg; kits?: KitBook;
   tpDelay?: number; combatTime?: number; border?: number; wornTrails?: boolean; sleepPercent?: number;
-  charter?: Charter; claimLimit?: number; starfall?: boolean; forceload?: string[];
+  charter?: Charter; claimLimit?: number; starfall?: boolean; forceload?: string[]; insomnia?: boolean; hopperCooldown?: number; hopperItems?: number;
 }
 
 const WOOD_NAMES = ['Oak', 'Birch', 'Spruce', 'Jungle', 'Acacia', 'Dark Oak', 'Cherry', 'Mangrove'];
@@ -714,7 +716,7 @@ export const BREEZE_WIND_SPEED = 16;
 export const WIND_SPEED = 30, WIND_COOLDOWN = 500, WIND_LIFE = 80, WIND_RADIUS = 3, WIND_PUSH = 1.6;
 const DT = 1 / 20;
 export const ITEM_CURRENT = 0.014 * 20;
-export const RULE_KEYS = ['simDistance', 'randomTickSpeed', 'mobSpawning', 'mobCap', 'maxHomes', 'tpa', 'allowMinimap', 'allowCoords', 'dayLength', 'nightLength', 'allowBlueprints', 'fireTick', 'mobGriefing', 'tpDelay', 'combatTime', 'lootdrop', 'anticheat', 'crucible', 'kits', 'border', 'wornTrails', 'charter', 'claimLimit', 'sleepPercent', 'starfall', 'forceload'] as const;
+export const RULE_KEYS = ['simDistance', 'randomTickSpeed', 'mobSpawning', 'mobCap', 'maxHomes', 'tpa', 'allowMinimap', 'allowCoords', 'dayLength', 'nightLength', 'allowBlueprints', 'fireTick', 'mobGriefing', 'tpDelay', 'combatTime', 'lootdrop', 'anticheat', 'crucible', 'kits', 'border', 'wornTrails', 'charter', 'claimLimit', 'sleepPercent', 'starfall', 'forceload', 'insomnia', 'hopperCooldown', 'hopperItems'] as const;
 export type RuleSet = Partial<Pick<SimSettings, (typeof RULE_KEYS)[number]>>;
 export function ruleSnapshot(s: SimSettings): RuleSet {
   const out: Record<string, unknown> = {};
@@ -1102,9 +1104,11 @@ export class WorldSim {
       disc: (x, y, z) => { const it = this.getBlockEntity(x, y, z)?.items[0]; return !it ? 0 : DISCS[it.id - I.DISC_BASE]?.key === 'flurry' ? 7 : DISCS[it.id - I.DISC_BASE]?.key === 'dustline' ? 14 : it.id - I.DISC_BASE + 1; },
     });
     this.rs.arrivals = (x, y, z, v) => this.setBlock(x, y, z, v);
+    this.rs.afterArrivals = () => { const l = this.lateSupport; this.lateSupport = []; for (const [x, y, z] of l) this.checkSupport(x, y, z); };
     this.rs.onHopper = (x, y, z) => this.hoppers.add(posKey(x, y, z));
     this.spawn = o.spawn ?? o.gen.findSpawn();
     this.rng = new Rng((o.seed ^ 0x5eed) >>> 0 || 1);
+    this.phantomRng = new Rng((o.seed ^ 0x9a47) >>> 0 || 1);
     this.rtpRng = new Rng((o.seed ^ 0x52545021) >>> 0 || 1);
   }
 
@@ -1192,6 +1196,7 @@ export class WorldSim {
   }
 
   private fallQueue: [number, number, number, number][] = [];
+  private lateSupport: [number, number, number][] = [];
   private coralQ = new Map<string, number>();
 
   private tickCoral(): void {
@@ -1617,9 +1622,10 @@ export class WorldSim {
       let best: { x: number; y: number; z: number } | null = null, bd = Infinity;
       for (const f of list) {
         const j = kind === 'fortress' ? this.builtFortress(f as FortressPlan) : null;
-        const cx = j ? (j.start.x0 + j.start.x1) / 2 : (f.x0 + f.x1) / 2, cz = j ? (j.start.z0 + j.start.z1) / 2 : (f.z0 + f.z1) / 2;
+        const jb = kind === 'bastion_remnant' ? this.builtBastion(f as BastionPlan) : null;
+        const cx = j ? (j.start.x0 + j.start.x1) / 2 : jb ? jb.cx : (f.x0 + f.x1) / 2, cz = j ? (j.start.z0 + j.start.z1) / 2 : jb ? jb.cz : (f.z0 + f.z1) / 2;
         const d = Math.hypot(cx - sx, cz - sz);
-        if (d < bd) { bd = d; best = { x: Math.floor(cx), y: j ? j.y : f.y, z: Math.floor(cz) }; }
+        if (d < bd) { bd = d; best = { x: Math.floor(cx), y: j ? j.y : jb ? jb.y + 2 : f.y, z: Math.floor(cz) }; }
       }
       if (best) return { ...best, nether: true };
     }
@@ -1832,6 +1838,8 @@ export class WorldSim {
     const id = blockId(v);
     if (id === 0 || id === B.WATER || id === B.LAVA) return;
     if (this.supported(x, y, z, v)) return;
+    const arr = this.rs.arriving;
+    if (arr && arr.size && SIX.some(([dx, dy, dz]) => arr.has(`${x + dx},${y + dy},${z + dz}`))) { this.lateSupport.push([x, y, z]); return; }
     if (isSignId(id)) this.dropSign(x, y, z);
     const rest = isWaterPlant(id) ? B.WATER : 0;
     this.store.setBlock(x, y, z, rest);
@@ -2317,6 +2325,7 @@ export class WorldSim {
       if (mob === 'hivewing') { const hv = this.hiveAt(x, y, z); if (hv) { if (hv.bees.length < HIVE_CAP) hv.bees.push({ at: this.tickCount - HIVE_STAY + this.rng.int(400) }); return; } }
       const e = this.spawnMob(mob as MobType, x + 0.5, y, z + 0.5);
       e.persistent = true;
+      if (mob === 'piglin' && (face === 1 || face === 2)) { e.wield = face === 1 ? 1 : 0; e.flags = face === 1 ? (e.flags ?? 0) | 32 : (e.flags ?? 0) & ~32; }
       return;
     }
     const k = posKey(x, y, z);
@@ -4828,19 +4837,24 @@ export class WorldSim {
     this.store.built(cx, cz);
   }
 
+  private clearChunkArea(inside: (x: number, z: number) => boolean): void {
+    for (const e of [...this.entities.values()]) if (inside(e.x, e.z) && !e.rider) { this.entities.delete(e.id); this.emit({ e: 'remove', id: e.id, why: 'despawn' }); }
+    for (const k of [...this.blockEntities.keys()]) {
+      const [x, , z] = k.split(',').map(Number);
+      if (Number.isFinite(x) && Number.isFinite(z) && inside(x, z)) { this.blockEntities.delete(k); this.activeFurnaces.delete(k); this.emit({ e: 'container', key: k }); }
+    }
+  }
+
   resetChunks(p: SimPlayer, r: number): number {
     if (!this.store.reset) return -1;
     const pcx = Math.floor(p.x) >> 4, pcz = Math.floor(p.z) >> 4;
     const inside = (x: number, z: number) => Math.abs((Math.floor(x) >> 4) - pcx) <= r && Math.abs((Math.floor(z) >> 4) - pcz) <= r;
-    for (const e of [...this.entities.values()]) if (inside(e.x, e.z) && !e.rider) { this.entities.delete(e.id); this.emit({ e: 'remove', id: e.id, why: 'despawn' }); }
-    for (const k of [...this.blockEntities.keys()]) {
-      const [x, , z] = k.split(',').map(Number);
-      if (Number.isFinite(x) && Number.isFinite(z) && inside(x, z)) { this.blockEntities.delete(k); this.emit({ e: 'container', key: k }); }
-    }
+    this.clearChunkArea(inside);
     let n = 0;
     for (let cz = pcz - r; cz <= pcz + r; cz++) for (let cx = pcx - r; cx <= pcx + r; cx++) {
       if (!this.store.reset(cx, cz)) continue;
       this.touchSeen.delete(`${cx},${cz}`);
+      this.info.forget(cx, cz);
       this.emit({ e: 'chunkReset', cx, cz });
       n++;
     }
@@ -4848,6 +4862,36 @@ export class WorldSim {
       if (o.dead || !inside(o.x, o.z) || dimOf(o.x) !== 'overworld') continue;
       const top = this.gen.column(Math.floor(o.x), Math.floor(o.z)).height;
       if (Number.isFinite(top)) this.teleportTo(o, o.x, Math.max(top, SEA_LEVEL) + 2, o.z, false);
+    }
+    return n;
+  }
+
+  /** Puts chunks back from a reset backup: clears what is there now, lets the host swap in the saved blocks, then restores chests and other block entities. */
+  restoreChunks(pcx: number, pcz: number, r: number, bes: [string, BlockEntity][], swap: (cx: number, cz: number) => void): number {
+    const inside = (x: number, z: number) => Math.abs((Math.floor(x) >> 4) - pcx) <= r && Math.abs((Math.floor(z) >> 4) - pcz) <= r;
+    this.clearChunkArea(inside);
+    let n = 0;
+    for (let cz = pcz - r; cz <= pcz + r; cz++) for (let cx = pcx - r; cx <= pcx + r; cx++) {
+      swap(cx, cz);
+      this.touchSeen.delete(`${cx},${cz}`);
+      this.info.forget(cx, cz);
+      this.emit({ e: 'chunkReset', cx, cz });
+      n++;
+    }
+    for (const [k, be] of bes) {
+      const [x, , z] = k.split(',').map(Number);
+      if (!inside(x, z)) continue;
+      this.blockEntities.set(k, be);
+      if (be.type === 'furnace' || be.type === 'campfire') this.activeFurnaces.add(k);
+      this.emit({ e: 'container', key: k });
+    }
+    this.reindexSigns();
+    for (const o of this.players.values()) {
+      if (o.dead || !inside(o.x, o.z)) continue;
+      const x = Math.floor(o.x), y = Math.floor(o.y), z = Math.floor(o.z);
+      if (!isSolid(this.get(x, y, z)) && !isSolid(this.get(x, y + 1, z))) continue;
+      const top = this.info.top(x, z);
+      this.teleportTo(o, o.x, Math.min(WORLD_HEIGHT - 2, Math.max(top, dimOf(o.x) === 'overworld' ? SEA_LEVEL : 0) + 1), o.z, false);
     }
     return n;
   }
@@ -5355,7 +5399,7 @@ export class WorldSim {
     const eatenId = stack!.id;
     if (eatenId === I.ROTTEN_FLESH && this.rng.chance(0.8)) p.exh += 6;
     if (eatenId === I.SPIDER_EYE) this.applyEffect(p, 'poison', 80);
-    if (eatenId === I.PUFFERFISH) { this.applyEffect(p, 'poison', 600); this.applyEffect(p, 'hunger', 300); if (p.mode === 'survival') { p.nauseaT = 300; this.emit({ e: 'effect', p, k: 'nausea', t: 300 }); } }
+    if (eatenId === I.PUFFERFISH) { this.giveFx(p, 'poison', 1200, 1, false); this.applyEffect(p, 'hunger', 300); if (p.mode === 'survival') { p.nauseaT = 300; this.emit({ e: 'effect', p, k: 'nausea', t: 300 }); } }
     if (eatenId === I.GOLDEN_APPLE) { p.absorb = Math.max(p.absorb ?? 0, 4); p.absorbT = 2400; p.regenT = 100; }
     if (eatenId === I.CHORUS_FRUIT) this.chorusTeleport(p);
     if (eatenId === I.MILK_BUCKET) this.drinkMilk(p);
@@ -6072,21 +6116,26 @@ export class WorldSim {
     return e;
   }
 
+  private readonly windShapes: BlockReader = { getBlock: (x, y, z) => { const v = this.get(x, y, z); return blockId(v) === B.MOVING_PISTON ? 0 : v; } };
+
   private tickWind(e: Entity): void {
+    if (e.accel && (e.vx || e.vy || e.vz)) { const l = Math.hypot(e.vx, e.vy, e.vz); e.vx += (e.vx / l) * e.accel; e.vy += (e.vy / l) * e.accel; e.vz += (e.vz / l) * e.accel; }
     const still = e.vx === 0 && e.vy === 0 && e.vz === 0;
     if (!still) e.flown = (e.flown ?? 0) + 2;
     if ((e.flown ?? 0) > WIND_LIFE || e.y < -16 || e.y > WORLD_HEIGHT + 64) { this.entities.delete(e.id); this.emit({ e: 'remove', id: e.id, why: 'despawn' }); return; }
     const sp = Math.hypot(e.vx, e.vy, e.vz) || 1e-6, step = still ? 0 : sp * DT;
     const dx = still ? 0 : e.vx / sp, dy = still ? 0 : e.vy / sp, dz = still ? 0 : e.vz / sp;
-    const wall = still ? null : raycast(this.store, e.x, e.y, e.z, dx, dy, dz, step);
-    const solid = wall && (isSolid(wall.value) || isFluid(wall.value));
-    const reach = solid ? wall!.dist : step;
-    let hit: [number, number, number] | null = solid ? [e.x + dx * Math.max(0, wall!.dist - 0.05), e.y + dy * Math.max(0, wall!.dist - 0.05), e.z + dz * Math.max(0, wall!.dist - 0.05)] : null;
+    const wet = still ? null : raycast(this.store, e.x, e.y, e.z, dx, dy, dz, step);
+    const box = still ? null : segmentHit(this.windShapes, e.x, e.y, e.z, e.x + dx * step, e.y + dy * step, e.z + dz * step);
+    const boxD = box ? box.t * step : Infinity, wetD = wet && isFluid(wet.value) ? wet.dist : Infinity;
+    const wallD = Math.min(boxD, wetD), solid = wallD < Infinity;
+    const reach = solid ? wallD : step;
+    let hit: [number, number, number] | null = solid ? [e.x + dx * Math.max(0, wallD - 0.05), e.y + dy * Math.max(0, wallD - 0.05), e.z + dz * Math.max(0, wallD - 0.05)] : null;
     let direct: Entity | SimPlayer | null = null;
     for (let k = 0; k <= 4 && !direct; k++) {
       const t = (reach * k) / 4, px = e.x + dx * t, py = e.y + dy * t, pz = e.z + dz * t;
       for (const m of this.entities.values()) {
-        if (m.kind !== 'mob' || m.health <= 0 || m.id === e.shooter || m.type === 'breeze') continue;
+        if (m.id === e.shooter || !(m.kind === 'mob' ? m.health > 0 && m.type !== 'breeze' : m.kind === 'cart' || m.kind === 'boat' || m.kind === 'stand' || m.kind === 'tnt')) continue;
         if (Math.abs(px - m.x) < m.hw + 0.15 && py > m.y - 0.1 && py < m.y + m.h + 0.1 && Math.abs(pz - m.z) < m.hw + 0.15) { direct = m; hit = [px, py, pz]; break; }
       }
       if (direct) break;
@@ -6114,13 +6163,14 @@ export class WorldSim {
           this.projectileHit = false;
           this.hitBy = null;
         }
-      } else this.hurtMob(direct, 1, owner?.id ?? null, 0, 0, 0);
+      } else if (direct.kind === 'mob') this.hurtMob(direct, 1, owner?.id ?? null, 0, 0, 0);
     }
     this.windBurst(hit[0], hit[1], hit[2], owner ?? null, e.shooter !== undefined ? 'breeze' : 'player');
   }
 
   windBurst(x: number, y: number, z: number, owner: SimPlayer | null, from: 'player' | 'breeze' = 'player'): void {
     const R = WIND_RADIUS, pow = from === 'breeze' ? 0.85 : 1;
+    this.gameEvent('explode', x, y, z);
     this.emit({ e: 'particles', k: 'gust', x, y, z });
     this.emit({ e: 'sound', s: 'wind.burst', x, y, z });
     const push = (cx: number, cy: number, cz: number): { x: number; y: number; z: number; k: number } | null => {
@@ -6141,11 +6191,15 @@ export class WorldSim {
       this.emit({ e: 'knock', p: o, x: v.x, y: v.y, z: v.z });
     }
     for (const m of this.entities.values()) {
+      const shot = m.kind === 'arrow' || m.kind === 'fireball';
       if (m.kind === 'mob') {
         if (m.health <= 0 || m.type === 'breeze' || m.type === 'voidwyrm' || m.type === 'riftcore' || m.type === 'shellward' || MOBS[m.type as MobType]?.npc) continue;
-      } else if (m.kind !== 'item' && m.kind !== 'tnt') continue;
+      } else if (shot) {
+        if (m.type === 'wind' || m.type === 'eye' || m.type === 'rope' || m.stuck !== undefined) continue;
+      } else if (m.kind !== 'item' && m.kind !== 'tnt' && m.kind !== 'cart' && m.kind !== 'boat' && m.kind !== 'stand') continue;
       const v = push(m.x, m.y + m.h / 2, m.z);
       if (!v) continue;
+      if (shot) { m.vx += v.x * 20; m.vy += v.y * 20; m.vz += v.z * 20; continue; }
       m.vx += v.x * 20; m.vz += v.z * 20; m.vy = Math.max(m.vy, v.y * 20); m.onGround = false;
     }
     if (!this.authoritative) return;
@@ -6156,7 +6210,15 @@ export class WorldSim {
       if (!v) continue;
       const id = blockId(v), d = getBlock(v);
       if (id === B.LEVER || isButton(id)) { if (!(id !== B.LEVER && blockMeta(v) & LEVER_ON)) this.rs.use(bx, by, bz, v); continue; }
+      if (id === B.BELL) { this.emit({ e: 'sound', s: 'bell.ring', x: bx + 0.5, y: by + 0.5, z: bz + 0.5 }); this.gameEvent('block_change', bx + 0.5, by + 0.5, bz + 0.5); continue; }
+      if ((isCandle(id) || isCandleCake(id)) && blockMeta(v) & CANDLE_LIT_BIT) {
+        this.setBlock(bx, by, bz, makeBlock(id, blockMeta(v) & ~CANDLE_LIT_BIT));
+        this.emit({ e: 'sound', s: 'fire.extinguish', x: bx + 0.5, y: by + 0.5, z: bz + 0.5 });
+        continue;
+      }
       if (!d.interactive) continue;
+      if (isGate(id) && blockMeta(v) & GATE_POWERED) continue;
+      if (isTrapdoor(v) && this.rs.trapdoorPowered(bx, by, bz)) continue;
       if (isGate(id)) {
         this.setBlock(bx, by, bz, makeBlock(id, blockMeta(v) ^ GATE_OPEN));
         this.emit({ e: 'sound', s: blockMeta(v) & GATE_OPEN ? 'gate.close' : 'gate.open', x: bx + 0.5, y: by + 0.5, z: bz + 0.5 });
@@ -6167,6 +6229,7 @@ export class WorldSim {
         const base = blockMeta(v) & DOOR_UPPER ? by - 1 : by, key = `${bx},${base},${bz}`;
         if (seen.has(key)) continue;
         seen.add(key);
+        if (blockMeta(this.get(bx, base, bz)) & DOOR_POWERED) continue;
         this.setDoor(bx, base, bz, !(blockMeta(this.get(bx, base, bz)) & DOOR_OPEN));
       }
     }
@@ -6396,7 +6459,8 @@ export class WorldSim {
     if (this.tickCount % 600 === 0) this.info.prune();
     this.rs.tickScheduled();
     if (this.tickCount % 20 === 4) this.tickDaylight();
-    if (this.tickCount % 1200 === 600 && !this.game) this.spawnPhantoms();
+    if (!this.game && --this.phantomNext <= 0) { this.phantomNext += phantomDelay(this.phantomRng); this.phantomAttempt(); }
+    if (this.tickCount % 20 === 0) this.tickInhabited(20);
     this.tickFluids();
     this.tickRandom();
     this.rs.tickBlockEvents();
@@ -6493,7 +6557,7 @@ export class WorldSim {
       if (this.tickCount % 10 === 0 && (p.nauseaT ?? 0) < 60 && inSulfurGas(this.store, p.x, p.y, p.z, f & MF.CROUCH ? 1.5 : 1.8)) { p.nauseaT = GAS_NAUSEA_TICKS; this.emit({ e: 'effect', p, k: 'nausea', t: GAS_NAUSEA_TICKS }); }
       if (p.regenT && p.regenT > 0) { if (p.regenT-- % 25 === 0 && p.health < 20) { p.health = Math.min(20, p.health + 1); changed = true; } }
       this.tickEffects(p);
-      if (!p.sleep && dimOf(p.x) === 'overworld') p.awake = (p.awake ?? 0) + 1;
+      if (!p.sleep) p.awake = (p.awake ?? 0) + 1;
       if (f & MF.EYE_WATER && bubbleColumn(this.store, p.x, p.y + 1.62, p.z)) { if (p.air < 300) { p.air = 300; changed = true; } }
       else if (f & MF.EYE_WATER && ((p.conduitT ?? 0) > 0 || (p.breathT ?? 0) > 0)) { if (p.breathT) p.breathT--; }
       else if (f & MF.EYE_WATER) {
@@ -6572,7 +6636,7 @@ export class WorldSim {
     }
   }
 
-  private moveEntities(cells: { x: number; y: number; z: number; sticky: boolean; slime?: boolean }[], dir: number, from: number, to: number): void {
+  private moveEntities(cells: { x: number; y: number; z: number; sticky: boolean; slime?: boolean; ghost?: boolean }[], dir: number, from: number, to: number): void {
     const [dx, dy, dz] = DIR6[dir];
     const axis = dx ? 0 : dy ? 1 : 2, sgn = dx + dy + dz;
     const shift = new Map<Entity | SimPlayer, number>();
@@ -6581,6 +6645,7 @@ export class WorldSim {
     for (const e of this.entities.values()) if (e.kind !== 'mob' || e.health > 0) bodies.push({ o: e, hw: e.hw, h: e.h, lift: e.kind === 'arrow' && e.type === 'wind' ? -0.15 : 0 });
     for (const p of this.players.values()) if (!p.dead && !(p.flags & MF.FLY && p.mode === 'creative' && false)) bodies.push({ o: p, hw: 0.3, h: p.flags & MF.CROUCH ? 1.5 : 1.8 });
     for (const c of cells) {
+      if (c.ghost) continue;
       const off = -(1 - to);
       const bx = c.x + dx * off, by = c.y + dy * off, bz = c.z + dz * off;
       const box = [bx, by, bz, bx + 1, by + 1, bz + 1];
@@ -6738,7 +6803,7 @@ export class WorldSim {
     this.blasts.push({ x: e.x, y: e.y + 0.35, z: e.z, power: 4 + this.rng.next() * 1.5 * Math.min(5, bonus) });
   }
 
-  placeBoat(p: SimPlayer, x: number, y: number, z: number, wood: number, chest = false): boolean {
+  placeBoat(p: { yaw: number }, x: number, y: number, z: number, wood: number, chest = false): boolean {
     const v = this.get(x, y, z), here = blockId(v);
     const onWater = here === B.WATER;
     if (!onWater && !isReplaceable(v)) return false;
@@ -7818,10 +7883,15 @@ export class WorldSim {
       let moved = false;
       const f = blockMeta(v) & 7;
       const [dx, dy, dz] = DIR6[f];
-      for (let i = 0; i < be.items.length && !moved; i++) {
-        const s = be.items[i];
-        if (!s) continue;
-        if (this.insertOne(x + dx, y + dy, z + dz, s, f)) { s.count--; if (s.count <= 0) be.items[i] = null; moved = true; }
+      const per = Math.max(1, Math.min(64, this.settings.hopperItems ?? 1));
+      for (let n = 0; n < per; n++) {
+        let one = false;
+        for (let i = 0; i < be.items.length && !one; i++) {
+          const s = be.items[i];
+          if (!s) continue;
+          if (this.insertOne(x + dx, y + dy, z + dz, s, f)) { s.count--; if (s.count <= 0) be.items[i] = null; one = moved = true; }
+        }
+        if (!one) break;
       }
       const above = this.containerSlots(x, y + 1, z);
       const top = this.get(x, y + 1, z);
@@ -7835,6 +7905,8 @@ export class WorldSim {
         }
       } else if (above) {
         const aid = blockId(top);
+        for (let n = 0; n < per; n++) {
+        let one = false;
         outer: for (const items of above) {
           const order = aid === B.FURNACE || aid === B.FURNACE_LIT || aid === B.BLAST_FURNACE || aid === B.SMOKER ? [2] : aid === B.BREWING_STAND ? [0, 1, 2] : items.map((_, i) => i);
           for (const i of order) {
@@ -7847,9 +7919,11 @@ export class WorldSim {
             if (be.items[at]) be.items[at]!.count++; else be.items[at] = { ...s, count: 1 };
             s.count--; if (s.count <= 0) items[i] = null;
             this.containerTouched(x, y + 1, z);
-            moved = true;
+            one = moved = true;
             break outer;
           }
+        }
+        if (!one) break;
         }
       } else {
         for (const e of this.entities.values()) {
@@ -7869,7 +7943,7 @@ export class WorldSim {
           this.emit({ e: 'container', key: k });
         }
       }
-      if (moved) { be.cd = 8; this.emit({ e: 'container', key: k }); }
+      if (moved) { be.cd = Math.max(1, Math.min(200, this.settings.hopperCooldown ?? 8)); this.emit({ e: 'container', key: k }); }
     }
   }
 
@@ -7886,7 +7960,8 @@ export class WorldSim {
     const take = () => { s.count--; if (s.count <= 0) be.items[i] = null; this.emit({ e: 'container', key: posKey(x, y, z) }); };
     const eject = () => {
       take();
-      const e = this.spawnItem(x + 0.5 + dx * 0.7, y + 0.5 + dy * 0.7 - (dy === 0 ? 0.15 : 0), z + 0.5 + dz * 0.7, { ...s, count: 1 }, dx * 2.5 + (this.rng.next() - 0.5) * 0.3, dy * 2.5 + (dy === 0 ? 1 : 0), dz * 2.5 + (this.rng.next() - 0.5) * 0.3, 10);
+      const sp = this.rng.next() * 0.1 + 0.2, k = 0.0172275 * 6, jit = () => k * (this.rng.next() - this.rng.next());
+      const e = this.spawnItem(x + 0.5 + dx * 0.7, y + 0.5 + dy * 0.7 - (dy === 0 ? 0.15625 : 0.125), z + 0.5 + dz * 0.7, { ...s, count: 1 }, (dx * sp + jit()) * 20, (0.2 + jit()) * 20, (dz * sp + jit()) * 20, 10);
       if (e) this.emit({ e: 'sound', s: 'click', x: x + 0.5, y: y + 0.5, z: z + 0.5 });
     };
     if (blockId(v) === B.DROPPER) {
@@ -7906,10 +7981,30 @@ export class WorldSim {
       this.emit({ e: 'sound', s: 'bucket.empty', x: tx + 0.5, y: ty + 0.5, z: tz + 0.5 });
       return;
     }
+    if (s.id === I.POWDER_SNOW_BUCKET || (s.id >= I.COD_BUCKET && s.id <= I.TADPOLE_BUCKET)) {
+      const snow = s.id === I.POWDER_SNOW_BUCKET;
+      if (!isReplaceable(tv) || (snow && getBlock(tv).fluid) || !this.store.isLoaded(tx, tz)) { eject(); return; }
+      if (snow) this.setBlock(tx, ty, tz, makeBlock(WB.POWDER_SNOW));
+      else {
+        const row = MOB_BUCKETS.find((r) => r[0] === s.id);
+        if (!row) { eject(); return; }
+        if (!isWaterLike(tv) && !isNether(tx)) { this.setBlock(tx, ty, tz, B.WATER); this.scheduleFluid(tx, ty, tz, 2); }
+        const m = this.spawnMob(row[3] as MobType, tx + 0.5, ty + 0.1, tz + 0.5);
+        m.built = true; m.persistent = true;
+        if (s.tv !== undefined) m.variant = s.tv & TB_VARIANT;
+        const left = s.tv !== undefined && s.tv & TB_BABY ? Math.max(1, ((s.tv >> 16) & 255) * 100) : 0;
+        if (m.type === 'wriggler') m.baby = left || TADPOLE_GROW; else if (left) m.baby = left;
+        if (s.nm) { m.cname = s.nm.slice(0, 32); this.emit({ e: 'mobname', id: m.id, name: m.cname }); }
+      }
+      be.items[i] = { id: I.BUCKET, count: 1 };
+      this.emit({ e: 'container', key: posKey(x, y, z) });
+      this.emit({ e: 'sound', s: snow ? 'place.snow' : 'bucket.empty', x: tx + 0.5, y: ty + 0.5, z: tz + 0.5 });
+      return;
+    }
     if (s.id === I.BUCKET) {
-      if ((tid === B.WATER || tid === B.LAVA) && blockMeta(tv) === 0) {
+      if (((tid === B.WATER || tid === B.LAVA) && blockMeta(tv) === 0) || tid === WB.POWDER_SNOW) {
         this.setBlock(tx, ty, tz, 0);
-        const full: ItemStack = { id: tid === B.WATER ? I.WATER_BUCKET : I.LAVA_BUCKET, count: 1 };
+        const full: ItemStack = { id: tid === B.WATER ? I.WATER_BUCKET : tid === B.LAVA ? I.LAVA_BUCKET : I.POWDER_SNOW_BUCKET, count: 1 };
         take();
         const slot = be.items.findIndex((t) => !t);
         if (slot >= 0) be.items[slot] = full; else this.spawnItem(tx + 0.5, ty + 0.5, tz + 0.5, full);
@@ -7920,44 +8015,233 @@ export class WorldSim {
       return;
     }
     if (s.id === I.BONE_MEAL) { if (this.applyBoneMeal(tx, ty, tz)) take(); return; }
-    if (s.id === B.TNT) {
-      if (!isReplaceable(tv) || getBlock(tv).fluid) { eject(); return; }
+    const cx = x + 0.5, cy = y + 0.5, cz = z + 0.5;
+    const gauss = () => { const u = Math.max(1e-9, this.rng.next()); return Math.sqrt(-2 * Math.log(u)) * Math.cos(2 * Math.PI * this.rng.next()); };
+    const tri = (m: number, d: number) => m + d * (this.rng.next() - this.rng.next());
+    const shoot = (power: number, unc: number): [number, number, number] => {
+      const k = 0.0172275 * unc;
+      return [(dx + gauss() * k) * power * 20, (dy + gauss() * k) * power * 20, (dz + gauss() * k) * power * 20];
+    };
+    const at = (scale: number, up: number): [number, number, number] => [cx + dx * scale, cy + dy * scale + up, cz + dz * scale];
+    const hurtTool = () => { s.dmg = (s.dmg ?? 0) + 1; if (s.dmg >= (getItem(s.id)?.durability ?? 238)) be.items[i] = null; this.emit({ e: 'container', key: posKey(x, y, z) }); };
+    const giveBack = (out: ItemStack) => {
+      if (s.count <= 1) { be.items[i] = out; this.emit({ e: 'container', key: posKey(x, y, z) }); return; }
       take();
-      this.setBlock(tx, ty, tz, B.TNT);
-      this.primeTnt(tx, ty, tz, 80);
+      const slot = be.items.findIndex((q) => !q || (q.id === out.id && q.count < (getItem(q.id)?.maxStack ?? 64) && !q.pt && !out.pt));
+      if (slot >= 0) { if (be.items[slot]) be.items[slot]!.count++; else be.items[slot] = out; this.emit({ e: 'container', key: posKey(x, y, z) }); }
+      else this.spawnItem(cx + dx * 0.7, cy + dy * 0.7 - 0.15, cz + dz * 0.7, out, dx * 2.5, 1, dz * 2.5, 10);
+    };
+    if (s.id === B.TNT) {
+      take();
+      this.spawnPrimed(tx + 0.5, ty, tz + 0.5, 80);
+      this.emit({ e: 'sound', s: 'tnt.primed', x: tx + 0.5, y: ty + 0.5, z: tz + 0.5 });
       return;
     }
     if (s.id === I.FLINT_AND_STEEL) {
-      if (tid === B.TNT) { this.primeTnt(tx, ty, tz, 80); s.dmg = (s.dmg ?? 0) + 1; if (s.dmg >= 64) be.items[i] = null; this.emit({ e: 'container', key: posKey(x, y, z) }); }
+      let ok = true;
+      const m = blockMeta(tv);
+      if (tid === 0 && this.store.isLoaded(tx, tz) && (this.lightPortal(tx, ty, tz) || ((isSolid(this.get(tx, ty - 1, tz)) || SIX.some(([a, b, c]) => FLAM[blockId(this.get(tx + a, ty + b, tz + c))])) && (this.setBlock(tx, ty, tz, B.FIRE), true)))) this.emit({ e: 'sound', s: 'fire.ignite', x: tx + 0.5, y: ty + 0.5, z: tz + 0.5 });
+      else if (isCampfire(tid) && !(m & CAMPFIRE_LIT) && !(blockMeta(tv) & 8)) { this.setBlock(tx, ty, tz, makeBlock(tid, m | CAMPFIRE_LIT)); this.emit({ e: 'sound', s: 'fire.ignite', x: tx + 0.5, y: ty + 0.5, z: tz + 0.5 }); }
+      else if ((isCandle(tid) || isCandleCake(tid)) && !(m & CANDLE_LIT_BIT)) { this.setBlock(tx, ty, tz, makeBlock(tid, m | CANDLE_LIT_BIT)); this.emit({ e: 'sound', s: 'fire.ignite', x: tx + 0.5, y: ty + 0.5, z: tz + 0.5 }); }
+      else if (tid === B.TNT) this.primeTnt(tx, ty, tz, 80);
+      else ok = false;
+      if (ok) hurtTool(); else this.emit({ e: 'sound', s: 'click', x: cx, y: cy, z: cz, pitch: 1.2 });
       return;
     }
-    if (s.id === I.SPLASH_POTION || s.id === I.LINGERING_POTION) {
-      const pot = s.pt ?? 0, linger = s.id === I.LINGERING_POTION;
+    if (s.id === I.WIND_CHARGE) {
       take();
-      const sp = 14;
+      const ux = tri(dx, 0.11485), uy = tri(dy, 0.11485), uz = tri(dz, 0.11485);
+      const [px, py, pz] = at(1, 0);
+      this.launchWind(px, py, pz, ux, uy, uz, Math.hypot(ux, uy, uz) * 20, {});
+      this.emit({ e: 'sound', s: 'wind.throw', x: cx, y: cy, z: cz });
+      return;
+    }
+    if (s.id === I.SNOWBALL || s.id === I.ICE_BALL) {
+      take();
+      const [px, py, pz] = at(0.7, 0.1), [vx, vy, vz] = shoot(1.1, 6);
+      const e = this.throwSnowball(px, py, pz, dx, dy, dz, undefined, undefined, s.id === I.ICE_BALL);
+      e.vx = vx; e.vy = vy; e.vz = vz;
+      return;
+    }
+    if (s.id === I.SPLASH_POTION || s.id === I.LINGERING_POTION || s.id === I.SPLASH_HEALING || s.id === I.EXPERIENCE_BOTTLE) {
+      const xp = s.id === I.EXPERIENCE_BOTTLE, pot = s.id === I.SPLASH_HEALING ? undefined : s.pt ?? 0, linger = s.id === I.LINGERING_POTION;
+      take();
+      const [px, py, pz] = at(0.7, 0.1), [vx, vy, vz] = shoot(1.375, 3);
       const a: Entity = {
-        id: this.allocId(), kind: 'arrow', type: 'potion', x: x + 0.5 + dx * 0.7, y: y + 0.5 + dy * 0.7, z: z + 0.5 + dz * 0.7,
-        vx: dx * sp, vy: dy * sp + 3, vz: dz * sp, hw: 0.12, h: 0.24, onGround: false, hitH: false, hitCeil: false, yaw: Math.atan2(-dx, -dz), health: 1, maxHealth: 1, hurt: 0, age: 0, fire: 0, flags: 0,
-        dmg: 0, pot, ...(linger ? { linger } : {}),
+        id: this.allocId(), kind: 'arrow', type: xp ? 'xpbottle' : 'potion', x: px, y: py, z: pz, vx, vy, vz,
+        hw: 0.12, h: 0.24, onGround: false, hitH: false, hitCeil: false, yaw: Math.atan2(-dx, -dz), health: 1, maxHealth: 1, hurt: 0, age: 0, fire: 0, flags: 0,
+        dmg: 0, ...(xp || pot === undefined ? {} : { pot, ...(linger ? { linger } : {}) }),
       };
       this.entities.set(a.id, a);
       this.emit({ e: 'spawn', ent: a });
-      this.emit({ e: 'sound', s: 'pearl.throw', x: x + 0.5, y: y + 0.5, z: z + 0.5 });
+      this.emit({ e: 'sound', s: 'pearl.throw', x: cx, y: cy, z: cz });
       return;
     }
     if (s.id === I.ARROW || s.id === I.TIPPED_ARROW) {
       const pot = s.id === I.TIPPED_ARROW ? s.pt ?? 0 : undefined;
       take();
-      const sp = 30;
+      const [px, py, pz] = at(0.7, 0.1), [vx, vy, vz] = shoot(1.1, 6);
       const a: Entity = {
-        id: this.allocId(), kind: 'arrow', type: 'arrow', x: x + 0.5 + dx * 0.7, y: y + 0.5 + dy * 0.7, z: z + 0.5 + dz * 0.7,
-        vx: dx * sp, vy: dy * sp + 2, vz: dz * sp, hw: 0.1, h: 0.1, onGround: false, hitH: false, hitCeil: false, yaw: Math.atan2(-dx, -dz), health: 1, maxHealth: 1, hurt: 0, age: 0, fire: 0, flags: 0,
-        pickup: true, dmg: 3, ...(pot !== undefined ? { pot } : {}),
+        id: this.allocId(), kind: 'arrow', type: 'arrow', x: px, y: py, z: pz,
+        vx, vy, vz, hw: 0.1, h: 0.1, onGround: false, hitH: false, hitCeil: false, yaw: Math.atan2(-dx, -dz), health: 1, maxHealth: 1, hurt: 0, age: 0, fire: 0, flags: 0,
+        pickup: true, dmg: 3, base: 2, ...(pot !== undefined ? { pot } : {}),
       };
       this.entities.set(a.id, a);
       this.emit({ e: 'spawn', ent: a });
-      this.emit({ e: 'sound', s: 'arrow.shoot', x: x + 0.5, y: y + 0.5, z: z + 0.5 });
+      this.emit({ e: 'sound', s: 'arrow.shoot', x: cx, y: cy, z: cz });
       return;
+    }
+    if (s.id === I.FIREWORK_ROCKET) {
+      take();
+      const [px, py, pz] = at(0.5, 0), far = dy > 0 ? 0 : 14 + this.rng.int(6);
+      this.fireworkShows.push({ x: px + dx * far, y: py + (dy > 0 ? 10 + this.rng.int(4) : dy < 0 ? -4 : 2), z: pz + dz * far, t: this.tickCount + 22 });
+      this.emit({ e: 'sound', s: 'firework.launch', x: px, y: py, z: pz });
+      return;
+    }
+    if (s.id === I.SHEARS) {
+      let ok = false;
+      if ((isHive(tid) || tid === WB.BEE_NEST_FULL || tid === WB.BEEHIVE_FULL) && honeyLevel(tv) >= HONEY_MAX) {
+        this.spawnItem(tx + 0.5, ty + 1.1, tz + 0.5, { id: I.HONEYCOMB, count: 3 });
+        this.setHoney(tx, ty, tz, 0);
+        if (!this.calmHive(tx, ty, tz)) this.releaseBees(tx, ty, tz);
+        ok = true;
+      } else {
+        for (const e of this.entities.values()) {
+          if (e.kind !== 'mob' || e.health <= 0 || !this.inCell(e, tx, ty, tz)) continue;
+          if (e.type === 'frostward' && !e.bare) { e.bare = true; this.spawnItem(e.x, e.y + 1.7, e.z, { id: FB.CARVED_PUMPKIN, count: 1 }); ok = true; break; }
+          if (e.type === 'mossbone' && !e.bare) { e.bare = true; this.spawnItem(e.x, e.y + 1.6, e.z, { id: B.RED_MUSHROOM, count: 1 }); this.spawnItem(e.x, e.y + 1.6, e.z, { id: B.BROWN_MUSHROOM, count: 1 }); ok = true; break; }
+          if (e.type === 'cogling' && e.poppy) { e.poppy = false; this.spawnItem(e.x, e.y + 1, e.z, { id: B.POPPY, count: 1 }); ok = true; break; }
+          if (e.type === 'sporehide' && !e.baby) {
+            this.entities.delete(e.id);
+            this.emit({ e: 'remove', id: e.id, why: 'despawn' });
+            const c = this.spawnMob('loamhide', e.x, e.y, e.z);
+            c.yaw = e.yaw; c.health = Math.min(c.maxHealth, e.health); c.variant = 0; c.persistent = e.persistent;
+            this.spawnItem(e.x, e.y + 1, e.z, { id: e.variant === 1 ? B.BROWN_MUSHROOM : B.RED_MUSHROOM, count: 5 });
+            ok = true; break;
+          }
+        }
+      }
+      if (ok) { this.emit({ e: 'sound', s: 'shears', x: tx + 0.5, y: ty + 0.5, z: tz + 0.5 }); hurtTool(); }
+      else this.emit({ e: 'sound', s: 'click', x: cx, y: cy, z: cz, pitch: 1.2 });
+      return;
+    }
+    if (s.id === I.GLASS_BOTTLE) {
+      if ((isHive(tid) || tid === WB.BEE_NEST_FULL || tid === WB.BEEHIVE_FULL) && honeyLevel(tv) >= HONEY_MAX) {
+        this.setHoney(tx, ty, tz, 0);
+        if (!this.calmHive(tx, ty, tz)) this.releaseBees(tx, ty, tz);
+        giveBack({ id: I.HONEY_BOTTLE, count: 1 });
+        this.emit({ e: 'sound', s: 'bottle.fill', x: tx + 0.5, y: ty + 0.5, z: tz + 0.5 });
+        return;
+      }
+      if (tid === B.WATER) { giveBack({ id: I.POTION, count: 1 }); this.emit({ e: 'sound', s: 'bottle.fill', x: tx + 0.5, y: ty + 0.5, z: tz + 0.5 }); return; }
+      eject();
+      return;
+    }
+    if (s.id === I.POTION && !s.pt) {
+      if (tid === B.DIRT || tv === makeBlock(SB.COARSE_DIRT) || tid === CB.ROOTED_DIRT) {
+        this.setBlock(tx, ty, tz, B.MUD);
+        giveBack({ id: I.GLASS_BOTTLE, count: 1 });
+        this.emit({ e: 'sound', s: 'bottle.empty', x: tx + 0.5, y: ty + 0.5, z: tz + 0.5 });
+        return;
+      }
+      eject();
+      return;
+    }
+    if (s.id === I.HONEYCOMB) {
+      const cu = copperState(tv);
+      if (cu && !cu.w) {
+        this.setCopper(tx, ty, tz, tv, cu.s, true);
+        this.emit({ e: 'sound', s: 'mob.cogling.wax', x: tx + 0.5, y: ty + 0.5, z: tz + 0.5 });
+        take();
+        return;
+      }
+      eject();
+      return;
+    }
+    if (s.id === B.GLOWSTONE && tid === CB.RESPAWN_ANCHOR && (blockMeta(tv) & 7) < 4) {
+      this.setBlock(tx, ty, tz, makeBlock(CB.RESPAWN_ANCHOR, (blockMeta(tv) & 7) + 1));
+      this.emit({ e: 'sound', s: 'anchor.charge', x: tx + 0.5, y: ty + 0.5, z: tz + 0.5 });
+      take();
+      return;
+    }
+    if (CART_ITEMS[s.id]) {
+      const rx = tx, rz = tz;
+      let ry = -1;
+      if (isRail(tid)) ry = ty;
+      else if (tid === 0 && isRail(blockId(this.get(tx, ty - 1, tz)))) ry = ty - 1;
+      if (ry < 0) { eject(); return; }
+      const c = this.placeCart(null, rx, ry, rz, CART_ITEMS[s.id]);
+      if (!c) { eject(); return; }
+      take();
+      this.emit({ e: 'sound', s: 'place.metal', x: rx + 0.5, y: ry + 0.5, z: rz + 0.5 });
+      return;
+    }
+    const bw = boatWood(s.id);
+    if (bw >= 0) {
+      const water = tid === B.WATER, below = blockId(this.get(tx, ty - 1, tz)) === B.WATER;
+      if ((water || (tid === 0 && below)) && this.placeBoat({ yaw: Math.atan2(-dx, -dz) }, tx, water ? ty : ty - 1, tz, bw, isChestBoat(s.id))) { take(); return; }
+      eject();
+      return;
+    }
+    if (s.id === I.ARMOR_STAND) {
+      if (isReplaceable(tv) && !isSolid(this.get(tx, ty + 1, tz))) {
+        take();
+        this.spawnStand(tx + 0.5, ty, tz + 0.5, Math.atan2(dx, dz));
+        this.emit({ e: 'sound', s: 'place.wood', x: tx + 0.5, y: ty, z: tz + 0.5 });
+        return;
+      }
+      eject();
+      return;
+    }
+    if (isShulker(s.id)) {
+      if (isReplaceable(tv)) {
+        take();
+        this.setBlock(tx, ty, tz, makeBlock(s.id, 0));
+        if (s.box?.length) { const nbe = this.ensureBlockEntity(tx, ty, tz); if (nbe) { nbe.items = s.box.map((q) => (q ? { ...q } : null)).concat(new Array(Math.max(0, 27 - s.box.length)).fill(null)).slice(0, 27); this.emit({ e: 'container', key: posKey(tx, ty, tz) }); } }
+        this.emit({ e: 'sound', s: 'place.stone', x: tx + 0.5, y: ty + 0.5, z: tz + 0.5 });
+        return;
+      }
+      eject();
+      return;
+    }
+    if (s.id === I.SADDLE || s.id === I.WOLF_ARMOR || s.id === B.CHEST || isCarpet(s.id)) {
+      for (const e of this.entities.values()) {
+        if (e.kind !== 'mob' || e.health <= 0 || e.baby || !this.inCell(e, tx, ty, tz)) continue;
+        const t = e.type as MobType;
+        let ok = false;
+        if (s.id === I.SADDLE && !e.saddled && (t === 'lavastrider' || (e.tame && ((EQUINE.has(t) && t !== 'spitwool') || t === 'coilshell')))) { e.saddled = true; ok = true; }
+        else if (s.id === I.WOLF_ARMOR && t === 'greyfang' && e.tame && !e.armor) { e.armor = 1; e.armorDmg = s.dmg ?? 0; ok = true; }
+        else if (s.id === B.CHEST && e.tame && !e.chest && (t === 'longear' || t === 'packtrot' || t === 'spitwool')) { e.chest = true; e.pack = new Array(15).fill(null); ok = true; }
+        else if (isCarpet(s.id) && t === 'spitwool' && e.tame && e.decor !== s.id - CARPET_BASE) { e.decor = s.id - CARPET_BASE; ok = true; }
+        if (!ok) continue;
+        e.persistent = true;
+        take();
+        this.emit({ e: 'sound', s: 'armor.equip', x: e.x, y: e.y, z: e.z });
+        return;
+      }
+    }
+    const slot = getItem(s.id)?.armor?.slot;
+    if (slot !== undefined && slot >= 0) {
+      for (const pl of this.players.values()) {
+        if (pl.dead || pl.mode === 'spectator' as GameMode || pl.inv.armor[slot] || !this.inCell({ x: pl.x, y: pl.y, z: pl.z, hw: 0.3, h: 1.8 }, tx, ty, tz)) continue;
+        pl.inv.armor[slot] = { ...s, count: 1 };
+        take();
+        this.emit({ e: 'inv', p: pl });
+        this.emit({ e: 'sound', s: 'armor.equip', x: pl.x, y: pl.y + 1, z: pl.z });
+        return;
+      }
+      for (const e of this.entities.values()) {
+        if (e.kind !== 'stand' || !this.inCell(e, tx, ty, tz)) continue;
+        e.gear ??= [null, null, null, null];
+        if (e.gear[slot]) continue;
+        e.gear[slot] = { ...s, count: 1 };
+        take();
+        this.emit({ e: 'sound', s: 'armor.equip', x: e.x, y: e.y + 1, z: e.z });
+        return;
+      }
+    }
+    if (s.id === FB.CARVED_PUMPKIN && tid === 0 && this.store.isLoaded(tx, tz)) {
+      if (this.golemAt(tx, ty, tz, makeBlock(FB.CARVED_PUMPKIN, 0), null)) { take(); return; }
     }
     eject();
   }
@@ -9332,7 +9616,23 @@ export class WorldSim {
       this.emit({ e: 'sound', s: 'arrow.hit', x: e.x, y: e.y, z: e.z });
       return;
     }
-    if (e.shooterP) {
+    for (const m of this.entities.values()) {
+      if (m.type !== 'wind' || e.pierced?.includes(m.id)) continue;
+      let struck = false;
+      for (let s = 0; s <= 6 && !struck; s++) {
+        const t = (s / 6) * reach, ax = e.x + dx * t, ay = e.y + dy * t, az = e.z + dz * t;
+        struck = Math.abs(ax - m.x) < 0.31 && Math.abs(az - m.z) < 0.31 && ay > m.y - 0.3 && ay < m.y + 0.31;
+      }
+      if (!struck) continue;
+      const owner = e.shooterP ? this.players.get(e.shooterP) : undefined;
+      if (owner && !owner.dead) { const d = this.lookDir(owner); m.vx = d.x * 20; m.vy = d.y * 20; m.vz = d.z * 20; m.shooterP = owner.id; m.shooter = undefined; m.flown = 0; }
+      m.accel = 2;
+      (e.pierced ??= []).push(m.id);
+      e.vx *= -0.1; e.vy *= -0.1; e.vz *= -0.1;
+      this.emit({ e: 'sound', s: 'arrow.hit', x: e.x, y: e.y, z: e.z });
+      return;
+    }
+    if (e.shooterP || e.shooter === undefined) {
       for (const m of this.entities.values()) {
         if (m.kind !== 'mob' || m.health <= 0) continue;
         const parts = m.type === 'voidwyrm' ? dragonParts(m.x, m.y, m.z, m.yaw) : null;
@@ -9352,7 +9652,7 @@ export class WorldSim {
             if (m.type === 'breeze') { this.deflectByBreeze(e, dx, dy, dz); return; }
             if (m.type === 'shellward' && (m.peek ?? 0) < 0.3) { e.vx *= -0.1; e.vy = Math.abs(e.vy) * 0.1; e.vz *= -0.1; e.shooterP = undefined; this.emit({ e: 'sound', s: 'shulker.bounce', x: e.x, y: e.y, z: e.z }); return; }
             const l = Math.hypot(dx, dz) || 1;
-            this.shotBy = true; try { this.hurtMob(m, this.arrowHit(e, sp), e.shooterP, dx / l * 0.6, dz / l * 0.6, 0.4 + 0.6 * (e.punch ?? 0)); } finally { this.shotBy = false; }
+            this.shotBy = true; try { this.hurtMob(m, this.arrowHit(e, sp), e.shooterP ?? null, dx / l * 0.6, dz / l * 0.6, 0.4 + 0.6 * (e.punch ?? 0)); } finally { this.shotBy = false; }
             if (m.fire === 0 && e.fire > 0) m.fire = 100;
             if (e.pot && m.health > 0) this.applyPotionTo(null, m, potionEffects(e.pot, ARROW_SCALE), 1, e.shooterP ?? null);
             this.emit({ e: 'sound', s: 'arrow.hit', x: e.x, y: e.y, z: e.z });
@@ -9939,6 +10239,10 @@ export class WorldSim {
 
   private genLevelAt(x: number, z: number): number {
     return this.gen.levelAt?.(Math.floor(x / 16), Math.floor(z / 16)) ?? GEN_LEVEL;
+  }
+
+  private builtBastion(b: BastionPlan): JavaBastion | null {
+    return this.genLevelAt(b.cx, b.cz) >= BASTION2_LEVEL ? javaBastionFor(this.gen.seed, b) : null;
   }
 
   private builtFortress(f: FortressPlan): JavaFortress | null {
@@ -11924,6 +12228,10 @@ export class WorldSim {
     e.x += e.vx * DT; e.y += e.vy * DT; e.z += e.vz * DT;
   }
 
+  private inCell(e: { x: number; y: number; z: number; hw: number; h: number }, x: number, y: number, z: number): boolean {
+    return e.x + e.hw > x && e.x - e.hw < x + 1 && e.z + e.hw > z && e.z - e.hw < z + 1 && e.y + e.h > y && e.y < y + 1;
+  }
+
   private golemAt(x: number, y: number, z: number, v: number, p: SimPlayer | null): boolean {
     if (!isCarvedPumpkin(blockId(v)) || !this.authoritative || isEnd(x) && false) return false;
     const below = (dy: number, dx = 0, dz = 0) => blockId(this.get(x + dx, y - dy, z + dz));
@@ -13061,11 +13369,15 @@ export class WorldSim {
           worntrails: [() => String(this.settings.wornTrails !== false), (v) => { if (v !== 'true' && v !== 'false') return 'Use true or false.'; this.settings.wornTrails = v === 'true'; return null; }],
           playerssleepingpercentage: [() => String(this.settings.sleepPercent ?? 100), (v) => { const n = Math.floor(Number(v)); if (!Number.isFinite(n) || n < 0 || n > 100) return 'Use a percentage from 0 to 100.'; this.settings.sleepPercent = n; return null; }],
           starfall: [() => String(this.starfallActive()), (v) => { if (v !== 'true' && v !== 'false') return 'Use true or false.'; this.settings.starfall = v === 'true'; return null; }],
+          hoppercooldown: [() => String(this.settings.hopperCooldown ?? 8), (v) => { const n = Number(v); if (!Number.isInteger(n) || n < 1 || n > 200) return 'Use whole ticks from 1 to 200 (8 is normal, 20 ticks is one second).'; this.settings.hopperCooldown = n; return null; }],
+          hopperitems: [() => String(this.settings.hopperItems ?? 1), (v) => { const n = Number(v); if (!Number.isInteger(n) || n < 1 || n > 64) return 'Use a whole number of items from 1 to 64 (1 is normal).'; this.settings.hopperItems = n; return null; }],
+          doinsomnia: [() => String(this.settings.insomnia !== false), (v) => { if (v !== 'true' && v !== 'false') return 'Use true or false.'; this.settings.insomnia = v === 'true'; return null; }],
+          spawnphantoms: [() => String(this.settings.insomnia !== false), (v) => { if (v !== 'true' && v !== 'false') return 'Use true or false.'; this.settings.insomnia = v === 'true'; return null; }],
           dodaylightcycle: [() => String(this.settings.dayCycle), (v) => { if (v !== 'true' && v !== 'false') return 'Use true or false.'; this.settings.dayCycle = v === 'true'; return null; }],
         };
         const name = (parts[1] ?? '').toLowerCase();
         const rule = rules[name];
-        if (!rule) return 'Rules: starfall, mobGriefing, claimLimit, wornTrails, playersSleepingPercentage, randomTickSpeed, doMobSpawning, simulationDistance, mobCap, doDaylightCycle, dayLength, nightLength, maxHomes, allowTpa, allowBlueprints, showMinimap, showCoordinates';
+        if (!rule) return 'Rules: starfall, doInsomnia, hopperCooldown, hopperItems, mobGriefing, claimLimit, wornTrails, playersSleepingPercentage, randomTickSpeed, doMobSpawning, simulationDistance, mobCap, doDaylightCycle, dayLength, nightLength, maxHomes, allowTpa, allowBlueprints, showMinimap, showCoordinates';
         if (parts[2] === undefined) return `Gamerule ${parts[1]} is currently set to: ${rule[0]()}`;
         if (!allowed) return need();
         const err = rule[1](parts[2].toLowerCase());
@@ -14114,6 +14426,62 @@ export class WorldSim {
     return false;
   }
 
+  private puffBox(e: Entity): [number, number, number, number, number, number] {
+    return [e.x - e.hw, e.y, e.z - e.hw, e.x + e.hw, e.y + e.h, e.z + e.hw];
+  }
+
+  private tickPuffer(e: Entity): boolean {
+    const lv0 = puffLevel(e.puff ?? 0);
+    const [x0, y0, z0, x1, y1, z1] = this.puffBox(e);
+    const near = (r: number, ox0: number, oy0: number, oz0: number, ox1: number, oy1: number, oz1: number) => ox1 > x0 - r && ox0 < x1 + r && oy1 > y0 - r && oy0 < y1 + r && oz1 > z0 - r && oz0 < z1 + r;
+    const scary = (o: Entity) => o.kind === 'mob' && o.health > 0 && o.id !== e.id && !PUFF_CALM.has(o.type as MobType);
+    if (e.age % 2 === 0) {
+      let threat = false;
+      for (const p of this.players.values()) if (!p.dead && p.mode === 'survival' && near(2, p.x - 0.3, p.y, p.z - 0.3, p.x + 0.3, p.y + 1.8, p.z + 0.3)) { threat = true; break; }
+      if (!threat) for (const o of this.entities.values()) if (scary(o) && near(2, o.x - o.hw, o.y, o.z - o.hw, o.x + o.hw, o.y + o.h, o.z + o.hw)) { threat = true; break; }
+      if (threat) { if (!e.inflate) { e.inflate = 1; e.deflate = 0; } } else e.inflate = 0;
+    }
+    let lv = lv0;
+    if (e.inflate) {
+      if (lv === 0) lv = 1;
+      else if (e.inflate > 40 && lv === 1) lv = 2;
+      e.inflate++;
+    } else if (lv > 0) {
+      const d = e.deflate ?? 0;
+      if (d > 60 && lv === 2) lv = 1;
+      else if (d > 100 && lv === 1) lv = 0;
+      e.deflate = d + 1;
+    }
+    if (lv !== lv0) {
+      e.puff = lv === 2 ? PUFF_TICKS : lv === 1 ? PUFF_HALF : 0;
+      this.emit({ e: 'sound', s: lv > lv0 ? 'mob.spinepuff.puff' : 'mob.spinepuff.deflate', x: e.x, y: e.y, z: e.z });
+    }
+    const sc = lv === 2 ? 1 : lv === 1 ? 0.7 : 0.5;
+    e.hw = 0.35 * sc; e.h = 0.7 * sc;
+    if (lv === 0) return false;
+    const [a0, b0, c0, a1, b1, c1] = this.puffBox(e);
+    for (const o of [...this.entities.values()]) {
+      if (!scary(o) || !(o.x + o.hw > a0 - 0.3 && o.x - o.hw < a1 + 0.3 && o.y + o.h > b0 - 0.3 && o.y < b1 + 0.3 && o.z + o.hw > c0 - 0.3 && o.z - o.hw < c1 + 0.3)) continue;
+      if ((o.hurt ?? 0) > 0) continue;
+      const hp = o.health;
+      const kd = Math.hypot(o.x - e.x, o.z - e.z) || 1;
+      this.hurtMob(o, 1 + lv, null, (o.x - e.x) / kd, (o.z - e.z) / kd);
+      if (o.health < hp) { this.giveMobFx(o, 'poison', 60 * lv, 0); this.emit({ e: 'sound', s: 'mob.spinepuff.sting', x: e.x, y: e.y, z: e.z }); }
+      if (!this.entities.has(e.id)) return true;
+    }
+    if (e.attackCd! > 0) return false;
+    for (const p of this.players.values()) {
+      if (p.dead || p.mode !== 'survival' || !(p.x + 1.3 > a0 && p.x - 1.3 < a1 && p.y + 2.3 > b0 && p.y - 0.5 < b1 && p.z + 1.3 > c0 && p.z - 1.3 < c1)) continue;
+      const dmg = puffDamage(lv, this.difficulty);
+      if (dmg <= 0) continue;
+      this.damage(p, dmg, 'spinepuff', e.x, e.z);
+      this.applyEffect(p, 'poison', 60 * lv);
+      this.emit({ e: 'sound', s: 'mob.spinepuff.sting', x: p.x, y: p.y + 1, z: p.z });
+      e.attackCd = 10;
+    }
+    return false;
+  }
+
   private releaseTide(p: SimPlayer, x: number, y: number, z: number, nx: number, ny: number, nz: number, stack: ItemStack, v: number): boolean {
     let tx = x, ty = y, tz = z;
     if (!isReplaceable(v)) { tx += nx; ty += ny; tz += nz; }
@@ -14166,24 +14534,8 @@ export class WorldSim {
     if (FISH.has(t)) {
       if (e.panic! > 0) speed *= 2;
       if (t === 'spinepuff') {
-        if (e.age % 5 === 0 && this.difficulty !== 'peaceful') {
-          const p = this.nearestPlayer(e, 2.6, true);
-          const threat = !!p || (e.age % 20 === 0 && !!this.tideNear(e, 2.6, (o) => o.type === 'mudgill' || o.type === 'tidewretch' || WARDENS.has(o.type as MobType)));
-          if (threat) { if (!(e.puff ?? 0)) this.emit({ e: 'sound', s: 'mob.spinepuff.puff', x: e.x, y: e.y, z: e.z }); e.puff = PUFF_TICKS; }
-        }
-        if (e.puff && e.puff > 0) {
-          e.puff--;
-          const lv = puffLevel(e.puff);
-          if (lv > 0 && e.attackCd! <= 0) {
-            for (const p of this.players.values()) {
-              if (p.dead || p.mode !== 'survival' || Math.hypot(p.x - e.x, p.y + 0.9 - e.y, p.z - e.z) > 0.95 + lv * 0.3) continue;
-              this.damage(p, puffDamage(lv, this.difficulty), t, e.x, e.z);
-              this.applyEffect(p, 'poison', 40 + lv * 30);
-              e.attackCd = 20;
-            }
-          }
-          if (lv === 2) speed *= 0.4;
-        }
+        if (this.tickPuffer(e)) return;
+        if (puffLevel(e.puff ?? 0) === 2) speed *= 0.4;
       }
       if (wet && (--e.pt! <= 0 || reached())) {
         e.pt = 40 + this.rng.int(90);
@@ -17543,22 +17895,73 @@ export class WorldSim {
     e.flags = flags;
   }
 
-  private spawnPhantoms(): void {
-    if (this.difficulty === 'peaceful' || this.settings.mobSpawning === false || this.game) return;
-    if (this.dayFactor() > 0.3 && this.weather !== 'thunder') return;
+  phantomNext = 0;
+  private phantomRng: Rng;
+  private inhabited = new Map<string, number>();
+  private inhabitedSavedAt = -1e9;
+  private inhabitedDirty = false;
+
+  inhabitedAt(cx: number, cz: number): number { return this.inhabited.get(`${cx},${cz}`) ?? 0; }
+
+  private tickInhabited(dt: number): void {
+    const seen = new Set<string>();
     for (const p of this.players.values()) {
-      if (p.dead || p.mode !== 'survival' || dimOf(p.x) !== 'overworld' || (p.awake ?? 0) < AWAKE_PHANTOMS) continue;
-      if (!this.rng.chance(Math.min(0.6, ((p.awake ?? 0) - AWAKE_PHANTOMS) / 72000 + 0.25))) continue;
-      if (!this.skyExposed(p.x, p.y + 1.8, p.z)) continue;
-      let near = 0;
-      for (const e of this.entities.values()) if (e.type === 'nightwing' && Math.hypot(e.x - p.x, e.z - p.z) < 64) near++;
-      if (near >= 4) continue;
-      const n = 1 + this.rng.int(this.difficulty === 'hard' ? 4 : this.difficulty === 'normal' ? 3 : 2);
+      if (p.dead || p.mode === 'spectator' as GameMode) continue;
+      const pcx = Math.floor(p.x) >> 4, pcz = Math.floor(p.z) >> 4;
+      for (let dz = -8; dz <= 8; dz++) for (let dx = -8; dx <= 8; dx++) {
+        const cx = pcx + dx, cz = pcz + dz;
+        if ((cx * 16 + 8 - p.x) ** 2 + (cz * 16 + 8 - p.z) ** 2 > 128 * 128) continue;
+        const k = `${cx},${cz}`;
+        if (seen.has(k)) continue;
+        seen.add(k);
+        this.inhabited.set(k, Math.min(INHABITED_MAX, (this.inhabited.get(k) ?? 0) + dt));
+      }
+    }
+    if (seen.size) this.inhabitedDirty = true;
+  }
+
+  /** Time players have spent near each chunk, for saving. Returns null when nothing changed or the last save was under a minute ago. */
+  inhabitedSave(force = false): Record<string, number> | null {
+    if (!force && (!this.inhabitedDirty || this.tickCount - this.inhabitedSavedAt < 1200)) return null;
+    this.inhabitedDirty = false;
+    this.inhabitedSavedAt = this.tickCount;
+    let rows = [...this.inhabited.entries()];
+    if (rows.length > 60000) { rows.sort((a, b) => b[1] - a[1]); rows = rows.slice(0, 60000); this.inhabited = new Map(rows); }
+    return Object.fromEntries(rows);
+  }
+
+  inhabitedLoad(raw: unknown): void {
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return;
+    for (const [k, v] of Object.entries(raw as Record<string, unknown>)) {
+      if (!parseChunk(k) || typeof v !== 'number' || !Number.isFinite(v) || v <= 0) continue;
+      this.inhabited.set(k, Math.min(INHABITED_MAX, Math.floor(v)));
+    }
+  }
+
+  localDifficultyAt(x: number, z: number): number {
+    const phase = ((Math.floor(this.time / 24000) % 8) + 8) % 8;
+    return localDifficulty(this.difficulty, this.time, this.inhabitedAt(Math.floor(x) >> 4, Math.floor(z) >> 4), MOON_BRIGHTNESS[phase]);
+  }
+
+  /** One phantom spawn attempt for every player, as Java runs every 60 to 119 seconds. */
+  phantomAttempt(): void {
+    if (this.difficulty === 'peaceful' || this.settings.mobSpawning === false || this.settings.insomnia === false || this.game) return;
+    if (this.skyDarken() < PHANTOM_SKY_DARK) return;
+    for (const p of this.players.values()) {
+      if (p.dead || p.mode === 'spectator' as GameMode || p.vanished || dimOf(p.x) !== 'overworld') continue;
+      const bx = Math.floor(p.x), by = Math.floor(p.y), bz = Math.floor(p.z);
+      if (by < SEA_LEVEL || !this.skyExposed(bx, by, bz)) continue;
+      const r = this.phantomRng;
+      if (!(this.localDifficultyAt(bx, bz) > r.next() * 3)) continue;
+      const rest = Math.max(1, Math.min(2147483647, p.awake ?? 0));
+      if (r.int(rest) < AWAKE_PHANTOMS) continue;
+      const sy = by + 20 + r.int(15), sx = bx - 10 + r.int(21), sz = bz - 10 + r.int(21);
+      if (sy >= WORLD_HEIGHT - 1 || !this.store.isLoaded(sx, sz) || !emptySpawnBlock(this.get(sx, sy, sz))) continue;
+      const n = 1 + r.int(phantomGroupMax(this.difficulty));
       for (let i = 0; i < n; i++) {
-        const x = p.x + (this.rng.next() - 0.5) * 20, z = p.z + (this.rng.next() - 0.5) * 20, y = Math.min(WORLD_HEIGHT - 4, p.y + 20 + this.rng.int(15));
-        if (!this.store.isLoaded(Math.floor(x), Math.floor(z)) || isSolid(this.get(Math.floor(x), Math.floor(y), Math.floor(z)))) continue;
-        const e = this.spawnMob('nightwing', x, y, z);
-        e.target = p.id; e.anchor = [p.x, y, p.z];
+        const e = this.spawnMob('nightwing', sx + 0.5, sy, sz + 0.5);
+        if (p.mode === 'survival') e.target = p.id;
+        e.anchor = [p.x, sy, p.z];
       }
     }
   }
